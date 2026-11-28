@@ -45,7 +45,9 @@ order the work is done, what each slice closes, and when a slice counts as done.
    updated, and outside-world claims carry a source and checked date, or "(assumption)".
 5. From slice 1 on, the e2e happy path is extended to the slice's new end point.
 6. The slice's demo works from a clean `docker compose up`.
-. From slice 1 on: before the push request, the `slice-reviewer` agent (TOOL-09) has
+7. The session is exported, `scripts/scrub-sessions --fix` then `--check` is clean, and
+   the export is committed.
+8. From slice 1 on: before the push request, the `slice-reviewer` agent (TOOL-09) has
    reviewed the slice in a fresh context, from a file with the slice's diff. Each
    finding is fixed, or the reason it stays is written down in the session.
 
@@ -54,8 +56,8 @@ order the work is done, what each slice closes, and when a slice counts as done.
 | # | Slice | Session | Closes |
 |---|---|---|---|
 | — | Plan, decisions, SPEC v2 | `02-plan` | DEL-04 |
-| S0 | Walking skeleton | `03-skeleton` | 24 IDs |
-| S1 | Audience and UI foundation | `04-audience` | 19 IDs |
+| S0 | Walking skeleton | `03-skeleton` | 22 IDs |
+| S1 | Audience and UI foundation | `04-audience` | 21 IDs |
 | S2 | Streamed, validated content | `05-content` | 13 IDs |
 | S3 | Eval and model choice | `06-eval` | 3 IDs |
 | S4 | Review, edit, approve | `07-approval` | 11 IDs |
@@ -102,12 +104,14 @@ order the work is done, what each slice closes, and when a slice counts as done.
   - README skeleton: setup, the "AI tooling" table, and the "Not done" burn-down.
   - `.env.example` lists every key known so far.
   - Slice 0 also scrubs the existing exports 00-02.
-- **Closes:** DEL-01, DEL-02, DEL-05, DEL-06, DEL-07, NFR-CON-01, NFR-TST-01, NFR-TST-03,
-  NFR-TST-04, NFR-OPS-01, NFR-OPS-02, NFR-OPS-03, NFR-SEC-02, NFR-SEC-04, NFR-REL-01,
-  FR-OBS-03, TOOL-01, TOOL-02, TOOL-03, TOOL-06, TOOL-07, TOOL-09 (added at the S0
-  checkpoint), NFR-SEC-07 and NFR-SEC-08 (added before S0 closed).
+- **Closes:** DEL-02, DEL-05, DEL-06, DEL-07, NFR-CON-01, NFR-TST-01, NFR-TST-03,
+  NFR-TST-04, NFR-OPS-02, NFR-OPS-03, NFR-SEC-02, NFR-SEC-04, NFR-REL-01, FR-OBS-03,
+  TOOL-01, TOOL-02, TOOL-03, TOOL-06, TOOL-07, TOOL-09 (added at the S0 checkpoint),
+  NFR-SEC-07 and NFR-SEC-08 (added before S0 closed).
 - **Starts:** NFR-REL-04 (migration tests), FR-OBS-02 (HTTP series), TOOL-05 (the
-  `verify` target), DEL-03, TOOL-04 and NFR-OPS-05 (the README tables).
+  `verify` target), DEL-03, TOOL-04 and NFR-OPS-05 (the README tables). NFR-OPS-01 and
+  DEL-01: the stack comes up from a clean clone with the mock provider, but the seed is
+  a job skeleton, so both close in S1 with the seed data (reopened in `03b-skeleton`).
 - **Done when:**
   - On a clean clone, `docker compose up` brings every service healthy within 5
     minutes.
@@ -137,6 +141,9 @@ order the work is done, what each slice closes, and when a slice counts as done.
   - Brief: create (`Idempotency-Key`, 1-2000 runes), and edit back to `draft`.
   - Seed: 5,000 deterministic users, users A-D and the other edge cases, and re-anchoring
     on every start.
+  - The status page and `/api/status` report the seeded user count next to the LLM
+    provider, and the e2e test checks both on the stack `docker compose up` started
+    (NFR-OPS-01, DEL-01).
   - LLM:
     - the provider interface and the mock (scripted and demo modes);
     - the Anthropic adapter on SDK v2: non-streaming, structured outputs, effort,
@@ -156,7 +163,7 @@ order the work is done, what each slice closes, and when a slice counts as done.
     - requested channels are stored.
 - **Closes:** FR-BRF-01, FR-AUD-01, FR-AUD-02, FR-AUD-03, FR-AUD-04, FR-AUD-05,
   FR-AUD-06, FR-AUD-07, FR-AUD-08, FR-AUD-09, FR-AUD-11, FR-SEED-01, FR-LLM-03,
-  FR-CNT-08, NFR-REL-04, FR-UI-01, FR-UI-02, TOOL-08, NFR-SEC-06.
+  FR-CNT-08, NFR-REL-04, FR-UI-01, FR-UI-02, TOOL-08, NFR-SEC-06, NFR-OPS-01, DEL-01.
 - **Starts:**
   - FR-BRF-02 (edit back to `draft`), FR-AUD-10 (requested channels stored), and
     FR-LLM-01 and FR-LLM-02 (adapter and prompt for the audience call);
@@ -167,6 +174,8 @@ order the work is done, what each slice closes, and when a slice counts as done.
 - **Done when:**
   - The sample brief shows the rule in plain Turkish, the window in Europe/Istanbul,
     and the count per channel.
+  - After a clean `docker compose up`, the status page shows the seeded users and the
+    mock LLM.
   - A brief with an unsupported criterion is blocked, and the screen shows the catalog.
   - The A-D tests pass, and a hostile value is bound, never executed.
   - "İptal" stops a running audience call, and the campaign stays in `draft`.
@@ -280,7 +289,9 @@ order the work is done, what each slice closes, and when a slice counts as done.
     - consent is checked again inside the claim transaction;
     - the message is render-checked;
     - the payload is stored at the first attempt;
-    - the idempotency key is sent through the provider adapter.
+    - the idempotency key is sent through the provider adapter;
+    - the provider call has the A-19 timeout, proven against a server that never
+      answers (`TestProvider_CallToStalledServerTimesOut`, NFR-REL-01).
   - Mock provider:
     - its own per-channel token bucket, answering 429 above it;
     - dedupe by key, with 422 for a different payload;
@@ -289,7 +300,8 @@ order the work is done, what each slice closes, and when a slice counts as done.
     final counts.
 - **Closes:** FR-SND-01, FR-SND-02, FR-SND-05, FR-SND-09, FR-MCK-02, FR-MCK-03,
   FR-MCK-05, FR-APR-02, FR-APR-04, FR-CNT-15, NFR-CON-02.
-- **Starts:** FR-SND-03 (key and payload), FR-SND-04 (consent at send).
+- **Starts:** FR-SND-03 (key and payload), FR-SND-04 (consent at send), FR-SND-06 (the
+  provider call timeout and its test; the rest of the retry policy comes in S6).
 - **Done when:**
   - With failures off, 1,000 messages per channel give zero rate-limit 429s and at
     least 90/s per channel, with at most 100 in any sliding second.

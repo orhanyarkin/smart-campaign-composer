@@ -697,11 +697,15 @@ attempts.**
   - Classification: 2xx -> `accepted`. Any 4xx other than 408 and 429 -> `failed`
     (permanent). 408, 5xx, timeout and network errors -> retry. 429 -> rate-limited
     retry.
+  - Every provider call has the A-19 timeout: a call to a server that accepts the
+    connection and never answers ends as a timeout error, which is then retried. This
+    test comes in slice 5 with the provider adapter (NFR-REL-01).
   - Backoff: exponential, 1 s doubling to a 30 s cap, full jitter.
   - Retryable errors get at most 5 attempts, then `failed` with the last reason.
   - 429 has its own cap of 20 and does not use the 5.
   - The worker never sleeps on a delivery: the job returns with `next_attempt_at`.
 - Tests: `TestRetry_ClassifiesProviderResponses`,
+  `TestProvider_CallToStalledServerTimesOut`,
   `TestRetry_BackoffIsExponentialWithFullJitterCapped`,
   `TestRetry_FailsAfterFiveAttemptsWithLastReason`,
   `TestRetry_429UsesSeparateCap`, `TestWorker_ProcessesOtherWorkWhileDeliveryWaits`
@@ -935,6 +939,9 @@ attempts.**
 - Tests: `TestAPI_ErrorsAreJSONWithoutInternals`, `TestAPI_RecoversFromPanicWithGenericError`,
   `TestStore_EverySessionHasAStatementTimeout`. The LLM and provider timeouts are
   proven by their own requirements (FR-LLM-03, FR-SND-06 with A-19).
+- Note (slice 0): the provider timeout has no test yet, because the provider adapter
+  does not exist yet. It comes in slice 5 with the adapter, as the stalled-server test
+  that FR-SND-06 names (PLAN S5). FR-SND-06 itself closes in slice 6.
 - Code: `internal/httpapi`, `internal/store`
 
 **NFR-REL-02 No duplicates under chaos.**
@@ -1148,9 +1155,14 @@ attempts.**
     `http://localhost:8080`.
 - Tests: `TestStatusAPI_ReportsDatabaseAndMigrationState`, vitest
   `StatusView shows API and database status`, e2e
-  `status page reaches the database through nginx and the API`. Proof:
+  `status page reaches the database through nginx and the API`, e2e
+  `status page shows the seeded users and the mock LLM`. Proof:
   `.github/workflows/ci.yml#readme-smoke`
-- Code: `compose.yaml`, `internal/httpapi/status.go`, `web/src/views/StatusView.vue`
+- Note (slice 0): the stack comes up healthy from a clean clone, but the seed job is a
+  skeleton, so "seed data is loaded" is not met yet. This ID stays open until slice 1
+  loads the seed (FR-SEED-01) and adds the second e2e test above (PLAN S1).
+- Code: `compose.yaml`, `internal/httpapi/status.go`, `web/src/views/StatusView.vue`,
+  `web/e2e/status.spec.ts`
 
 **NFR-OPS-02 Every README command runs.**
 - Accept:
@@ -1307,8 +1319,11 @@ is verified.
 - Code: `.claude/agents/slice-reviewer.md`, `scripts/test/claude_settings_test.sh`
 
 ## 9. Deliverables and evaluation
-**DEL-01 `docker compose up` with seed data and the mock provider.** Proof:
-`.github/workflows/ci.yml#readme-smoke`
+**DEL-01 `docker compose up` with seed data and the mock provider.**
+- Tests: e2e `status page shows the seeded users and the mock LLM`. Proof:
+  `.github/workflows/ci.yml#readme-smoke`
+- Note (slice 0): the mock provider runs, but the seed is a skeleton. This ID closes in
+  slice 1 with the seed data, as NFR-OPS-01 does.
 
 **DEL-02 `make test`.** Proof: `.github/workflows/ci.yml#make test`
 
