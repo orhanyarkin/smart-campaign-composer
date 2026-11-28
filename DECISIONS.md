@@ -32,6 +32,7 @@ comes from slice 0 (`ai-sessions/03-skeleton`).
 | D-10 | Tests run in containers, on real Postgres and mocks | accepted |
 | D-11 | Stack: few dependencies, versions checked 2026-11-28 | accepted |
 | D-12 | Local database password: a labelled default, refused in production | accepted |
+| D-13 | SQL handed to pgx is a constant, with one named exception | accepted |
 
 ---
 
@@ -704,7 +705,7 @@ comes from slice 0 (`ai-sessions/03-skeleton`).
       `internal/segment` (NFR-SEC-02);
     - string concatenation into a pgx query is not caught by lint. The segment
       compiler's tests (FR-AUD-03) are what prove that no value reaches the SQL text.
-    - Whether slice 1 adds a lint rule for this is open, for the user to decide.
+    - The user decided to close the gap with a test in slice 1: D-13, NFR-SEC-06.
   - Postgres: `postgres:19.0-alpine`, the current major on Docker Hub (A-01). It is a
     .0 release; if pgx v5.13.0 or a later slice hits a problem with it, the fallback is
     18.7. The test server runs on tmpfs with fsync off. Each integration test gets its
@@ -765,3 +766,37 @@ comes from slice 0 (`ai-sessions/03-skeleton`).
   - Changing the password on an existing volume fails authentication until
     `docker compose down -v`, which deletes the local data.
 - **Spec:** NFR-SEC-04, DEL-05, A-07, A-31.
+
+## D-13 SQL handed to pgx is a constant, with one named exception
+- **Status:** accepted, 2026-11-28. Slice 0 (`ai-sessions/03-skeleton`), the user's
+  decision. Built and closed in slice 1 (NFR-SEC-06).
+- **Context:**
+  - gosec G201/G202 report SQL built by formatting or concatenation only for
+    `database/sql` calls. Through pgx's `Query` and `Exec`, the same violations gave no
+    finding (checked in slice 0, D-11).
+  - So lint catches `fmt.Sprintf` in `internal/store` and `internal/segment`
+    (forbidigo), but not concatenation, and not SQL taken from a variable.
+  - The SQL boundary is the main security surface of slice 1 (FR-AUD-03).
+- **Options considered:**
+  - Rely on the FR-AUD-03 compiler tests and the forbidigo rule, and record the gap.
+  - A gocritic ruleguard rule. Rejected: it adds the go-ruleguard DSL module and a
+    rules file.
+  - A test of our own that reads the Go source. **(chosen)**
+- **Decision:**
+  - A Go test parses every non-test backend file with `go/parser`, without a new
+    dependency. Every pgx call that takes SQL text (`Query`, `QueryRow`, `Exec`, batch
+    `Queue`) must get a string literal, a named constant, or a concatenation of those.
+  - Exactly one function may pass non-constant SQL: the segment-compiler function that
+    runs a compiled rule, whose SQL is built only from whitelisted identifiers (D-02).
+    Slice 1 names it here and in the test. A new exception needs a change to this
+    entry and to NFR-SEC-06 in the same commit.
+  - The guard has its own tests. They prove it rejects concatenation with a variable,
+    `fmt.Sprintf` and SQL from a variable, and that it accepts constant SQL and the
+    listed function only.
+- **Why:** it closes the gap that lint leaves, with no dependency, and an exception is
+  visible in review.
+- **Cost:**
+  - It is our own code, with its own tests.
+  - A call through our own wrapper that hides the pgx method would slip past it. Review
+    and the FR-AUD-03 compiler tests cover that case.
+- **Spec:** NFR-SEC-06, NFR-SEC-02, FR-AUD-03, D-02, D-11.

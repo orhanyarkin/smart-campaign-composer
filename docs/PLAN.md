@@ -54,7 +54,7 @@ order the work is done, what each slice closes, and when a slice counts as done.
 |---|---|---|---|
 | — | Plan, decisions, SPEC v2 | `02-plan` | DEL-04 |
 | S0 | Walking skeleton | `03-skeleton` | 21 IDs |
-| S1 | Audience and UI foundation | `04-audience` | 18 IDs |
+| S1 | Audience and UI foundation | `04-audience` | 19 IDs |
 | S2 | Streamed, validated content | `05-content` | 13 IDs |
 | S3 | Eval and model choice | `06-eval` | 3 IDs |
 | S4 | Review, edit, approve | `07-approval` | 11 IDs |
@@ -151,7 +151,7 @@ order the work is done, what each slice closes, and when a slice counts as done.
     - requested channels are stored.
 - **Closes:** FR-BRF-01, FR-AUD-01, FR-AUD-02, FR-AUD-03, FR-AUD-04, FR-AUD-05,
   FR-AUD-06, FR-AUD-07, FR-AUD-08, FR-AUD-09, FR-AUD-11, FR-SEED-01, FR-LLM-03,
-  FR-CNT-08, NFR-REL-04, FR-UI-01, FR-UI-02, TOOL-08.
+  FR-CNT-08, NFR-REL-04, FR-UI-01, FR-UI-02, TOOL-08, NFR-SEC-06.
 - **Starts:**
   - FR-BRF-02 (edit back to `draft`), FR-AUD-10 (requested channels stored), and
     FR-LLM-01 and FR-LLM-02 (adapter and prompt for the audience call);

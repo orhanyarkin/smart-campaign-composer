@@ -1047,6 +1047,25 @@ attempts.**
   `TestShortLink_TargetHostIsAlwaysCampaignBaseURL`
 - Code: `internal/campaign/shortlink.go`
 
+**NFR-SEC-06 The SQL text handed to pgx is a constant (D-13).**
+- Why: gosec G201/G202 do not see pgx calls, so lint does not catch SQL built by
+  concatenation (checked in slice 0, D-11).
+- Accept:
+  - A Go test parses every non-test backend file with `go/parser` (no dependency).
+    For each pgx call that takes SQL text (`Query`, `QueryRow`, `Exec`, and the batch
+    `Queue`), the SQL argument must be a string literal, a named constant, or a
+    concatenation of those.
+  - Exactly one function may pass non-constant SQL: the segment-compiler function that
+    runs a compiled rule. It is listed by name in the test and in D-13. Adding another
+    exception needs a change to this requirement and to D-13 in the same commit.
+  - The guard's own tests prove that it rejects concatenation with a variable,
+    `fmt.Sprintf`, and SQL taken from a variable, and that it accepts constant SQL and
+    the listed function only.
+- Tests: `TestSQLGuard_PgxCallsUseConstantSQL`, `TestSQLGuard_RejectsConcatenatedSQL`,
+  `TestSQLGuard_RejectsSprintfSQL`, `TestSQLGuard_RejectsSQLFromAVariable`,
+  `TestSQLGuard_AcceptsConstantSQL`, `TestSQLGuard_AllowsOnlyTheListedCompilerFunction`
+- Code: `internal/store/sqlguard_test.go` (planned, slice 1)
+
 ### 7.4 Testability (NFR-TST)
 **NFR-TST-01 Tests need no API key.**
 - Accept:
