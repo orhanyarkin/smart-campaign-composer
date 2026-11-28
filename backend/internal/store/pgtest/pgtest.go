@@ -52,7 +52,7 @@ func NewEmptyDatabase(t testing.TB) (*pgxpool.Pool, config.Postgres) {
 	name := "t_" + hex.EncodeToString(b[:])
 	// Postgres takes no bound parameter for a database name, so the name is generated
 	// from hex digits and quoted with pgx.Identifier.Sanitize, called directly in the
-	// SQL argument: the form NFR-SEC-06 and D-13 accept.
+	// SQL argument: the form NFR-SEC-06 and D-13 accept in this package only.
 	if _, err := adminPool.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
 		adminPool.Close()
 		t.Fatalf("pgtest: creating database %s: %v", name, err)

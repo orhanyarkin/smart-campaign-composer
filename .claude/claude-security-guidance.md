@@ -25,8 +25,9 @@ return anything. Treat them as untrusted input everywhere.
   or the client, and identifiers that are not looked up in the whitelist.
 - The SQL text handed to pgx is constant (NFR-SEC-06, D-13). Only two functions may pass
   other SQL: the segment compiler's run function and the migration runner's `applyOne`
-  (embedded files). A name Postgres cannot bind, like the test helper's database name,
-  is quoted with a direct `pgx.Identifier{...}.Sanitize()` call. Flag anything else.
+  (embedded files). Only the test helper (`internal/store/pgtest`) may concatenate a
+  name Postgres cannot bind, its database name, quoted with a direct
+  `pgx.Identifier{...}.Sanitize()` call. Flag anything else.
 
 ## Consent and audience boundaries
 - Channel consent and audience boundaries are enforced in backend code, never by the

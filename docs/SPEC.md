@@ -1071,12 +1071,12 @@ attempts.**
     For each pgx call that takes SQL text (`Query`, `QueryRow`, `Exec`, and the batch
     `Queue`), the SQL argument must be a concatenation of:
     - string literals and named constants;
-    - direct calls to `pgx.Identifier{...}.Sanitize()`, which double-quotes an
-      identifier and escapes its quotes. This is for the names Postgres cannot take as
-      a bound parameter, such as the database name in the test helper's
-      `CREATE DATABASE` and `DROP DATABASE` (`internal/store/pgtest`). The guard checks
-      the form, not where the name comes from: a segment query still takes its
-      identifiers only from the D-02 whitelist.
+    - in `internal/store/pgtest` only, direct calls to `pgx.Identifier{...}.Sanitize()`,
+      which double-quotes an identifier and escapes its quotes. This is for the test
+      helper's `CREATE DATABASE` and `DROP DATABASE`, whose generated database name
+      Postgres cannot take as a bound parameter. In every other package the same form
+      is rejected, so product code never builds SQL from an identifier, quoted or not,
+      without a change to this requirement and D-13.
   - Exactly two functions may pass non-constant SQL. Each is listed by name in the test
     and in D-13, and adding another needs a change to this requirement and to D-13 in
     the same commit:
@@ -1085,12 +1085,13 @@ attempts.**
       comes only from the `.sql` files embedded in the binary, whose checksums the
       runner records (NFR-REL-04), and never from a request, the brief or the LLM.
   - The guard's own tests prove that it rejects concatenation with a variable,
-    `fmt.Sprintf`, SQL taken from a variable, and a `Sanitize()` result stored in a
-    variable first, and that it accepts constant SQL, direct `Sanitize()` calls and the
+    `fmt.Sprintf`, SQL taken from a variable, a `Sanitize()` result stored in a variable
+    first, and a direct `Sanitize()` call outside `internal/store/pgtest`, and that it
+    accepts constant SQL, direct `Sanitize()` calls in `internal/store/pgtest` and the
     listed functions only.
 - Tests: `TestSQLGuard_PgxCallsUseConstantSQL`, `TestSQLGuard_RejectsConcatenatedSQL`,
   `TestSQLGuard_RejectsSprintfSQL`, `TestSQLGuard_RejectsSQLFromAVariable`,
-  `TestSQLGuard_AcceptsConstantSQL`, `TestSQLGuard_AcceptsDirectlyQuotedIdentifiers`,
+  `TestSQLGuard_AcceptsConstantSQL`, `TestSQLGuard_AcceptsQuotedIdentifiersOnlyInPgtest`,
   `TestSQLGuard_AllowsOnlyTheListedFunctions`
 - Code: `internal/store/sqlguard_test.go` (planned, slice 1)
 
