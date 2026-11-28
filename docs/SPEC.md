@@ -1085,6 +1085,8 @@ attempts.**
 - Tests: `test_readme_commands_rejects_unknown_annotation`,
   `test_readme_commands_skips_only_allowed_blocks`. Proof:
   `.github/workflows/ci.yml#readme-smoke`
+- Code: `scripts/readme-commands`, `scripts/test/readme_commands_test.sh` (with the edge-case
+  tests: background wait, fail-fast, order, unterminated fence)
 
 **NFR-OPS-03 Running and testing the app needs only Docker (with compose v2), make and git.**
 - Accept:
@@ -1092,6 +1094,7 @@ attempts.**
   - Contributor-only tooling (the Claude Code hooks, TOOL-02/03) may need host tools.
     The README "AI tooling" section lists them.
 - Tests: `test_ci_test_and_smoke_jobs_use_no_toolchain_setup`
+- Code: `.github/workflows/ci.yml`, `scripts/test/ci_test.sh`
 
 **NFR-OPS-04 UI happy path in a browser.**
 - Accept:
@@ -1253,6 +1256,9 @@ is verified.
 - Tests: `test_scrub_masks_email_addresses`, `test_scrub_masks_tokens`,
   `test_scrub_keeps_allowlisted_addresses`, `test_scrub_check_fails_on_findings`.
   Proof: `.github/workflows/ci.yml#scrub-sessions --check`
+- Code: `scripts/scrub-sessions`, `scripts/scrub-allowlist.txt`,
+  `scripts/test/scrub_sessions_test.sh` (with the edge-case tests: escaped addresses,
+  documentation mentions left alone, idempotent `--fix`, values never printed)
 
 **DEL-07 CI pipeline (GitHub Actions).**
 - Accept:
@@ -1262,7 +1268,8 @@ is verified.
   - Every `uses:` is pinned to a 40-character commit SHA.
   - `permissions: contents: read`. No secrets.
 - Tests: `test_ci_actions_pinned_by_sha`, `test_ci_permissions_read_only`,
-  `test_ci_uses_no_secrets`
+  `test_ci_uses_no_secrets`, `test_ci_has_the_five_required_jobs`
+- Code: `.github/workflows/ci.yml`, `scripts/test/ci_test.sh`
 
 **EVAL-01 `make eval` compares models, then effort levels, within a budget.**
 - Accept:

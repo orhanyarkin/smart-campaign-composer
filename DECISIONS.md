@@ -660,5 +660,10 @@ the budget rules in D-09 come from the planning session (`ai-sessions/02-plan`).
     `golang:1.27.4-trixie`, runs the tests, the linters and the repo scripts. It adds
     jq and shellcheck from the Debian packages. The shell tests use our own small runner
     (`scripts/test/run.sh`), not bats.
+  - Secret scan: gitleaks v8.30.1 (2026-03-21, the latest release), its static binary
+    copied from the `zricethezav/gitleaks` image into the toolbox. CI runs it with
+    `make gitleaks`, not through `gitleaks-action`, because that action wants a
+    `GITHUB_TOKEN` and CI uses no secrets (DEL-07).
+  - CI actions: only `actions/checkout` v7.0.1, pinned to its commit SHA.
 - **Spec:** A-02, A-03, FR-LLM-01, FR-LLM-03, NFR-REL-04, FR-SND-01, FR-UI-01,
   FR-UI-02, NFR-A11Y-01, TOOL-08, EVAL-01.

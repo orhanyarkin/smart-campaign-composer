@@ -1,0 +1,71 @@
+# CI runs the same make targets as a developer (TOOL-05). Every job uses only Docker,
+# make and git on the runner: there are no setup-go or setup-node steps (NFR-OPS-03),
+# no secrets and read-only permissions (DEL-07). Every action is pinned to a commit SHA.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint
+        run: make lint
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tests in containers, no API key
+        run: make test
+
+  security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # gitleaks scans the whole history, not only the last commit.
+          fetch-depth: 0
+      - name: gitleaks (working tree with ai-sessions/, and git history)
+        run: make gitleaks
+      - name: Session exports are scrubbed
+        run: scripts/scrub-sessions --check ai-sessions/
+
+  trace:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every SPEC ID is proven or listed in README "Not done"
+        run: make trace
+
+  readme-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run every README command, in order, on this fresh checkout
+        run: scripts/readme-commands --run README.md
