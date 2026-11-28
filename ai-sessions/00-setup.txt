@@ -87,7 +87,7 @@
   ⎿  Error: Exit code 1
      --- git global identity
      Orhan Yarkın
-     orhanyarkin@gmail.com
+     <redacted-email>
      --- git defaults
      main
      --- gh auth
@@ -221,15 +221,15 @@
 
   ❓ Bu repoda hangi e-postayı kullanalım?
 
-  Repo şu an global ayarından orhanyarkin@gmail.com adresini alıyor
+  Repo şu an global ayarından <redacted-email> adresini alıyor
   (~/.gitconfig, repoya özel ayar yok).
   - Uyan: GitHub hesabının (orhanyarkin) public e-postası da bu.
-  - Uymayan: Claude hesabın [redacted-email].
+  - Uymayan: Claude hesabın <redacted-email>.
   - Bakamadığım: GitHub'da kayıtlı tüm e-postaların listesi. gh token'ında user
     yetkisi olmadığı için göremedim.
 
   Gmail doğruysa bir şey yapmana gerek yok. Hotmail'i istersen repo içinde git 
-  config user.email [redacted-email] çalıştır. Commit'lerin profiline
+  config user.email <redacted-email> çalıştır. Commit'lerin profiline
   bağlanması için o adresin GitHub'da doğrulanmış olması gerekir.
 
   Ortam kontrolü
@@ -920,7 +920,7 @@
 
 ● Bash(git commit -q -F - <<'EOF'
       Initial repository scaffold…)
-  ⎿  e24333e Orhan Yarkın <orhanyarkin@gmail.com>
+  ⎿  e24333e Orhan Yarkın <<redacted-email>>
      Initial repository scaffold
       .claude/claude-security-guidance.md | 49 +++++++++++++++++++
      … +7 lines (ctrl+o to expand)
@@ -947,7 +947,7 @@
     aynı olan smart-campaign-composer adını kullandım. Farklı bir ad istiyorsan
     GitHub'dan yeniden adlandırılabilir.
   - Commit: e24333e Initial repository scaffold, yazar Orhan Yarkın 
-    <orhanyarkin@gmail.com>. Push'tan önce gitleaks staged dosyaları taradı,
+    <<redacted-email>>. Push'tan önce gitleaks staged dosyaları taradı,
     secret bulmadı.
   - GitHub'daki dosyalar: CLAUDE.md, .gitignore, .claude/settings.json,
     .claude/claude-security-guidance.md, docs/CASE.md. settings.local.json yok
