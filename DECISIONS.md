@@ -678,18 +678,27 @@ D-15 come from slice 0 (`ai-sessions/03-skeleton`), and its follow-up session
     no finding at any level, through two overrides in `web/package.json`:
     - The findings: two moderate advisories, also raised as Dependabot alerts, in one
       dev-only chain, @vue/test-utils 2.6.0 -> js-beautify 2.0.3 -> glob 13.0.7 and
-      editorconfig 3.0.2 -> minimatch 10.2.6. They are GHSA-3g3m-2fjr-6pw4 (glob
-      9.0.0-14.0.1, fixed in 14.0.2) and GHSA-g3hv-75wg-m249 (minimatch below 11.0.1).
-    - Why an override: js-beautify 2.0.3 is the latest release and still asks for
-      glob ^13.0.6 and editorconfig ^3.0.2; no glob 13.x is outside the advisory range.
-      The only fix `npm audit fix` offers is @vue/test-utils 2.4.11, a downgrade.
+      editorconfig 3.0.2 -> minimatch 10.2.6:
+      - GHSA-3g3m-2fjr-6pw4, glob ">= 9.0.0, <= 14.0.1", first patched 14.0.2
+        (https://github.com/advisories/GHSA-3g3m-2fjr-6pw4);
+      - GHSA-g3hv-75wg-m249, minimatch ">= 7.0.0, < 11.0.1", first patched 11.0.1
+        (https://github.com/advisories/GHSA-g3hv-75wg-m249).
+      - The ranges are as the repository's Dependabot alerts API reported them,
+        checked 2026-11-29.
+    - Why an override: js-beautify 2.0.3 is its `latest` tag and still asks for
+      glob ^13.0.6 and editorconfig ^3.0.2 (https://registry.npmjs.org/js-beautify,
+      checked 2026-11-29). The newest glob 13.x is 13.0.7 (its `v13-legacy` tag,
+      https://registry.npmjs.org/glob, checked 2026-11-29), which is inside the
+      advisory range. The only fix `npm audit fix` offers is @vue/test-utils 2.4.11, a
+      downgrade.
     - What: `"overrides": {"js-beautify": {"glob": "14.0.6", "editorconfig": "4.0.1"}}`,
-      scoped to js-beautify and pinned exactly like the other dependencies. Both new
-      versions take minimatch ~11.0.5, which resolves to 11.0.9, the version ESLint
-      already used.
-    - Why it is safe: only js-beautify's command-line scripts (`js/bin/*`, through
-      `js/lib/cli.js`) load glob and editorconfig; its library entry (`js/index.js`)
-      does not. @vue/test-utils bundles the beautifier code into its own `dist`. The
+      scoped to js-beautify and pinned exactly like the other dependencies. glob 14.0.6
+      asks for minimatch ^11.0.5 and editorconfig 4.0.1 for ~11.0.5; both resolve to
+      11.0.9, the version ESLint already used.
+    - Why it is safe, checked on 2026-11-29 in the installed packages: in js-beautify
+      2.0.3 only `js/lib/cli.js` requires glob and editorconfig, and only the
+      command-line scripts in `js/bin/` load it; its library entry (`js/index.js`) does
+      not. @vue/test-utils 2.6.0 bundles the beautifier code into its own `dist`. The
       web tests pass, and the js-beautify CLI still formats a file with the new
       versions.
     - Cost and removal: these two versions are outside js-beautify's declared ranges.
@@ -851,8 +860,11 @@ D-15 come from slice 0 (`ai-sessions/03-skeleton`), and its follow-up session
     other SQL would pass the guard. Its callers take migrations only from `Embedded()`
     outside the tests, and review watches that function.
   - Accepting `Sanitize()` means the guard does not see where an identifier came from.
-    A name from the LLM, quoted, would pass the guard; the segment compiler's
-    whitelist tests (FR-AUD-03) are what stop it.
+    A name from the LLM, quoted, would pass the guard; on the segment path, the
+    compiler's whitelist tests (FR-AUD-03) are what stop it. Anywhere else in the
+    backend, for example a sort column a later handler takes from the request, only
+    review and the guidance rule against identifiers that are not looked up in a
+    whitelist would catch it.
 - **Spec:** NFR-SEC-06, NFR-SEC-02, FR-AUD-03, D-02, D-11.
 
 ## D-14 An independent, read-only reviewer agent at the end of every slice
@@ -937,7 +949,9 @@ D-15 come from slice 0 (`ai-sessions/03-skeleton`), and its follow-up session
     `ignore` option's `update-types` ignores "one or more semantic versioning levels"
     (https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#ignore,
     checked 2026-11-29). It classified the first nginx pull request, 1.30.8-alpine to
-    1.31.0-alpine (mainline), as `version-update:semver-minor`. That pull request was
+    1.31.0-alpine (mainline), as `version-update:semver-minor`; both tags and the
+    classification are as that pull request's commit records them, though nginx.org
+    already listed 1.31.10 as the current mainline. That pull request was
     closed with this reason on 2026-11-29 (`ai-sessions/03b-skeleton`, the user's
     decision on reviewer finding M4).
   - It ignores the majors that D-11 rules out (vue-router 5, TypeScript 7).

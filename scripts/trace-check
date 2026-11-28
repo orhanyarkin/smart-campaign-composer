@@ -13,8 +13,10 @@
 #
 # Tests are found in *_test.go (func TestX), web/**/*.{test,spec}.ts (it/test calls,
 # full name in the call) and scripts/test/*_test.sh (test_x functions). `Covers:` sits on
-# the comment lines directly above the declaration. A skipped or todo vitest/Playwright
-# test (`it.skip`, `test.todo`, ...) proves nothing, so it is not counted.
+# the comment lines directly above the declaration. A vitest/Playwright test declared
+# with `.skip` or `.todo` (`it.skip`, `test.todo`, ...) proves nothing, so it is not
+# counted, and `describe.skip` (or `test.describe.skip`) is an error, since it would
+# hide every test in its block.
 #
 # Usage: scripts/trace-check [--root DIR] [--verbose] [--list-spec]
 # --list-spec prints the parsed requirement records (id, test, proof) and exits.
@@ -166,6 +168,9 @@ while IFS= read -r rel; do
       if (name != "TestMain") emit(name); else reset()
       next
     }
+    rel ~ /\.ts$/ && /^[ \t]*(test\.)?describe(\.[a-z]+)*\.skip\(/ {
+      print "!describe.skip\t" rel ":" FNR "\t"; reset(); next
+    }
     rel ~ /\.ts$/ && /^[ \t]*(it|test)\.(skip|todo)\(/ { reset(); next }
     rel ~ /\.ts$/ && /^[ \t]*(it|test)(\.(only|fails))?\([ \t]*["\047`]/ {
       s = $0; sub(/^[ \t]*(it|test)(\.(only|fails))?\([ \t]*/, "", s)
@@ -207,6 +212,7 @@ awk -F'\t' -v validators="$validator_ids" -v verbose="$verbose" '
   }
   FILENAME == ARGV[2] { notdone[$1] = $2; next }
   FILENAME == ARGV[3] {
+    if ($1 == "!describe.skip") { errors[++nerr] = $2 ": describe.skip hides every test in its block from trace-check; skip single tests with it.skip"; next }
     ntests++
     if ($3 == "") { errors[++nerr] = $2 ": test \"" $1 "\" has no Covers: comment"; next }
     n = split($3, ids, " ")

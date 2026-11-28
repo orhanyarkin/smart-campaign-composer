@@ -2,11 +2,14 @@
 #
 # The working tree can hold local env files that git ignores: they are where the real
 # API key lives from slice 3 on (.env.example lists the keys). `gitleaks dir` scans
-# ignored files too, so without this the local scan would fail on the key it is meant
-# to keep out of git. These files are never committed (.gitignore), and the history
-# scan (`gitleaks git`, second step) uses the default rules with no allowlist, so a
-# committed env file still fails CI. The allowlist also matches .env.example: it is
-# tracked, so the history scan covers every committed change to it.
+# ignored files too (gitleaks v8.30.1; test_gitleaks_tree_scan_skips_only_env_files
+# shows it on a git repo that ignores the file), so without this the local scan would
+# fail on the key it is meant to keep out of git.
+#
+# These files are never committed (.gitignore), and the history scan (`gitleaks git`,
+# second step) uses the default rules with no allowlist, so a committed env file still
+# fails CI. The allowlist also matches .env.example: it is tracked, so the history scan
+# covers every committed change to it.
 [extend]
 useDefault = true
 

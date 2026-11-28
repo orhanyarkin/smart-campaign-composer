@@ -81,12 +81,15 @@ test_hook_blocks_commands_that_print_container_environment() {
     "docker inspect --format '{{.Config.Env}}' scc-api-1" \
     'docker exec scc-api-1 env' 'docker compose exec api printenv' \
     'docker compose --profile test run --rm tools env' 'docker exec -it x /usr/bin/env' \
-    'docker compose exec api cat /proc/1/environ'
+    'docker compose exec api cat /proc/1/environ' 'docker exec scc-db-1 env|grep POSTGRES' \
+    'docker compose exec db printenv;' 'docker exec x env>out' 'docker compose exec db sh -c "env"' \
+    "docker compose exec db sh -c 'printenv'" 'docker exec x cat /proc/self/environ'
   assert_contains "$OUTPUT" "environment"
   # Commands that only look like it stay allowed.
   assert_allowed 'docker compose ps' 'docker image inspect scc-backend:local' \
     'docker compose run --rm tools go test ./...' 'docker compose exec db psql -c "select 1"' \
-    'docker compose run --rm tools scripts/test/run.sh' 'grep -rn environment docs/' 'make test'
+    'docker compose run --rm tools scripts/test/run.sh' 'grep -rn environment docs/' 'make test' \
+    'cat docs/environment.md' 'gh api repos/o/r/environments' 'docker compose exec db envsubst'
 }
 
 # Covers: TOOL-02

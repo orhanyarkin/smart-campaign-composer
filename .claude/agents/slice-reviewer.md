@@ -32,7 +32,9 @@ Never read `.env` or `.env.*` other than `.env.example`.
    send without approval, mock LLM in tests, no `.env`) and the conventions.
 3. **`.claude/claude-security-guidance.md`**: every "Flag ..." rule, applied to the
    diff: SQL built from strings, consent skipped, `v-html` or `innerHTML`, PII or
-   secrets in logs, errors or responses, secrets with defaults.
+   secrets in logs, errors or responses, secrets with defaults. When the diff changes
+   the guidance or SPEC §7.3, also check that the guidance still matches §7.3 (TOOL-07):
+   a §7.3 rule the guidance leaves out, or a guidance rule §7.3 does not have.
 4. **Decisions and docs kept in sync**: a changed decision is edited in
    `DECISIONS.md`; README "Not done" no longer lists the closed IDs; SPEC "Code" paths
    match the code; new outside-world claims carry a source and a checked date, or

@@ -22,6 +22,9 @@ order the work is done, what each slice closes, and when a slice counts as done.
 - **Closing slice = where the last proving test can run.** Some IDs are mostly built in
   one slice but close in a later one, because one of their tests needs later code. For
   example, FR-BRF-02's "edit after approval -> 409" needs the approval from S4.
+  - One exception, the user's decision in `03b-skeleton`: NFR-REL-01 stays closed in
+    S0, and a SPEC note names the part still open (the provider timeout) and the
+    requirement and slice that bring its test (FR-SND-06, written in S5).
 - **One visual foundation.** Slice 1 sets up the design tokens for the light and dark
   themes, the shared components and the project ui-taste skill (FR-UI-01, FR-UI-02,
   TOOL-08). From then on:

@@ -207,8 +207,17 @@ test_trace_check_does_not_count_skipped_tests() {
     assert_contains "$OUTPUT" "error: FR-AAA-01: missing test ThingPanel shows the thing"
   done
   # it.only and it.fails still run, so they still count.
-  printf "// Covers: FR-AAA-01\nit.only('ThingPanel shows the thing', () => {})\n" >"$file"
-  assert_status 0 "$trace_check" --root "$TEST_TMP"
+  for form in it.only it.fails; do
+    printf "// Covers: FR-AAA-01\n%s('ThingPanel shows the thing', () => {})\n" "$form" >"$file"
+    assert_status 0 "$trace_check" --root "$TEST_TMP"
+  done
+  # A skipped describe block would hide every test inside it, so it is an error.
+  for form in describe.skip test.describe.skip; do
+    printf "%s('ThingPanel', () => {\n  // Covers: FR-AAA-01\n  it('ThingPanel shows the thing', () => {})\n})\n" \
+      "$form" >"$file"
+    assert_status 1 "$trace_check" --root "$TEST_TMP"
+    assert_contains "$OUTPUT" "ThingPanel.test.ts:1: describe.skip hides every test in its block"
+  done
 }
 
 # Covers: NFR-TST-04

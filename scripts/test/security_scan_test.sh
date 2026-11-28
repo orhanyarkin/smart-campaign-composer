@@ -88,7 +88,7 @@ gitleaks_recipe() {
 }
 
 # Covers: NFR-SEC-04
-test_gitleaks_tree_scan_skips_only_local_env_files() {
+test_gitleaks_tree_scan_skips_only_env_files() {
   local recipe config="$REPO_ROOT/tools/gitleaks-tree.toml"
   recipe="$(gitleaks_recipe)"
   assert_contains "$recipe" "gitleaks dir --no-banner --redact --config tools/gitleaks-tree.toml ."
@@ -96,16 +96,23 @@ test_gitleaks_tree_scan_skips_only_local_env_files() {
   assert_contains "$recipe" "gitleaks git --no-banner --redact ."
   assert_not_contains "$(grep 'gitleaks git' <<<"$recipe")" "--config"
 
-  # The config skips the env files and nothing else.
+  # The config skips the env files and nothing else. The tree is a git repo that
+  # ignores them, as this repo's .gitignore does.
   new_temp_dir
   mkdir -p "$TEST_TMP/tree/sub"
+  git -C "$TEST_TMP/tree" init -q
+  printf '.env\n.env.*\n!.env.example\n' >"$TEST_TMP/tree/.gitignore"
   # A made-up GitHub token, put together at run time so this file holds none.
   local prefix="ghp" token
   token="${prefix}_aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5"
   printf 'GITHUB_TOKEN=%s\n' "$token" >"$TEST_TMP/tree/.env"
   printf 'GITHUB_TOKEN=%s\n' "$token" >"$TEST_TMP/tree/sub/.env.local"
-  assert_status 0 gitleaks dir --no-banner --redact --config "$config" "$TEST_TMP/tree"
+  # gitleaks dir scans files that git ignores, which is why the config is needed.
   assert_status 1 gitleaks dir --no-banner --redact "$TEST_TMP/tree"
+  assert_status 0 gitleaks dir --no-banner --redact --config "$config" "$TEST_TMP/tree"
+  # The tracked template is skipped too; the history scan covers what is committed.
+  printf 'GITHUB_TOKEN=%s\n' "$token" >"$TEST_TMP/tree/.env.example"
+  assert_status 0 gitleaks dir --no-banner --redact --config "$config" "$TEST_TMP/tree"
   printf 'token = "%s"\n' "$token" >"$TEST_TMP/tree/sub/app.txt"
   assert_status 1 gitleaks dir --no-banner --redact --config "$config" "$TEST_TMP/tree"
   assert_not_contains "$OUTPUT" "$token" "--redact must keep the token out of the report"

@@ -44,7 +44,9 @@ disagree, fix one of them in the same change.
   - a NFR-TST-02 validator ID lacks an `Accepts…` or a `Rejects…` test.
 - It also fails, for every ID, when:
   - a test has no `Covers:` comment, or cites an ID that is not in this spec;
-  - "Not done" names an ID that is not in this spec.
+  - "Not done" names an ID that is not in this spec;
+  - a vitest or e2e file uses `describe.skip`, which would hide the tests in its block.
+- A vitest or e2e test declared with `.skip` or `.todo` does not count as a test.
 - An ID that "Not done" still names but that already passes every check is reported,
   not failed. A Proof marker can hold before its slice closes, so the slice decides when
   the ID leaves the list.
@@ -709,7 +711,7 @@ attempts.**
   `TestRetry_BackoffIsExponentialWithFullJitterCapped`,
   `TestRetry_FailsAfterFiveAttemptsWithLastReason`,
   `TestRetry_429UsesSeparateCap`, `TestWorker_ProcessesOtherWorkWhileDeliveryWaits`
-- Code: `internal/sender/retry.go`
+- Code: `internal/sender/retry.go`, `internal/provider` (the call timeout)
 
 **FR-SND-07 A 429 pauses the whole channel.**
 - Accept:
@@ -1035,9 +1037,10 @@ attempts.**
   - There is no default key in code, compose files or images.
   - The key never appears in logs, errors or API responses.
   - gitleaks runs in CI, over the working tree and the git history. The tree scan
-    skips the local `.env` files that git ignores (`tools/gitleaks-tree.toml`), so the
-    real key in `.env` does not fail it; the history scan keeps the default rules, so a
-    committed `.env` still fails.
+    skips `.env` and `.env.*` (`tools/gitleaks-tree.toml`), so the real key in the local
+    `.env`, which git ignores, does not fail it. That also skips the tracked
+    `.env.example`. The history scan keeps the default rules, so every committed file,
+    `.env.example` and a committed `.env` included, is still scanned.
   - The one labelled default for a credential is the local database password (D-12). It
     lives in compose and `.env.example`; the code holds it only to refuse it when
     `APP_ENV=production`. `APP_ENV` and `POSTGRES_PASSWORD` have no default in code.
@@ -1046,10 +1049,11 @@ attempts.**
   `TestConfig_RejectsLocalDevDatabasePasswordInProduction`,
   `TestConfig_SecretsAndAppEnvHaveNoDefault`, `TestSecret_NeverPrintsItsValue`,
   `TestConfig_RejectsInvalidValuesWithoutEchoingSecrets`,
-  `test_gitleaks_tree_scan_skips_only_local_env_files`. Proof:
+  `test_gitleaks_tree_scan_skips_only_env_files`. Proof:
   `.github/workflows/ci.yml#gitleaks`
 - Code: `internal/config`, `internal/obs` (`LogStart`, the startup line), the key test in
-  `cmd/api/main_test.go` against the real api handler
+  `cmd/api/main_test.go` against the real api handler, `Makefile` (`gitleaks`),
+  `tools/gitleaks-tree.toml`, `scripts/test/security_scan_test.sh`
 
 **NFR-SEC-05 No open redirect, and no outbound URL taken from untrusted input.**
 - Accept:
@@ -1319,8 +1323,8 @@ is verified.
 - Accept: `.claude/claude-security-guidance.md` matches §7.3 and stays under 8 KB.
 - Tests: `test_security_guidance_under_8kb`
 - Note: the test checks the size. Whether the content still matches §7.3 is a reading,
-  not a string check, so the slice-reviewer does it at the end of every slice (TOOL-09:
-  "the security guidance").
+  not a string check, so the slice-reviewer does it whenever a slice changes the
+  guidance or §7.3 (its prompt, item 3, pinned by the TOOL-09 prompt test).
 
 **TOOL-08 Project skill `ui-taste`, adapted to Vue.**
 - Accept:

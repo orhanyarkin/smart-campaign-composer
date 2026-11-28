@@ -64,11 +64,13 @@ ecosystem_block() {
 # nginx_patch_only file: fails unless the docker updates ignore nginx minor and major
 # versions, and only those.
 nginx_patch_only() {
-  local rule
+  local rule reason
   rule="$(ecosystem_block docker "$1" | grep -A1 -E '^      - dependency-name: nginx$' | tail -n +2)" ||
     fail "the docker updates must have an ignore rule for nginx (D-11)"
   assert_eq '        update-types: ["version-update:semver-major", "version-update:semver-minor"]' \
     "$rule" "nginx must get patch updates only, so it stays on the stable line (D-11)"
+  reason="$(ecosystem_block docker "$1" | grep -B3 -E '^      - dependency-name: nginx$' | grep -E '^      #')"
+  assert_contains "$reason" "stable line" "the nginx rule needs its reason in a comment above it"
 }
 
 # Covers: NFR-SEC-08
@@ -80,6 +82,8 @@ test_dependabot_ignores_the_majors_d11_rules_out() {
     grep -A1 -E "^      - dependency-name: $dep$" <<<"$npm_block" |
       grep -qF 'update-types: ["version-update:semver-major"]' ||
       fail "the npm updates must ignore $dep major versions (D-11)"
+    grep -B1 -E "^      - dependency-name: $dep$" <<<"$npm_block" | head -1 | grep -qE '^      #' ||
+      fail "the $dep ignore rule needs its reason in a comment directly above it"
   done
 }
 

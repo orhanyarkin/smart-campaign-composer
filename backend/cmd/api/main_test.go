@@ -70,9 +70,10 @@ func TestConfig_APIKeyNeverAppearsInLogsOrResponses(t *testing.T) {
 		t.Fatalf("Apply: %v", err)
 	}
 
-	// The configuration as the process loads it: the test environment, the Claude
-	// provider with a key, and this test's database.
-	overrides := map[string]string{"LLM_PROVIDER": "anthropic", "ANTHROPIC_API_KEY": key, "POSTGRES_DB": settings.Database}
+	// The configuration as the process loads it: the test environment, a key set, and
+	// this test's database. The provider stays the mock, so no test reaches a real API
+	// once the adapter exists (NFR-TST-01); the key is loaded and logged either way.
+	overrides := map[string]string{"ANTHROPIC_API_KEY": key, "POSTGRES_DB": settings.Database}
 	cfg, err := config.Load(func(k string) (string, bool) {
 		if v, ok := overrides[k]; ok {
 			return v, true

@@ -259,8 +259,8 @@ func TestSecret_NeverPrintsItsValue(t *testing.T) {
 	}
 	printed = append(printed, string(js))
 	text, err := s.MarshalText()
-	if err != nil {
-		t.Fatalf("MarshalText: %v", err)
+	if err != nil || string(text) != "[redacted]" {
+		t.Fatalf("MarshalText = %q, %v; want [redacted]", text, err)
 	}
 	printed = append(printed, string(text))
 

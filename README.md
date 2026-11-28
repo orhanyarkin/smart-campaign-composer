@@ -113,7 +113,7 @@ app refuses when `APP_ENV=production`. The API key and the password show as
 
 | Check | What fails it |
 |---|---|
-| gitleaks | A secret in the working tree (`ai-sessions/` included) or anywhere in the git history |
+| gitleaks | A secret in the working tree (`ai-sessions/` included) or anywhere in the git history. The tree scan skips the local `.env` and `.env.*` files, `.env.example` included; the history scan covers every committed file. |
 | `scripts/scrub-sessions --check` | An email address or token left in a session export |
 | govulncheck | A known vulnerability in the backend's Go modules or in the standard library it uses |
 | `npm audit --audit-level=high` | A high or critical advisory in the web dependencies |
@@ -132,7 +132,7 @@ modules, the npm packages, the GitHub Actions and the base image of every Docker
 (`.github/dependabot.yml`). Each one is a pull request that runs the full CI, scans
 included. It skips the majors that D-11 rules out (vue-router 5 and TypeScript 7), and
 proposes only patch releases of nginx, which stays on its stable line (1.30.x; 1.31 is
-mainline). Moving to the next stable line is done by hand. Dependabot *security
+mainline; sources in D-11). Moving to the next stable line is done by hand. Dependabot *security
 alerts* are a separate repository setting (Settings → Advanced Security, under
 "Security and quality", per GitHub's "Configuring Dependabot alerts",
 https://docs.github.com/en/code-security/dependabot/dependabot-alerts/configuring-dependabot-alerts,

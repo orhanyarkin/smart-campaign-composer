@@ -20,7 +20,9 @@ type Status struct {
 }
 
 // StatusBody is the JSON answer. The status is 200 when the database is ok and the
-// migrations are current, and 503 otherwise, with the same shape.
+// migrations are current, and 503 otherwise, with the same shape. A 503 here is a
+// health report, not a failed request, so it keeps these fields instead of the error
+// envelope (NFR-REL-01): the status page shows which dependency is down.
 type StatusBody struct {
 	Database    string `json:"database"`   // ok | unavailable
 	Migrations  string `json:"migrations"` // current | pending | unknown

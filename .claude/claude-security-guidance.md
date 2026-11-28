@@ -13,6 +13,9 @@ return anything. Treat them as untrusted input everywhere.
   not coerced.
 - Flag any path where the brief or LLM output reaches SQL, a shell, a file path, an
   outbound URL, a template engine or a log without validation.
+- Flag any redirect target or fetched URL taken from the brief, the LLM or the request
+  (query, body or headers). Redirect targets come only from server-side data built from
+  config (NFR-SEC-05).
 
 ## SQL
 - Segment rules become SQL only through a whitelist of fields and operators defined in
