@@ -57,10 +57,16 @@ Everything runs in containers; `make help` lists the targets.
   full SPEC name in the `it()`/`test()` call, with no `describe` prefix.
 - When a commit closes an ID, remove it from README "Not done" and update the SPEC
   "Code" paths in the same commit. trace-check fails on an open ID missing from the list.
-- The `.env` hook blocks any Bash command whose text names `.env`, including a commit
-  message or a heredoc. Write such text with the file tools, then pass the file. It also
-  blocks `docker inspect` and `env`/`printenv` in a container; use `docker compose ps`
-  for health.
+- File contents are always written with the Write or Edit tool. Never write a file
+  with a Bash heredoc (`cat > file <<EOF`, `python3 - <<EOF`, `tee`).
+- Commit messages are written to a file with the Write tool and passed with
+  `git commit -F <file>`; no `-m` text and no heredoc.
+- The `.env` hook blocks, in doubt, any Bash command whose text names `.env`, including
+  a commit message, a heredoc or a search pattern (D-16); the two rules above avoid
+  those false alarms. It also blocks `docker inspect` and `env`/`printenv` in a
+  container; use `docker compose ps` for health.
+- If the hook blocks a Bash command, do the job with Read, Grep, Edit or Write when they
+  can (their deny rules still apply). Ask the user before any other Bash workaround.
 
 ## Layout
 - `backend/`: one Go module.

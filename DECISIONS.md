@@ -5,7 +5,7 @@ choice, why it was made, what it costs, and the spec IDs it shapes. Entries D-01
 come from the spec interview (`ai-sessions/01-spec`, interview log rounds 1-9). D-11 and
 the budget rules in D-09 come from the planning session (`ai-sessions/02-plan`). D-12 to
 D-15 come from slice 0 (`ai-sessions/03-skeleton`), and its follow-up session
-(`ai-sessions/03b-skeleton`) changed D-13 and added to D-11 and D-15.
+(`ai-sessions/03b-skeleton`) changed D-13, added to D-11 and D-15, and added D-16.
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -36,6 +36,7 @@ D-15 come from slice 0 (`ai-sessions/03-skeleton`), and its follow-up session
 | D-13 | SQL handed to pgx is a constant, with two named exceptions | accepted |
 | D-14 | An independent, read-only reviewer agent at the end of every slice | accepted |
 | D-15 | Supply chain: image scans with expiring exceptions, and Dependabot | accepted |
+| D-16 | The `.env` Bash hook stays simple: in doubt it blocks | accepted |
 
 ---
 
@@ -981,3 +982,54 @@ D-15 come from slice 0 (`ai-sessions/03-skeleton`), and its follow-up session
   - Dependabot pull requests change exact pins. D-11 records the versions as checked
     on 2026-11-28; after that, the lockfiles and Dockerfiles are the record.
 - **Spec:** NFR-SEC-07, NFR-SEC-08, DEL-07.
+
+## D-16 The `.env` Bash hook stays simple: in doubt it blocks
+- **Status:** accepted, 2026-11-29. Slice 0 follow-up (`ai-sessions/03b-skeleton`), the
+  user's decision.
+- **Context:**
+  - `.claude/hooks/block-env-bash.sh` (TOOL-02) blocks a Bash command whose text names
+    `.env`, plus the commands that print the interpolated or a container's environment.
+    It reads the whole command text.
+  - In 03b it blocked harmless commands twice: a commit message that named
+    `/proc/<pid>/environ`, and a python heredoc that wrote README text naming `.env`.
+  - The user first asked it to skip text that never runs (commit messages, heredoc
+    bodies that are data) and to keep blocking real access.
+- **Options considered:**
+  - Teach the hook to tell data from code. Tried twice, then dropped:
+    - the first version guessed "data" from the command word next to `<<`. The
+      slice-reviewer found eleven ways to run a `.env` read through it, such as
+      `bash -c "$(cat <<'EOF' …`, `source <(cat <<…)` and a `| bash` on a continued
+      line, and two more turned up while fixing them;
+    - the second version allowed only a few exact, anchored shapes and checked
+      everything else. It blocked all fourteen, but each review round had found new
+      gaps, and the parser had grown to about a hundred lines of regular expressions.
+  - Remove the hook and rely on `permissions.deny` alone. *(not raised)* The deny rules
+    cover Claude's file tools only, not Bash.
+  - Keep the simple version: it blocks in doubt, and the false alarms are avoided by
+    how commands are written. **(chosen)**
+- **Decision:**
+  - The hook goes back to plain checks on the whole command text, as it was before the
+    parser. The additions from the S0 review stay: `docker inspect`, `env` or
+    `printenv` in a container, and `/proc/*/environ`.
+  - False alarms are accepted, and solved by behaviour (CLAUDE.md):
+    - file contents are always written with the Write or Edit tool, never with a Bash
+      heredoc;
+    - commit messages are written to a file with the Write tool and passed with
+      `git commit -F <file>`.
+  - When the hook blocks a Bash command, Claude uses Read, Grep, Edit or Write if they
+    can do the job, and asks the user before any other Bash workaround.
+  - README says that the hook is a guardrail, not a sandbox.
+- **Why:**
+  - Bash is not a regular language. A regex parser that decides which text runs turns
+    its own mistakes into bypasses, so the complexity is itself the hole.
+  - The simple version fails safe: its mistakes are false alarms, which are visible.
+  - The file tools carry their own deny rules (TOOL-01), so writing contents and
+    messages through them needs no exception in the hook.
+- **Cost:**
+  - A harmless command that only mentions `.env`, such as a `grep` pattern or an inline
+    commit message, is blocked. A test pins this, so a later change cannot quietly
+    start parsing (`test_hook_blocks_text_that_only_mentions_env`).
+  - Contributors have to follow the two CLAUDE.md rules.
+  - As before, a command built to hide the file name (variables, quoting tricks,
+    another interpreter) still gets past the hook.
+- **Spec:** TOOL-02, TOOL-01, NFR-OPS-05.

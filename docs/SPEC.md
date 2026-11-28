@@ -1282,12 +1282,18 @@ is verified.
     `docker container inspect`), `env` or `printenv` through `docker exec`,
     `docker compose exec` or `docker compose run`, and any `/proc/*/environ`.
   - `.env.example` and unrelated commands are allowed.
+  - In doubt it blocks (D-16). It looks at the whole command text and does not try to
+    tell data from code, so a command that only names `.env` (an inline commit message,
+    a heredoc, a search pattern) is blocked too. That false alarm is accepted and is
+    avoided by how commands are written (CLAUDE.md): file contents through the Write
+    tool, commit messages through `git commit -F <file>`.
   - It fails closed: if `jq` is missing, it blocks with a message saying jq is needed.
   - README states the limit: it is a guardrail, not a sandbox.
 - Tests: `test_hook_blocks_cat_env`, `test_hook_blocks_source_env`,
   `test_hook_blocks_docker_compose_config`, `test_hook_allows_env_example`,
   `test_hook_allows_unrelated_command`, `test_hook_fails_closed_without_jq`,
-  `test_hook_blocks_commands_that_print_container_environment`
+  `test_hook_blocks_commands_that_print_container_environment`,
+  `test_hook_blocks_text_that_only_mentions_env`
 - Code: `.claude/hooks/block-env-bash.sh`, `scripts/test/hooks_test.sh` (runs in
   `make test`, inside a container that has jq)
 

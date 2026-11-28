@@ -13,6 +13,11 @@
 # This is a guardrail against accidents, not a sandbox: a command built to hide the
 # file name (variables, quoting tricks, another interpreter) gets past it.
 #
+# In doubt it blocks (D-16): it reads the whole command text and does not try to tell
+# data from code, so a commit message or heredoc that only names .env is blocked too.
+# File contents go through the Write tool and commit messages through
+# `git commit -F <file>` (CLAUDE.md), which avoids those false alarms.
+#
 # It uses only bash builtins plus jq, so it still runs with a minimal PATH.
 set -uo pipefail
 
