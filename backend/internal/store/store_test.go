@@ -2,12 +2,14 @@ package store_test
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/config"
@@ -91,8 +93,11 @@ func TestStore_EverySessionHasAStatementTimeout(t *testing.T) {
 	if timeout != "1500ms" {
 		t.Errorf("statement_timeout = %q, want 1500ms", timeout)
 	}
-	// A query that would run longer is cancelled by the server.
-	if _, err := pool.Exec(t.Context(), "SELECT pg_sleep(5)"); err == nil {
-		t.Error("a 5 s query finished under a 1.5 s statement timeout")
+	// A query that would run longer is cancelled by the server, with SQLSTATE 57014
+	// (query_canceled), not by some other error.
+	_, err = pool.Exec(t.Context(), "SELECT pg_sleep(5)")
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "57014" {
+		t.Errorf("a 5 s query under a 1.5 s statement timeout gave %v, want SQLSTATE 57014", err)
 	}
 }

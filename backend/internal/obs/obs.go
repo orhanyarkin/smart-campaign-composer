@@ -22,6 +22,13 @@ func NewLogger(w io.Writer, level slog.Level, service string) *slog.Logger {
 	return slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{Level: level})).With("service", service)
 }
 
+// LogStart writes the line the api and the worker log first: "starting", with their
+// settings. The settings print themselves through slog.LogValuer, so their
+// secrets show as "[redacted]" (NFR-SEC-04).
+func LogStart(logger *slog.Logger, settings slog.LogValuer) {
+	logger.Info("starting", "config", settings)
+}
+
 // UnmatchedRoute is the route label for a request that matched no pattern. The raw path
 // is never a label, so labels stay a fixed set (FR-OBS-02).
 const UnmatchedRoute = "unmatched"

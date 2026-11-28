@@ -163,7 +163,7 @@ func TestConfig_AnthropicProviderWithoutKeyFailsFast(t *testing.T) {
 }
 
 // Covers: NFR-SEC-04
-func TestConfig_RejectsLocalDevDatabasePasswordOutsideLocalEnv(t *testing.T) {
+func TestConfig_RejectsLocalDevDatabasePasswordInProduction(t *testing.T) {
 	for _, env := range []Env{EnvLocal, EnvTest} {
 		if _, err := Load(envMap(with(minimalEnv(), "APP_ENV", string(env), "POSTGRES_PASSWORD", LocalDevDatabasePassword))); err != nil {
 			t.Errorf("APP_ENV=%s refused the local dev password: %v", env, err)
@@ -258,10 +258,16 @@ func TestSecret_NeverPrintsItsValue(t *testing.T) {
 		t.Fatalf("json.Marshal: %v", err)
 	}
 	printed = append(printed, string(js))
+	text, err := s.MarshalText()
+	if err != nil {
+		t.Fatalf("MarshalText: %v", err)
+	}
+	printed = append(printed, string(text))
 
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&buf, nil))
 	logger.Info("startup", "secret", s, "holder", holder)
+	slog.New(slog.NewTextHandler(&buf, nil)).Info("startup", "secret", s, "holder", holder)
 	cfg, err := Load(envMap(with(minimalEnv(), "POSTGRES_PASSWORD", value, "ANTHROPIC_API_KEY", value)))
 	if err != nil {
 		t.Fatalf("Load: %v", err)

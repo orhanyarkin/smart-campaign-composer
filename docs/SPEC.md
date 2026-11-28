@@ -1040,11 +1040,12 @@ attempts.**
     `APP_ENV=production`. `APP_ENV` and `POSTGRES_PASSWORD` have no default in code.
   - The `Secret` type prints "[redacted]" through fmt, slog, JSON and text encoders.
 - Tests: `TestConfig_APIKeyNeverAppearsInLogsOrResponses`,
-  `TestConfig_RejectsLocalDevDatabasePasswordOutsideLocalEnv`,
+  `TestConfig_RejectsLocalDevDatabasePasswordInProduction`,
   `TestConfig_SecretsAndAppEnvHaveNoDefault`, `TestSecret_NeverPrintsItsValue`,
   `TestConfig_RejectsInvalidValuesWithoutEchoingSecrets`. Proof:
   `.github/workflows/ci.yml#gitleaks`
-- Code: `internal/config`
+- Code: `internal/config`, `internal/obs` (`LogStart`, the startup line), the key test in
+  `cmd/api/main_test.go` against the real api handler
 
 **NFR-SEC-05 No open redirect, and no outbound URL taken from untrusted input.**
 - Accept:

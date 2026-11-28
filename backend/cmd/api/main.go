@@ -37,7 +37,7 @@ func run(args []string) int {
 	}
 
 	logger := obs.NewLogger(os.Stdout, cfg.LogLevel, "api")
-	logger.Info("starting", "config", cfg)
+	obs.LogStart(logger, cfg)
 	pool, err := store.Open(ctx, cfg.Postgres, "api")
 	if err != nil {
 		logger.Error("opening the database", "error", err)

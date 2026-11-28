@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -15,13 +14,13 @@ import (
 	"time"
 
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/clock"
-	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/config"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/httpapi"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/obs"
 )
 
-// Text that must never reach a response: SQL, personal data and Go internals.
-var internals = []string{"SELECT", "duplicate key", "jane@example.com", "goroutine", "panic", ".go:"}
+// Text that must never reach a response: SQL, database errors and Go internals. The
+// fixtures hold no personal data, since logging the cause is expected (NFR-SEC-03).
+var internals = []string{"SELECT", "duplicate key", "users_pkey", "SQLSTATE", "goroutine", "panic", ".go:"}
 
 // testHandler builds a mux behind the shared middleware, logging into buf.
 func testHandler(t *testing.T, buf *bytes.Buffer, register func(mux *http.ServeMux, logger *slog.Logger)) http.Handler {
@@ -75,7 +74,7 @@ func TestAPI_ErrorsAreJSONWithoutInternals(t *testing.T) {
 	var logs bytes.Buffer
 	h := testHandler(t, &logs, func(mux *http.ServeMux, logger *slog.Logger) {
 		mux.HandleFunc("GET /api/boom", func(w http.ResponseWriter, r *http.Request) {
-			err := errors.New(`ERROR: duplicate key value violates unique constraint (SELECT * FROM users WHERE email = 'jane@example.com')`)
+			err := errors.New(`ERROR: duplicate key value violates unique constraint "users_pkey" (SQLSTATE 23505) in SELECT id FROM users WHERE id = $1`)
 			httpapi.InternalError(w, r, logger, err)
 		})
 	})
@@ -139,53 +138,5 @@ func TestAPI_RecoversFromPanicWithGenericError(t *testing.T) {
 	// The handler keeps serving after a panic.
 	if rec := do(t, h, http.MethodGet, "/healthz"); rec.Code != http.StatusOK {
 		t.Errorf("after a panic, /healthz answered %d", rec.Code)
-	}
-}
-
-// Covers: NFR-SEC-04
-func TestConfig_APIKeyNeverAppearsInLogsOrResponses(t *testing.T) {
-	const key = "sk-ant-api03-test-key-that-must-never-be-printed"
-	env := map[string]string{
-		"APP_ENV":           "test",
-		"POSTGRES_PASSWORD": "a-password-that-must-never-be-printed",
-		"LLM_PROVIDER":      "anthropic",
-		"ANTHROPIC_API_KEY": key,
-	}
-	cfg, err := config.Load(func(k string) (string, bool) { v, ok := env[k]; return v, ok })
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-
-	var logs bytes.Buffer
-	h := testHandler(t, &logs, func(mux *http.ServeMux, logger *slog.Logger) {
-		// The startup line every process writes.
-		logger.Info("starting", "config", cfg)
-		mux.HandleFunc("GET /api/boom", func(w http.ResponseWriter, r *http.Request) {
-			httpapi.InternalError(w, r, logger, errors.New("calling the LLM failed"))
-		})
-		mux.HandleFunc("GET /api/panic", func(http.ResponseWriter, *http.Request) {
-			panic("config problem")
-		})
-	})
-
-	var bodies strings.Builder
-	for _, target := range []string{"/healthz", "/readyz", "/metrics", "/api/boom", "/api/panic", "/api/missing"} {
-		rec := do(t, h, http.MethodGet, target)
-		body, _ := io.ReadAll(rec.Body)
-		bodies.Write(body)
-		for name, values := range rec.Header() {
-			bodies.WriteString(name + ": " + strings.Join(values, ",") + "\n")
-		}
-	}
-	for _, secret := range []string{key, env["POSTGRES_PASSWORD"]} {
-		if strings.Contains(bodies.String(), secret) {
-			t.Error("a secret appears in an API response")
-		}
-		if strings.Contains(logs.String(), secret) {
-			t.Error("a secret appears in the logs")
-		}
-	}
-	if !strings.Contains(logs.String(), `"anthropic_api_key":"[redacted]"`) {
-		t.Errorf("the startup line does not show the key as redacted: %s", logs.String())
 	}
 }
