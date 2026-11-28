@@ -1,0 +1,2314 @@
+ ▐▛███▛█   Claude Code v2.1.332
+▝▜██████▀  Opus 5.5 · Claude Max
+ ▝▝   ▝▝   ~/code/smart-campaign-composer
+
+
+❯ spec hazır docs/SPEC.md de, bu oturumda kod yazmıcaz iki doküman yazıcaz.önce 
+  DECISIONS.md, spec görüşmesinde verdiğimiz mimari kararları yaz. her karar    
+  için bağlam, değerlendirdiğimiz seçenekler, seçim, neden seçtik, bedeli ne ve 
+  ilgili spec idleri olsun. kuyruk, segment kuralı ve sql e çevrimi, llm        
+  çıktısının doğrulanması ve stream, çift gönderim ve idempotency, çift onay,   
+  kitlenin dondurulması, sms bütçesi ve footer, model seçimi gibi önemli        
+  olanlar yeterli, her küçük şeyi karar diye yazma. model seçimi eval sonrası   
+  güncellencek şimdilik geçici olduğunu yaz.sonra PLAN.md, işi dikey dilimlere  
+  böl her dilim uçtan uca çalışan bi şey bitirsin. her dilimde hangi spec       
+  idleri kapanıyor, bitti demek için ne çalışmalı ve hangi oturumda yapılcak    
+  olsun. ilk dilim walking skeleton olsun compose, make test, ci,               
+  scrub-sessions scripti ve hooklar. sırayı önem ve risk sırasına göre koy, en  
+  riskli ve en çok puan getiren çekirdek parçalar önce gelsin. bonuslar en      
+  sonda ve çekirdek bitmeden başlamaz. zaman yetmezse kesilecekleri sırasıyla   
+  yaz ama test ve doğrulama hiçbir dilimde kesilecekler listesine               
+  girmesin.yazmadan önce dilimlerin listesini bana göster onaylayayım           
+
+● Bash(git ls-files && echo ---- && ls -la && ls -la docs .claude 2>/dev/null &&
+      wc -l docs/* .claude/*.md 2>/dev/null)
+  ⎿  .claude/claude-security-guidance.md
+     .claude/settings.json
+     .gitignore
+     … +33 lines (ctrl+o to expand)
+
+  Read 1 file (ctrl+o to expand)
+
+● Bash(wc -lc ai-sessions/* && head -50 ai-sessions/01-spec.txt && cat
+      .claude/settings.local.json | head -5 >/dev/null; git log --stat
+      --format='%h %s' | head -40)
+  ⎿     959  51909 ai-sessions/00-setup.txt
+       7640 542602 ai-sessions/01-spec.txt
+       8599 594511 total
+     … +72 lines (ctrl+o to expand)
+
+  Searched for 2 patterns (ctrl+o to expand)
+
+● Spec oturumundaki görüşme cevaplarını okuyorum, kararların seçeneklerini
+  oradan çıkaracağım.
+
+● Bash(sed -n 50,420p ai-sessions/01-spec.txt)
+  ⎿    Searched for 1 pattern (ctrl+o to expand)
+
+     ● Bash(sed -n 333,345p ai-sessions/00-setup.txt; echo ......; sed -n 8
+     … +368 lines (ctrl+o to expand)
+
+  Searched for 2 patterns (ctrl+o to expand)
+
+● Bash(sed -n 420,520p ai-sessions/01-spec.txt; echo =====; awk 'NR>=2440 &&
+      NR<=2740' ai-sessions/01-spec.txt | grep -v "│" )
+  ⎿  ● Updated plan
+       ⎿  /plan to preview
+     … +318 lines (ctrl+o to expand)
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Bash(sed -n 2503,2530p ai-sessions/01-spec.txt; echo ====; sed -n 5074,5140p
+      ai-sessions/01-spec.txt; echo ====; sed -n 7400,7641p
+      ai-sessions/01-spec.txt | grep -v…)
+  ⎿  ● Değişikliklere başlamadan önce effort parametresinin bu üç modelde n
+     asıl
+       çalıştığını ve güncel fiyatları resmi dokümandan doğruluyorum.
+     … +322 lines (ctrl+o to expand)
+
+● Görüşmedeki plan reddi geri bildirimlerini buluyorum (model seçimi ve SMS
+  bütçesi kararları orada).
+
+● Bash(sed -n 2440,2502p ai-sessions/01-spec.txt | sed 's/│//g;s/ \+$//' ; echo
+      =====; sed -n 5000,5073p ai-sessions/01-spec.txt | sed 's/│//g;s/ \+$//')
+  ⎿        days (10(1)).
+           - An SMS must carry the sender's identity (8(3)).
+           - The regulation sets no time-of-day limit.
+     … +135 lines (ctrl+o to expand)
+
+● Bash(f=/home/orhan/.claude/plans/docsda-bulunan-case-md-i-indek-spicy-muffin-o
+      f-0c35d247-d39e-48d1-a5f6-7732c78a0f69.md; ls -la "$f" && sed -n 1,231p
+      "$f")
+  ⎿  -rw-r--r-- 1 orhan orhan 93184 Nov 28 21:00 /home/orhan/.claude/plans/
+     docsda-bulunan-case-md-i-indek-spicy-muffin-of-0c35d247-d39e-48d1-a5f6
+     -7732c78a0f69.md
+     … +228 lines (ctrl+o to expand)
+
+● Kararları ve dilimleri spec ID'lerine bağlamak için spec'teki tüm ID'leri
+  çıkarıyorum.
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Advising using Fable 5.2
+  ⎿  ✔ Advisor has reviewed the conversation and will apply the feedback
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● DECISIONS.md'yi yazıyorum; seçenek metinleri export'ta olmadığı için sadece
+  kanıtı olan alternatifleri yazıp, kurguladıklarımı işaretleyeceğim.
+
+● Write(DECISIONS.md)
+  ⎿  Wrote 506 lines to DECISIONS.md
+       1 # Decisions
+       2 
+       3 Each entry records one architectural decision: the context, the
+         options considered, the
+       4 choice, why it was made, what it costs, and the spec IDs it shap
+         es. Entries D-01..D-10
+       5 come from the spec interview (`ai-sessions/01-spec`, interview l
+         og rounds 1-9).
+       6 
+       7 - `docs/SPEC.md` holds the detailed requirements. Where an early
+     … +500 lines (~28 KB) (ctrl+o to expand)
+
+● DECISIONS.md yazıldı. Şimdi içindeki ID referanslarını ve dilim eşlemesini
+  script ile kontrol ediyorum.
+
+● Bash(S=/tmp/claude-1000/-home-orhan-code-smart-campaign-composer/32b7a1d9-373d
+      -4fd9-884f-8f3af5392ad7/scratchpad && mkdir -p $S && cat > $S/slices.txt
+      <<'EOF'
+      P02 DE…)
+  ⎿  spec ids 92 assigned 92
+     missing []
+     dup []
+     … +3 lines (ctrl+o to expand)
+
+● DECISIONS.md hazır, dilim listesi aşağıda. PLAN.md'yi sen onaylayınca
+  yazacağım.
+
+  DECISIONS.md
+
+  Repo kökünde, 10 karar var. Her birinde bağlam, değerlendirilen seçenekler,
+  seçim, neden, bedel ve spec ID'leri yazıyor.
+
+  - Senin listendekiler: D-01 kuyruk, D-02 segment kuralı ve SQL, D-03 doğrulama
+    ve stream, D-05 çift gönderim, D-06 çift onay, D-07 kitlenin dondurulması,
+    D-08 SMS bütçesi ve footer, D-09 model seçimi.
+  - Benim eklediğim iki karar:
+    - D-04: içerikte link, uydurma sayı ve ekli isim kuralları.
+    - D-10: testlerin konteynerde, gerçek Postgres ve mock'larla çalışması.
+
+    Gereksiz bulursan çıkarırım.
+  - Seçenekler: Export'ta soruların sadece cevapları var, seçenek metinleri yok.
+    Bu yüzden alternatifleri cevaplardan ve SPEC'ten aldım. Kendim
+    tamamladıklarımı (reconstructed), görüşmede hiç konuşulmamış olanları (not 
+    raised) diye işaretledim.
+  - Model seçimi: D-09 "provisional" olarak işaretli. Eval'e kadar iki çağrı da
+    claude-opus-5-5 / medium kullanıyor. Eval sonrası nasıl güncelleneceği de
+    entry'de yazıyor.
+    - Varsayılanlar parse edilebilir bir tabloda duruyor.
+      TestConfig_DefaultModelsMatchDecisionsRecord testi bu tabloyu okuyacak.
+  - Kanıt işaretleri: Spec'in aradığı D-01 ve Model selection metinleri dosyada
+    var, yani DEL-04 bu oturumda kapanıyor.
+
+  Dilimler (onayına)
+
+  Sıralamanın dayanağı: CASE'ten değerlendirme ağırlıkları çıkarıldığı için
+  "puan" tahmini yapmadım. Sırayı CASE'in dediğine göre kurdum: AI
+  gereksinimleri "en önemli kısım" ve çekirdek akış sağlam olmalı. Bunun üstüne
+  risk ve bağımlılığa baktım.
+
+  Kontrol: Spec'teki 92 ID'nin her biri tam olarak bir dilimde kapanıyor. Bunu
+  bir script ile doğruladım: eksik, tekrar eden ya da bilinmeyen ID yok.
+
+  #: 0
+  Dilim: Walking skeleton
+  Oturum: 03-skeleton
+  Kapananlar: 21 ID: DEL-01/02/05/06/07, TOOL-01/02/03/06/07, NFR-OPS-01..03,
+    NFR-TST-01/03/04 ve diğerleri
+  Bitti demek için: Temiz klonda docker compose up ile her servis healthy
+    olur. localhost:8080'deki sayfa nginx ve api üzerinden DB'ye ulaşır. make
+    verify ve CI'ın 5 job'ı yeşil. scrub-sessions --check 00–02 export'larında
+    temiz çıkar. Hook testleri geçer.
+  ────────────────────────────────────────
+  #: 1
+  Dilim: Kitle
+  Oturum: 04-audience
+  Kapananlar: 18 ID: FR-BRF-, FR-AUD-, FR-SEED-01, FR-LLM-*, FR-CNT-08,
+    NFR-REL-04
+  Bitti demek için: Örnek brief'ten kural, düz Türkçe açıklama, DISPLAY_TZ'de
+    pencere ve kanal başına sayı çıkar. Desteklenmeyen kriter akışı durdurur.
+    A–D kullanıcı testleri geçer. e2e bu noktaya kadar uzar.
+  ────────────────────────────────────────
+  #: 2
+  Dilim: İçerik
+  Oturum: 05-content
+  Kapananlar: 13 ID: FR-CNT-01..07/09/10/12/13/14, NFR-SEC-01
+  Bitti demek için: Alanlar stream ile canlı dolar, sayaçlar çalışır. Scripted
+    mock'la invalid → 2/3 → validated görünür. Bağlantı kopunca LLM çağrısı
+    iptal olur. Saldırı tablosunun hepsi reddedilir.
+  ────────────────────────────────────────
+  #: 3
+  Dilim: Eval ve model
+  Oturum: 06-eval
+  Kapananlar: EVAL-01..03
+  Bitti demek için: make eval YES=1 komutunu sen çalıştırırsın: faz 1 yaklaşık
+    $3.5, faz 2 kazanan için. Sonuç dosyası commit edilir, D-09 sayılarla
+    güncellenir, .env.example ve config eşleşir.
+  ────────────────────────────────────────
+  #: 4
+  Dilim: Önizleme ve onay
+  Oturum: 07-approval
+  Kapananlar: 7 ID: FR-CNT-11/16, FR-APR-01/03/05, NFR-SEC-05, NFR-TST-02
+  Bitti demek için: Düzenleme ve onay çalışır. 20 paralel onayda snapshot tek
+    kez yazılır. audience_changed çalışır. /r/{code} sadece kayıtlı linke
+    gider.
+  ────────────────────────────────────────
+  #: 5
+  Dilim: Gönderim, mutlu yol
+  Oturum: 08-send
+  Kapananlar: 11 ID: FR-SND-01/02/05/09, FR-MCK-02/03/05, FR-APR-02/04,
+    FR-CNT-15, NFR-CON-02
+  Bitti demek için: Hatalar kapalıyken kanal başına 1000 mesajda sıfır 429 ve
+    en az 90/sn. Kampanya completed olur, sayılar dondurulan toplama eşit.
+  ────────────────────────────────────────
+  #: 6
+  Dilim: Hata ve kurtarma
+  Oturum: 09-failures
+  Kapananlar: 11 ID: FR-SND-03/04/06/07/08, FR-MCK-01/04, NFR-REL-02/03/05,
+    NFR-SEC-03
+  Bitti demek için: Chaos testi geçer (hata profili ve worker restart ile):
+    her teslimat terminal duruma ulaşır, her key en fazla bir kez teslim
+    edilir. Loglarda PII yok.
+  ────────────────────────────────────────
+  #: 7
+  Dilim: Canlı dashboard
+  Oturum: 10-dashboard
+  Kapananlar: FR-OBS-01/02, NFR-OPS-04, TOOL-05
+  Bitti demek için: Playwright brief'ten completed dashboard'a kadar geçer,
+    ekran görüntüleri deterministik. /metrics serileri tam.
+  ────────────────────────────────────────
+  #: 8
+  Dilim: Teslim kontrolü
+  Oturum: 11-delivery
+  Kapananlar: DEL-03, TOOL-04, NFR-OPS-05
+  Bitti demek için: Çekirdek kapısı geçilir: her ID trace-check'ten geçer ya
+    da "Not done"da sebebiyle durur. main'de CI yeşil, README temiz klondan
+    baştan sona çalışır.
+  ────────────────────────────────────────
+  #: B
+  Dilim: Bonuslar
+  Oturum: 12-bonus-schedule, 13-bonus-language, 14-bonus-ab
+  Kapananlar: B-1, B-2, B-3
+  Bitti demek için: Çekirdek kapısı geçilmeden başlamaz.
+
+  Her dilimde ortak "bitti" şartları:
+  - make verify ve CI yeşil.
+  - Dilimin bütün testleri Covers: etiketiyle var ve geçiyor.
+  - README "Not done" listesinden dilimin ID'leri silinmiş.
+  - Oturum export'u scrub edilip commit edilmiş.
+
+  Neden eval 3. sırada: Gerçek modelle ilk temas orada oluyor. $10'lık bütçe de
+  neredeyse tek atışlık. Gate'ler tutmazsa prompt ve validator'lar henüz
+  tazeyken düzeltilebilir.
+
+  trace-check ilk günden CI'da: Dilim 0'da README "Not done" listesine açık
+  ID'lerin hepsi "planned: S<n>" notuyla yazılır, her dilim kendi ID'lerini
+  siler. Böylece trace-check en baştan CI'da çalışabilir ve README her commit'te
+  doğru kalır.
+
+  Kesme sırası (önce kesilen en üstte)
+
+  1. B-3 A/B
+  2. B-2 dil
+  3. B-1 zamanlanmış gönderim
+  4. FR-SND-07: 429'da kanalın tamamı durmaz, sadece o teslimat Retry-After
+     kadar bekler. Ayrı 20'lik sınır kalır.
+  5. FR-OBS-01'in son 10 sn throughput ve 429 sayacı karoları. Durum karoları,
+     SSE ve heartbeat kalır.
+  6. FR-CNT-10'un SMS segment ve encoding bilgisi. Sayaç kalır.
+  7. FR-AUD-10 kanal ön seçimi. İki kanal seçili gelir.
+  8. FR-CNT-16 SMS kısa linki. SMS'te link olmaz, içerik bütçesi 90'a çıkar.
+
+  Kesme kuralını şöyle okudum, onaylar mısın:
+  - Kesmek, gereksinimi testleriyle birlikte kapsamdan çıkarmak demek. SPEC
+    güncellenir, README "Not done"a ID ve sebep yazılır.
+  - Bir dilim taşarsa listedeki parçası çekirdeğin sonuna ertelenir. Bitmiş bir
+    şey kesilmez.
+  - Hiç kesilmeyenler: kalan her özelliğin testleri, backend validator'ları, iki
+    izin kontrolü, idempotency, onay kapısı, CI, make verify, trace-check,
+    scrub.
+
+  Onaylarsan PLAN.md'yi docs/PLAN.md olarak yazacağım. Hiçbir şey commit
+  edilmedi.
+
+✻ Baked for 13m 19s · done 9:24 PM
+
+※ recap: DECISIONS.md ve PLAN.md yazıyoruz: DECISIONS.md 10 kararla bitti, sıra PLAN.md'de. Senin onayın bekleniyor: 9 çekirdek dilim, bonuslar ve kesme sırası doğruysa docs/PLAN.md'yi yazacağım. (turn off recaps in /config)
+
+❯ dilimler ve kesme kuralı onaylı okuman doğru. iki ekleme. bir, spec te        
+  kütüphane seçimleri açık kalmış, http router, db erişimi, migration aracı,    
+  kuyruk için kendimiz mi yazarız river gibi hazır bi kütüphane mi, anthropic   
+  go sdk ve frontend in bileşen yaklaşımı. bunları kısa seçeneklerle bana sor,  
+  seçerken güncel sürümlerini ve bakım durumlarını kontrol et, az bağımlılık    
+  tercih ederim. decisions a d-11 stack olarak girsin. iki, frontend in görsel  
+  temeli yani renkler tipografi yerleşim ve ortak bileşenler dilim 1 de         
+  kurulsun, sonraki dilimler aynı temeli kullansın her dilim kendi tarzını      
+  üretmesin. sonra plan.md yi yaz                                               
+
+● Önce kütüphanelerin güncel sürümlerini ve bakım durumlarını kontrol ediyorum
+  (Go module proxy, npm registry, GitHub).
+● Bash(for m in github.com/go-chi/chi/v5 github.com/jackc/pgx/v5
+      github.com/sqlc-dev/sqlc github.com/jmoiron/sqlx
+      github.com/golang-migrate/migrate/v4 github.com/press…)
+  ⎿  github.com/go-chi/chi/v5 {"Version":"v5.5.0","Time":"2026-10-14T13:20:
+     04Z","Origin":{"VCS":"git","URL":"https://github.com/go-chi/chi","Hash
+     ":"3a33ba578e0dd93444e0ff386cc26e665d92e31e","Ref":"refs/tags/v5.5.0"}
+     … +36 lines (ctrl+o to expand)
+
+● Bash(for r in go-chi/chi jackc/pgx sqlc-dev/sqlc jmoiron/sqlx
+      golang-migrate/migrate pressly/goose jackc/tern riverqueue/river
+      anthropics/anthropic-sdk-go prometheus…)
+  ⎿  go-chi/chi archived=false pushed=2026-11-07T15:51:20Z stars=23198 open
+     _issues=163 license=MIT
+     jackc/pgx archived=false pushed=2026-11-28T18:17:00Z stars=14486 open_
+     … +14 lines (ctrl+o to expand)
+
+● Bash(cnt(){ curl -s --max-time 10 "https://proxy.golang.org/$1/@v/$2.mod" |
+      awk '/^require \(/{f=1;next} f&&/^\)/{f=0} f&&!/indirect/&&NF{d++}
+      f&&/indirect/{i++} /^r…)
+  ⎿  github.com/go-chi/chi/v5                 direct=0 indirect=0
+     github.com/jackc/pgx/v5                  direct=6 indirect=5
+     github.com/golang-migrate/migrate/v4     direct=38 indirect=169
+     … +46 lines (ctrl+o to expand)
+
+● Bash(S=/tmp/claude-1000/-home-orhan-code-smart-campaign-composer/32b7a1d9-373d
+      -4fd9-884f-8f3af5392ad7/scratchpad/river; mkdir -p $S; gh api
+      repos/riverqueue/river/co…)
+  ⎿    1320 /tmp/claude-1000/-home-orhan-code-smart-campaign-composer/32b7a
+     1d9-373d-4fd9-884f-8f3af5392ad7/scratchpad/river/CHANGELOG.md
+        114 /tmp/claude-1000/-home-orhan-code-smart-campaign-composer/32b7a
+     … +91 lines (ctrl+o to expand)
+
+● Bash(for p in "github.com/jackc/tern/v2 v2.4.3" "github.com/riverqueue/river
+      v0.51.2" "github.com/anthropics/anthropic-sdk-go v1.84.0"
+      "github.com/jackc/pgx/v5 v5.13…)
+  ⎿  == github.com/jackc/tern/v2
+             github.com/Masterminds/sprig/v3 v3.3.0
+             github.com/Microsoft/go-winio v0.6.2
+     … +46 lines (ctrl+o to expand)
+
+● Skill(claude-api)
+  ⎿  Loaded skill · 1 tool allowed
+
+● Go SDK'nın structured outputs, effort, streaming ve cache desteğini skill
+  dokümanından kontrol ediyorum.
+
+● Bash(B=/tmp/claude-1000/bundled-skills/2.1.332/c4621ce95f7aec2b3fd6021bc8376bf
+      7/claude-api; ls $B/go/claude-api/; grep -n -i -E "go
+      get|anthropic-sdk-go|/v2|OutputCo…)
+  ⎿  README.md
+     files-api.md
+     opentelemetry.md
+     … +25 lines (ctrl+o to expand)
+
+● Bash(B=/tmp/claude-1000/bundled-skills/2.1.332/c4621ce95f7aec2b3fd6021bc8376bf
+      7/claude-api; grep -n -i -E
+      "OutputConfig|JSONOutputFormat|Format:|structured" $B/go/cl…)
+  ⎿  /tmp/claude-1000/bundled-skills/2.1.332/c4621ce95f7aec2b3fd6021bc8376b
+     f7/claude-api/go/claude-api/streaming.md:6:stream := client.Messages.N
+     ewStreaming(context.Background(), anthropic.MessageNewParams{
+     … +23 lines (ctrl+o to expand)
+
+● Bash(B=/tmp/claude-1000/bundled-skills/2.1.332/c4621ce95f7aec2b3fd6021bc8376bf
+      7/claude-api; grep -rn -i "OutputConfig" $B/go | head -5;
+      S=/tmp/claude-1000/-home-orha…)
+  ⎿  /tmp/claude-1000/bundled-skills/2.1.332/c4621ce95f7aec2b3fd6021bc8376b
+     f7/claude-api/go/claude-api/README.md:100:> **Claude Opus 5.5:** think
+     ing is always on - leave `Thinking` unset (or send the adaptive union,
+     … +22 lines (ctrl+o to expand)
+
+● Bash(for p in vue vite vue-router pinia vitest @vue/test-utils
+      @playwright/test typescript vue-tsc eslint eslint-plugin-vue prettier
+      reka-ui primevue naive-ui tailwi…)
+  ⎿  Error: Exit code 1
+       File "<string>", line 1
+         import json,sys; d=json.load(sys.stdin); v=d["dist-tags"]["latest"]; 
+     m=d["versions"][v]; print(f"{d[\"name\"]:20} {v:12} {d[\"time\"][v][:10]}  
+     deps={len(m.get(\"dependencies\",{}))}  license={m.get(\"license\")}")
+                                                                                
+                                  ^
+     SyntaxError: unexpected character after line continuation character
+       File "<string>", line 1
+         import json,sys; d=json.load(sys.stdin); v=d["dist-tags"]["latest"]; 
+     m=d["versions"][v]; print(f"{d[\"name\"]:20} {v:12} {d[\"time\"][v][:10]}  
+     deps={len(m.get(\"dependencies\",{}))}  license={m.get(\"license\")}")
+                                                                                
+                                  ^
+     SyntaxError: unexpected character after line continuation character
+       File "<string>", line 1
+     … +59 lines (ctrl+o to expand)
+
+● Bash(S=/tmp/claude-1000/-home-orhan-code-smart-campaign-composer/32b7a1d9-373d
+      -4fd9-884f-8f3af5392ad7/scratchpad; cat > $S/npmv.py <<'EOF'
+      import json,sys…)
+  ⎿  vue                  3.5.46       2026-11-20  deps=5  license=MIT
+     vite                 8.4.0        2026-11-26  deps=5  license=MIT
+     vue-router           5.5.3        2026-11-26  deps=16  license=MIT
+     … +14 lines (ctrl+o to expand)
+
+● Sürümleri ve bakım durumlarını kontrol ettim. Şimdi kütüphane seçimlerini
+  soruyorum, önce backend tarafı.
+
+● Answered Claude's questions:
+  ⎿  · HTTP router ne olsun? (Kontrol 2026-11-28: Go 1.27.4 güncel; chi v5.5.0 
+     2026-10-14, bağımlılığı yok; echo v4.16.6, gin v1.12.0) → net/http ServeMux
+     (Önerilen)
+     · Veritabanı erişimi nasıl olsun? (pgx v5.13.0 2026-11-11, aktif, 6 
+     doğrudan bağımlılık; sqlc v1.31.1 2026-04; sqlx son sürüm 2024-04, bakımı 
+     zayıf) → pgx v5 + elle SQL (Önerilen)
+     · Migration aracı ne olsun? (goose v3.30.2 2026-11-25; golang-migrate 
+     v4.20.1 2026-09; tern v2.4.3 2026-08) → 1 olsun. her migration kendi 
+     transaction ında uygulansın, uygulanmış bi dosya sonradan değişirse 
+     checksum tutmaz ve başlamaz. sadece ileri yönlü olsun down migration yok, 
+     bunu decisions a yaz. gerçek bi ekipte goose gibi hazır araç kullanırdık, 
+     burda mantık çok küçük olduğu için bağımlılık eklemedik diye de not düş
+     · Kuyruk: deliveries tablosu üzerinde kendimiz mi yazalım, River mı 
+     kullanalım? (River v0.51.2 2026-11-09, aktif, 1.0 öncesi, MPL-2.0 lisanslı)
+     → Kendimiz yazalım (Önerilen)
+
+● Backend seçimleri tamam. Şimdi Anthropic SDK ve frontend bileşen yaklaşımını
+  soruyorum.
+
+● Answered Claude's questions:
+  ⎿  · Claude API'ye nasıl bağlanalım? (Resmi Go SDK'nın güncel satırı v2: 
+     github.com/anthropics/anthropic-sdk-go/v2 v2.15.0, 2026-11-24, Apache-2.0. 
+     Kaynakta OutputConfig{Effort, Format}, NewStreaming ve CacheControl var. 
+     Eski v1 satırı v1.84.0.) → 1 olsun. sdk nın kendi retry sayısı ve timeout u
+     varsayılana bırakılmasın açıkça ayarlansın, bizim onarma döngümüzle iç içe
+     çarpılıp beklenmedik sayıda çağrı olmasın. bi üretimde en fazla kaç api 
+     çağrısı olabileceği belli olsun ve eval in maliyet tahmini bunu hesaba 
+     katsın
+     · Frontend bileşen yaklaşımı ne olsun? (Kontrol 2026-11-28: Vue 3.5.46, 
+     Vite 8.4.0; Reka UI 2.12.0 headless, 2026-11-27; PrimeVue 5.0.6, lisans 
+     alanı 'LICENSE.md'ye bakın' diyor; Naive UI 2.45.3, 2026-08; Tailwind 
+     4.3.5) → 1 olsun. kendi bileşenlerimizde erişilebilirliği atlamayalım, 
+     klavyeyle her şey kullanılabilsin odak görünür olsun, stream edilen alanlar
+     ve canlı dashboard aria-live ile ekran okuyucuya duyurulsun, renk 
+     kontrastı kontrol edilsin. geçişler ölçülü ve akıcı olsun ama 
+     prefers-reduced-motion a uysun. token lar ve ortak bileşenler dilim 1 de 
+     kurulsun, ui-taste skill imin vue ya uyarlanmış hali projeye eklensin
+
+● Cevapları aldım. ui-taste skill'inin içeriğine bakıyorum; plana Vue
+  uyarlamasının kapsamını doğru yazabilmek için.
+
+● Bash(ls -la ~/.claude/skills/ 2>/dev/null; d=$(ls -d ~/.claude/skills/ui-taste
+      2>/dev/null); [ -n "$d" ] && { find "$d" -type f | head -30; wc -l $(find
+      "$d" -type f…)
+  ⎿  total 16
+     drwxr-xr-x  4 orhan orhan 4096 Oct 20 19:48 .
+     drwxr-xr-x 17 orhan orhan 4096 Nov 28 21:28 ..
+     … +44 lines (ctrl+o to expand)
+
+● Bash(d=~/.claude/skills/ui-taste; grep -n -E "^#{1,3} " $d/SKILL.md; sed -n
+      325,345p $d/SKILL.md)
+  ⎿  6:# UI taste
+     8:## North star
+     23:## How to use this
+     … +34 lines (ctrl+o to expand)
+
+● Bash(curl -s --max-time 10 https://registry.npmjs.org/vue-router/5.5.3 |
+      python3 -I -c 'import json,sys; d=json.load(sys.stdin);
+      print(sorted(d.get("dependencies",{}…)
+  ⎿  ['@vue-macros/common', '@vue/devtools-api', 'ast-walker-scope', 'choki
+     dar', 'confbox', 'local-pkg', 'magic-string', 'mlly', 'muggle-string',
+      'nostics', 'pathe', 'picomatch', 'scule', 'tinyglobby', 'unplugin', '
+     … +5 lines (ctrl+o to expand)
+
+● Bash(curl -s --max-time 10 https://registry.npmjs.org/vue-router | python3 -I
+      -c '
+      import json,sys…)
+  ⎿  latest 4.x 4.6.5 2026-11-13 deps ['@vue/devtools-api']
+     dist-tags {'next': '4.0.13', 'legacy': '3.6.5', 'edge': '4.4.0-alpha.3
+     ', 'beta': '5.0.0-beta.2', 'v4-latest': '4.6.5', 'latest': '5.5.3'}
+
+● Bir çakışma ve bir kapsam sorusu çıktı, yazmadan önce soruyorum.
+● Answered Claude's questions:
+  ⎿  · Eval maliyet tahmini ile tavan çakışıyor. SDK retry'ları açıkça 2 olursa 
+     bir aşamada en fazla 3 deneme × (1+2) = 9 HTTP isteği gider; faturalanan 
+     yanıt en fazla 3 olur (hatalı isteklerin faturalanmadığını varsayıyorum). 
+     Faz 1'in beklenen maliyeti yaklaşık $3.5, her çağrı 3 deneme kullanırsa en 
+     kötü durum yaklaşık $10.5. Başlatma kontrolü en kötü duruma bakarsa 
+     EVAL_MAX_USD=5 ile faz 1 hiç başlamaz. Nasıl çözelim? → 1 olsun. tavan 
+     koşuyu keserse o ana kadarki sonuçlar eksik diye işaretlenip kaydedilsin 
+     para boşa gitmesin. modeller ucuzdan pahalıya koşsun önce haiku sonra 
+     sonnet en son opus, tavana takılırsak sadece opus un kalanı kaybolsun. 
+     hatalı isteklerin faturalanmadığı varsayımını da varsayım olarak işaretle
+     · Bu oturumdaki yeni kararların spec'te karşılığı yok: migration kuralları 
+     (checksum, transaction, sadece ileri), SDK retry/timeout ve çağrı üst 
+     sınırı, tasarım temeli, erişilebilirlik ve projeye eklenecek ui-taste 
+     skill'i. Spec'te olmazlarsa trace-check onları izleyemez, NFR-OPS-05 de her
+     .claude ayarı için bir TOOL ID istiyor. SPEC'e de ekleyeyim mi? → Evet, 
+     SPEC'e ekle (Önerilen)
+
+● Önce WCAG kontrast eşiklerini kaynaktan doğruluyorum (spec'e dış iddia olarak
+  gireceği için).
+
+● Bash(S=/tmp/claude-1000/-home-orhan-code-smart-campaign-composer/32b7a1d9-373d
+      -4fd9-884f-8f3af5392ad7/scratchpad/wcag; mkdir -p $S; curl -s --max-time
+      20 -L https://…)
+  ⎿  -rw-r--r-- 1 orhan orhan 512457 Nov 28 21:42 /tmp/claude-1000/-home-or
+     han-code-smart-campaign-composer/32b7a1d9-373d-4fd9-884f-8f3af5392ad7/
+     scratchpad/wcag/wcag22.html
+     … +18 lines (ctrl+o to expand)
+
+● WCAG 2.2 eşiklerini doğruladım. Şimdi SPEC'e yeni maddeleri ekliyorum; sadece
+  ekleme, mevcut gereksinimlerin anlamı değişmiyor.
+
+● Update(docs/SPEC.md)
+  ⎿  Added 6 lines, removed 3 lines
+       1  # Smart Campaign Composer: Specification
+       2 
+       3 -Version 1, 2026-11-28. Requirements source: `docs/CASE.md`. Sec
+         -urity rules:                                                   
+       3 +Version 2, 2026-11-28. Requirements source: `docs/CASE.md`. Sec
+         +urity rules:                                                   
+       4  `.claude/claude-security-guidance.md`. The decisions here come
+          from the spec interview
+       5 -(`ai-sessions/01-spec`). If this spec and the code disagree, fi
+         -x one of them in the same                                      
+       6 -change.                                                        
+       5 +(`ai-sessions/01-spec`). Version 2 adds the stack (D-11), the U
+         +I foundation (FR-UI-01),                                       
+       6 +accessibility (NFR-A11Y-01), the ui-taste skill (TOOL-08) and t
+         +he LLM request bound, from                                     
+       7 +the planning session (`ai-sessions/02-plan`). Decisions with th
+         +eir alternatives are in                                        
+       8 +`DECISIONS.md`; the delivery order is in `docs/PLAN.md`. If thi
+         +s spec and the code                                            
+       9 +disagree, fix one of them in the same change.                  
+      10 
+      11  ## 1. Traceability rules
+      12  - IDs: `FR-<AREA>-NN` functional, `NFR-<AREA>-NN` non-functiona
+          l, `TOOL-NN` Claude Code
+
+● Update(docs/SPEC.md)
+  ⎿  Added 4 lines, removed 2 lines
+      168  - **Layout:**
+      169    - `backend/cmd/{api,worker,mockprovider,seed,eval}`
+      170    - `backend/internal/{config,clock,store,campaign,segment,con
+           tent,llm,approval,queue,sender,provider,mockprovider,obs,httpa
+           pi,seed}`
+      171 -  - `web/src/{views,components,composables,api}` and `web/e2e`
+      172 -  - `eval/{cases,results}`, `scripts/`, `.github/workflows/ci.
+          -yml`, `.claude/hooks/`                                        
+      171 +  - `web/src/{views,components,components/ui,composables,api,s
+          +tyles}` and `web/e2e`                                         
+      172 +  - `eval/{cases,results}`, `scripts/`, `.github/workflows/ci.
+          +yml`, `.claude/hooks/`,                                       
+      173 +    `.claude/skills/`                                         
+      174 +- **Stack:** see D-11 in `DECISIONS.md`.                      
+      175  - **Tables:** `users`, `user_events`, `cities`, `campaigns`, `
+           generations` (with
+      176    attempts), `approvals`, `deliveries` (also the queue), `work
+           er_heartbeat`,
+      177    `channel_state`.
+
+● Update(docs/SPEC.md)
+  ⎿  Added 11 lines
+      749    - The fixed prompt prefix carries `cache_control`. The app a
+           nd the eval share this
+      750      adapter, so the app gets caching too. The brief and other
+           per-campaign data come
+      751      after the cached prefix.
+      752 +  - The adapter uses the official Go SDK (`anthropic-sdk-go/v2
+          +`, D-11). Its retry count                                     
+      753 +    and request timeout are always set from config, never left
+          + at the SDK defaults:                                         
+      754 +    `LLM_MAX_RETRIES` (default 2), and the request timeout is 
+          +the call's FR-LLM-03                                          
+      755 +    deadline.                                                 
+      756 +  - Request bound: SDK retries happen inside one attempt and n
+          +ever start a repair                                           
+      757 +    attempt (FR-CNT-08). So one stage makes at most `3 × (1 + 
+          +LLM_MAX_RETRIES)` HTTP                                        
+      758 +    requests (9 by default) and gets at most 3 billed response
+          +s. Requests that fail                                         
+      759 +    with 429, 5xx or a connection error are assumed not to be 
+          +billed (assumption).                                          
+      760 +    README and the eval report state the bound.               
+      761  - Tests: `TestConfig_DefaultsToMockLLMWithoutKey`,
+      762    `TestConfig_AnthropicProviderWithoutKeyFailsFast`,
+      763    `TestConfig_EachCallUsesItsOwnModelAndEffort`,
+      764    `TestConfig_RejectsUnsupportedModelOrEffort`,
+      765    `TestAnthropicAdapter_SendsStructuredOutputSchemaModelAndEff
+           ort`,
+      766    `TestAnthropicAdapter_RecordsUsageAndLatencyPerAttempt`,
+      767 +  `TestAnthropicAdapter_UsesConfiguredRetriesAndTimeout`,     
+      768 +  `TestGeneration_HTTPRequestsPerStageAreBounded`,            
+      769    `TestMockLLM_DemoModeHandlesSampleBrief`
+      770  - Code: `internal/llm/{anthropic,mock}`
+      771 
+
+● Update(docs/SPEC.md)
+  ⎿  Added 7 lines, removed 3 lines
+      779  - Code: `internal/llm/prompts`
+      780 
+      781  **FR-LLM-03 LLM timeouts.**
+      782 -- Accept: audience 60 s, content 120 s (configurable). A timeo
+          -ut -> controlled error                                        
+      783 -  `llm_timeout`.                                              
+      784 -- Tests: `TestGeneration_TimeoutReturnsControlledError`       
+      782 +- Accept:                                                     
+      783 +  - Audience 60 s, content 120 s (configurable). A timeout -> 
+          +controlled error                                              
+      784 +    `llm_timeout`.                                            
+      785 +  - The deadline covers one attempt, including its SDK retries
+          +. A stage therefore lasts                                     
+      786 +    at most 3 deadlines.                                      
+      787 +- Tests: `TestGeneration_TimeoutReturnsControlledError`,      
+      788 +  `TestGeneration_SDKRetriesShareTheAttemptDeadline`          
+      789  - Code: `internal/llm`
+      790 
+      791  ### 6.8 Tracking (FR-OBS)
+
+● Update(docs/SPEC.md)
+  ⎿  Added 11 lines, removed 4 lines
+      862  - Code: `cmd/worker`, `internal/sender`
+      863 
+      864  **NFR-REL-04 Startup is idempotent.**
+      865 -- Accept: migrations and the seed can be re-run safely, and `d
+          -ocker compose up` twice                                       
+      866 -  works.                                                      
+      867 -- Tests: `TestMigrations_ApplyTwiceIsNoop`, `TestSeed_RerunDoe
+          -sNotDuplicate`                                                
+      868 -- Code: `internal/store`, `internal/seed`                     
+      865 +- Accept:                                                     
+      866 +  - Migrations and the seed can be re-run safely, and `docker 
+          +compose up` twice works.                                      
+      867 +  - Migrations use our own small runner (D-11):               
+      868 +    - each migration runs in its own transaction, so a failed 
+          +one leaves nothing                                            
+      869 +      behind;                                                 
+      870 +    - every applied migration is recorded with a checksum, and
+          + an applied file that                                         
+      871 +      changed later fails startup;                            
+      872 +    - forward only, with no down migrations.                  
+      873 +- Tests: `TestMigrations_ApplyTwiceIsNoop`, `TestMigrations_Fa
+          +iledMigrationLeavesNoChanges`,                                
+      874 +  `TestMigrations_ChangedAppliedFileFailsStartup`, `TestSeed_R
+          +erunDoesNotDuplicate`                                         
+      875 +- Code: `internal/store/migrate`, `internal/seed`             
+      876 
+      877  **NFR-REL-05 Dependency outages.**
+      878  - Accept:
+
+● Update(docs/SPEC.md)
+  ⎿  Added 18 lines
+      834    `TestSeed_RerunDoesNotDuplicate`
+      835  - Code: `internal/seed`
+      836 
+      837 +### 6.10 UI foundation (FR-UI)                                
+      838 +**FR-UI-01 One visual foundation for every view.**            
+      839 +- Why: each slice adds screens. Without a shared base, each on
+          +e would invent its own                                        
+      840 +  colours, spacing and buttons.                               
+      841 +- Accept:                                                     
+      842 +  - Slice 1 sets up the foundation from the project ui-taste s
+          +kill (TOOL-08), and every                                     
+      843 +    later slice uses it.                                      
+      844 +  - Design tokens live in one file, `web/src/styles/tokens.css
+          +`, as CSS custom                                              
+      845 +    properties: colour (OKLCH), type scale, spacing, radius, e
+          +levation, and motion                                          
+      846 +    durations and easing. There is one light theme; dark mode 
+          +is S-19.                                                      
+      847 +  - Shared components live in `web/src/components/ui/`, for ex
+          +ample Button, Field,                                          
+      848 +    Badge, Panel, Tile, Counter, Banner, and Dialog on the nat
+          +ive `<dialog>`. Views                                         
+      849 +    compose them and do not restyle them.                     
+      850 +  - No UI component library (D-11).                           
+      851 +  - A colour, font, spacing or duration literal outside `token
+          +s.css` fails the check.                                       
+      852 +- Tests: vitest `styles use only design tokens outside tokens.
+          +css`                                                          
+      853 +- Code: `web/src/styles/`, `web/src/components/ui/`           
+      854 +                                                              
+      855  ## 7. Non-functional requirements
+      856  ### 7.1 Reliability (NFR-REL)
+      857  **NFR-REL-01 Controlled errors.**
+
+● Update(docs/SPEC.md)
+  ⎿  Added 25 lines, removed 1 line
+      1023 
+      1024  **NFR-OPS-05 Every `.claude` setting earns its place.**
+      1025  - Accept:
+      1026 -  - Each setting under `.claude/` has a stated purpose, a tes
+           -t or proof (TOOL-01..07),                                    
+      1026 +  - Each setting under `.claude/` has a stated purpose, a tes
+           +t or proof (TOOL-01..08),                                    
+      1027      and a row in the README "AI tooling" table.
+      1028    - A setting with no use is removed, not kept for show.
+      1029  - Proof: `README.md#AI tooling`
+      1030 
+      1031 +### 7.6 Accessibility (NFR-A11Y)                             
+      1032 +**NFR-A11Y-01 Keyboard, focus, live regions, contrast and mot
+           +ion.**                                                       
+      1033 +- Accept:                                                    
+      1034 +  - Every step of the happy path works with the keyboard alon
+           +e. Focus order follows                                       
+      1035 +    the visual order.                                        
+      1036 +  - Keyboard focus is always visible, through a `:focus-visib
+           +le` ring defined in the                                      
+      1037 +    tokens.                                                  
+      1038 +  - Screen-reader announcements use `aria-live="polite"`:    
+      1039 +    - Streamed fields announce state changes (attempt started
+           +, field complete, errors,                                    
+      1040 +      validated), not every delta.                           
+      1041 +    - The dashboard announces totals at most once every 5 s. 
+      1042 +  - Contrast meets WCAG 2.2 level AA (§13):                  
+      1043 +    - at least 4.5:1 for text, and 3:1 for large text;       
+      1044 +    - at least 3:1 for UI components and the focus ring.     
+      1045 +    - A test computes the contrast of every foreground/backgr
+           +ound token pair in use.                                      
+      1046 +  - Transitions explain a change and stay short. Under       
+      1047 +    `prefers-reduced-motion: reduce`, every motion duration t
+           +oken is 0.                                                   
+      1048 +- Tests: vitest `token colour pairs meet WCAG AA contrast`, v
+           +itest                                                        
+      1049 +  `motion durations are zero under reduced motion`, vitest   
+      1050 +  `ContentEditor announces attempt and validation through ari
+           +a-live`, vitest                                              
+      1051 +  `Dashboard announces totals through a throttled live region
+           +`, e2e                                                       
+      1052 +  `marketer completes sample brief with keyboard only`       
+      1053 +- Code: `web/src/styles/tokens.css`, `web/src/components/ui/`
+           +, `web/e2e`                                                  
+      1054 +                                                             
+      1055  ## 8. Claude Code setup (TOOL)
+      1056  Every item here is listed in the README "AI tooling" table, w
+            ith what it does and how it
+      1057  is verified.
+
+● Update(docs/SPEC.md)
+  ⎿  Added 15 lines
+      1110  - Accept: `.claude/claude-security-guidance.md` matches §7.3
+            and stays under 8 KB.
+      1111  - Tests: `test_security_guidance_under_8kb`
+      1112 
+      1113 +**TOOL-08 Project skill `ui-taste`, adapted to Vue.**        
+      1114 +- Accept:                                                    
+      1115 +  - `.claude/skills/ui-taste/SKILL.md` is the user's ui-taste
+           + skill, adapted to this                                      
+      1116 +    project:                                                 
+      1117 +    - the React library map is replaced by Vue built-ins (`<T
+           +ransition>`) and plain CSS;                                  
+      1118 +    - the landing-page and signature-effect parts are dropped
+           +, since this app has only                                    
+      1119 +      data screens;                                          
+      1120 +    - the NFR-A11Y-01 rules are added.                       
+      1121 +  - The reference screenshots of third-party sites in the ori
+           +ginal skill are not copied                                   
+      1122 +    into the repo.                                           
+      1123 +  - Token names and values in the skill match `web/src/styles
+           +/tokens.css`. A test fails                                   
+      1124 +    when they drift.                                         
+      1125 +- Tests: `test_ui_taste_skill_tokens_match_web_tokens` (runs 
+           +in `make test`)                                              
+      1126 +- Code: `.claude/skills/ui-taste/`, `scripts/test/`          
+      1127 +                                                             
+      1128  ## 9. Deliverables and evaluation
+      1129  **DEL-01 `docker compose up` with seed data and the mock prov
+            ider.** Proof:
+      1130  `.github/workflows/ci.yml#readme-smoke`
+
+● Update(docs/SPEC.md)
+  ⎿  Added 3 lines, removed 1 line
+      1185  **EVAL-01 `make eval` compares models, then effort levels, wi
+            thin a budget.**
+      1186  - Accept:
+      1187    - **Phase 1 (model), the default run:** `make eval`, which
+            equals
+      1188 -    `MODELS="claude-opus-5-5 claude-sonnet-5-5 claude-haiku-5
+           --5" EFFORTS=default                                          
+      1188 +    `MODELS="claude-haiku-5-5 claude-sonnet-5-5 claude-opus-5
+           +-5" EFFORTS=default                                          
+      1189      REPEAT=1`.
+      1190      - Each model runs at its own default effort (§13).
+      1191 +    - Models run from the cheapest to the most expensive, so 
+           +a cap stop loses only the                                    
+      1192 +      rest of the most expensive model.                      
+      1193      - `make` takes variables, not `--flags`.
+      1194    - **Phase 2 (effort):** only for each call's phase-1 winner
+            , run
+      1195      `make eval MODELS=<winner> EFFORTS="low medium high"`, sk
+            ipping the level phase 1
+
+● Update(docs/SPEC.md)
+  ⎿  Added 9 lines, removed 4 lines
+      1195      `make eval MODELS=<winner> EFFORTS="low medium high"`, sk
+            ipping the level phase 1
+      1196      already ran.
+      1197    - **Cost cap:**
+      1198 -    - Before any call, the tool prints the planned call count
+           - and a cost estimate.                                        
+      1199 -    - It does not start if the estimate exceeds `EVAL_MAX_USD
+           -` (default 5).                                               
+      1200 -    - It stops mid-run as soon as actual spend reaches the ca
+           -p, and writes a partial                                      
+      1201 -      result marked as such.                                 
+      1198 +    - Before any call, the tool prints the planned call count
+           + and two estimates:                                          
+      1199 +      - the expected cost, with one attempt per call;        
+      1200 +      - the worst-case bound, with every call using all 3 rep
+           +air attempts and the                                         
+      1201 +        FR-LLM-01 request bound. Failed transport requests ar
+           +e assumed not to be billed                                   
+      1202 +        (assumption).                                        
+      1203 +    - It does not start if the expected estimate exceeds `EVA
+           +L_MAX_USD` (default 5).                                      
+      1204 +      The worst-case bound is printed, not gated, because it 
+           +would block phase 1.                                         
+      1205 +    - It stops mid-run as soon as actual spend reaches the ca
+           +p. Every result finished up                                  
+      1206 +      to that point is written to the results file, marked pa
+           +rtial, so no spend is lost.                                  
+      1207      - It also needs `YES=1` to start.
+      1208    - **Prompt caching:** the fixed prefix (system prompt plus
+            field catalog) carries
+      1209      `cache_control`. It is above the 512-token minimum on all
+             three models (§13). The
+
+● Update(docs/SPEC.md)
+  ⎿  Added 2 lines
+      1233    - It is not in CI, and the README says why.
+      1234  - Tests: `TestEval_ExitsWithClearErrorWithoutAPIKey`,
+      1235    `TestEval_StopsWithoutConfirmationAfterPrintingEstimate`,
+      1236 +  `TestEval_EstimatePrintsExpectedCostAndWorstCaseBound`,    
+      1237    `TestEval_DoesNotStartWhenEstimateExceedsMaxCost`,
+      1238    `TestEval_StopsMidRunWhenSpendReachesCapAndMarksPartial`,
+      1239 +  `TestEval_RunsModelsFromCheapestToMostExpensive`,          
+      1240    `TestEval_DefaultRunUsesEachModelsDefaultEffort`,
+      1241    `TestEvalCost_UsesPriceTableAndRealUsageIncludingCache`,
+      1242    `TestEvalReport_HasAccuracyLatencyTokensAndCostPerConfig`,
+
+● Update(docs/SPEC.md)
+  ⎿  Added 5 lines, removed 2 lines
+      1295  ## 11. Assumptions (for approval)
+      1296  - **A-01 Database:** Postgres (current stable) is both the da
+            tabase and the queue.
+      1297  - **A-02 Backend layout:** Go 1.27, one module in `backend/`.
+             api and worker are
+      1298 -  separate processes; one worker instance.                   
+      1298 +  separate processes; one worker instance. Libraries: stdlib 
+           +`net/http`, pgx v5, our own                                  
+      1299 +  migration runner and queue, `anthropic-sdk-go/v2`, Promethe
+           +us `client_golang`                                           
+      1300 +  (D-11).                                                    
+      1301  - **A-03 Frontend:** Vue 3 + Vite + TypeScript, `<script setu
+            p>`. No chart library:
+      1300 -  tiles and progress bars only.                              
+      1302 +  tiles and progress bars only. No UI component library and n
+           +o Pinia; vue-router 4                                        
+      1303 +  (D-11).                                                    
+      1304  - **A-04 Language:** the UI text is Turkish; everything in th
+            e repo is English.
+      1305  - **A-05 LLM calls:**
+      1306    - Two calls, both with structured outputs (`output_config.f
+            ormat`) and no tools:
+
+● Update(docs/SPEC.md)
+  ⎿  Added 3 lines
+      1397    - Phase 2: 2 more efforts for the winner, 104 calls. About
+            $4.2 if Opus wins, $2 for
+      1398      Sonnet, $0.1 for Haiku.
+      1399    - Worst case is about $8 in total. `EVAL_MAX_USD=5` caps ea
+            ch run.
+      1400 +  - These figures assume one attempt per call. If every call 
+           +used all 3 repair                                            
+      1401 +    attempts, phase 1 alone would cost about $10.5. That is w
+           +hy the start check uses                                      
+      1402 +    the expected estimate and the mid-run cap is the hard lim
+           +it (EVAL-01).                                                
+      1403    - `REPEAT=1` throughout. With 26 samples, p95 latency is no
+            isy, and the report says so.
+      1404      `REPEAT=3` stays possible only if the budget allows.
+      1405  - **A-31 Ports:** web 8080 (UI plus the `/api` and `/r/` prox
+            y), api 8081, worker 8082
+
+● Update(docs/SPEC.md)
+  ⎿  Added 2 lines
+      1494    skill that runs the eval when prompts change. Added only wh
+            en needed.
+      1495  - **S-17 More browser E2E** beyond the single happy path.
+      1496  - **S-18 Prompt caching:** accepted into core (FR-LLM-01, EVA
+            L-01).
+      1497 +- **S-19 Dark theme:** a second token set under `prefers-colo
+           +r-scheme: dark`. It needs                                    
+      1498 +  its own contrast checks (NFR-A11Y-01).                     
+      1499 
+      1500  ## 13. Research notes (for README; checked 2026-11-28)
+      1501  **Idempotency on send APIs**
+
+● Update(docs/SPEC.md)
+  ⎿  Added 7 lines
+      1575  - CASE: Insider One customers send SMS and email to "milyonla
+            rca kişiye" every day
+      1576    (`docs/CASE.md`).
+      1577 
+      1578 +**Accessibility (checked 2026-11-28)**                       
+      1579 +- WCAG 2.2, level AA (https://www.w3.org/TR/WCAG22/):        
+      1580 +  - 1.4.3 Contrast (Minimum): text at least 4.5:1, large text
+           + at least 3:1.                                               
+      1581 +  - 1.4.11 Non-text Contrast: UI components and their states 
+           +at least 3:1 against                                         
+      1582 +    adjacent colours.                                        
+      1583 +  - 2.4.7 Focus Visible: keyboard-operable UI has a visible f
+           +ocus indicator.                                              
+      1584 +                                                             
+      1585  ## 14. CASE coverage
+      1586  | CASE item | IDs |
+      1587  |---|---|
+
+● Update(docs/SPEC.md)
+  ⎿  Added 1 line
+      1595  | SMS 160 / subject 80 | FR-CNT-03 |
+      1596  | `{{first_name}}` | FR-CNT-02, FR-CNT-04, FR-CNT-05 |
+      1597  | (Beyond CASE) legal footer, unsubscribe, SMS short link | F
+            R-CNT-14, FR-CNT-15, FR-CNT-16 |
+      1598 +| (Beyond CASE) shared UI foundation, accessibility | FR-UI-0
+           +1, NFR-A11Y-01, TOOL-08 |                                    
+      1599  | Claude API key from `.env`, model choice | FR-LLM-01, EVAL-
+            01..03 |
+      1600  | Async queue, 100/s per channel | FR-SND-01, FR-SND-02 |
+      1601  | No duplicate message, retry strategy | FR-SND-03, FR-SND-06
+            ..08, NFR-REL-02 |
+
+● SPEC güncellendi. Şimdi DECISIONS'a D-11'i ekliyorum, D-03 ve D-09'u da yeni
+  kurallarla güncelliyorum.
+
+● Update(DECISIONS.md)  ⎿  Added 1 line
+      26  | D-08 | SMS budget and legal footer | accepted |
+      27  | D-09 | Model selection (provisional) | provisional |
+      28  | D-10 | Tests run in containers, on real Postgres and mocks |
+          accepted |
+      29 +| D-11 | Stack: few dependencies, versions checked 2026-11-28 |
+         + accepted |                                                    
+      30 
+      31  ---
+      32 
+
+● Update(DECISIONS.md)
+  ⎿  Added 2 lines
+      160      - A refusal is not retried; the user sees a clear message.
+      161      - Transport errors (429, 5xx, timeout) use the SDK backoff
+            and do not use up
+      162        attempts.
+      163 +    - The SDK retry count and timeout are set explicitly, so o
+          +ne stage makes at most                                        
+      164 +      `3 × (1 + LLM_MAX_RETRIES)` requests (D-11).            
+      165      - When attempts run out: `generation_failed`, and nothing
+           is saved.
+      166    - Every failed attempt is counted by reason. `invalid_json`
+           and `schema_violation` are
+      167      logged as an anomaly without content.
+
+● Update(DECISIONS.md)
+  ⎿  Added 8 lines
+      430      - a full sweep of every model × effort. Over the budget;
+      431      - two phases: each model at its default effort, then an ef
+           fort sweep only for each
+      432        call's winner. **(chosen)**
+      433 +  - Spending the budget (planning session, `ai-sessions/02-pla
+          +n`):                                                          
+      434 +    - Phase 1 runs from the cheapest model to the most expensi
+          +ve: Haiku, then Sonnet,                                       
+      435 +      then Opus. If the cap stops the run, only the rest of Op
+          +us is lost.                                                   
+      436 +    - Every result finished before a cap stop is saved, marked
+          + partial.                                                     
+      437 +    - Before a run, the tool prints the expected cost and the 
+          +worst-case bound (every                                       
+      438 +      call using all repair attempts). The start check uses th
+          +e expected cost and the                                       
+      439 +      mid-run cap is the hard limit, because a worst-case gate
+          + would block phase 1                                          
+      440 +      (about $10.5 against a $5 cap).                         
+      441  - **Decision:**
+      442    - Each call reads `LLM_AUDIENCE_MODEL`, `LLM_AUDIENCE_EFFORT
+           `, `LLM_CONTENT_MODEL` and
+      443      `LLM_CONTENT_EFFORT`.
+
+● Update(DECISIONS.md)
+  ⎿  Added 118 lines
+      515    - The contributor hooks still need host tools (jq, gofmt, pr
+           ettier).
+      516  - **Spec:** NFR-TST-01, NFR-TST-03, NFR-CON-01, NFR-OPS-03, FR
+           -LLM-01, FR-MCK-01,
+      517    FR-MCK-04, A-08, A-28, A-29, S-12.
+      518 +                                                              
+      519 +## D-11 Stack: few dependencies, versions checked 2026-11-28  
+      520 +- **Status:** accepted, 2026-11-28. Planning session (`ai-sess
+          +ions/02-plan`).                                               
+      521 +- **Context:**                                                
+      522 +  - The spec left the libraries open, and the user prefers few
+          + dependencies.                                                
+      523 +  - Every candidate's latest release and maintenance were chec
+          +ked on 2026-11-28, on                                         
+      524 +    proxy.golang.org, the npm registry and GitHub.            
+      525 +  - Exact pins land with the code in slice 0, and are checked 
+          +again there.                                                  
+      526 +- **HTTP router**                                             
+      527 +  - Options: stdlib `net/http` ServeMux (Go 1.27.4 is current)
+          +; chi v5.5.0                                                  
+      528 +    (2026-10-14, no dependencies); echo v4.16.6 or gin v1.12.0
+          +.                                                             
+      529 +  - **Chosen: `net/http` ServeMux.** It has method and wildcar
+          +d patterns, middleware is                                     
+      530 +    plain wrapping, and SSE works through `http.ResponseContro
+          +ller`. Zero dependencies.                                     
+      531 +  - Cost: no route groups or ready-made middleware. Recovery, 
+          +request id, logging and                                       
+      532 +    metrics middleware are ours, a few lines each.            
+      533 +- **Database access**                                         
+      534 +  - Options: pgx v5.13.0 (2026-11-11) with hand-written SQL; p
+          +gx plus sqlc v1.31.1                                          
+      535 +    (2026-04); `database/sql` with the pgx driver; sqlx v1.4.0
+          + (last release 2024-04,                                       
+      536 +    little activity since).                                   
+      537 +  - **Chosen: pgx v5 with `pgxpool` and hand-written SQL.**   
+      538 +    - The segment compiler builds SQL from the whitelist at ru
+          +n time anyway (D-02), so                                      
+      539 +      the project keeps one SQL style.                        
+      540 +    - Postgres features (COPY for the seed, SKIP LOCKED) are u
+          +sed directly.                                                 
+      541 +  - Cost: queries are not checked at compile time. The integra
+          +tion tests on real                                            
+      542 +    Postgres catch query errors (D-10), and lint keeps `fmt.Sp
+          +rintf` out of SQL.                                            
+      543 +- **Migrations**                                              
+      544 +  - Options: our own small runner; goose v3.30.2 (2026-11-25);
+          + golang-migrate v4.20.1                                       
+      545 +    (2026-09); tern v2.4.3 (2026-08).                         
+      546 +  - **Chosen: our own runner.** Rules from the user:          
+      547 +    - SQL files are embedded (`embed.FS`) and applied in order
+          +, each in its own                                             
+      548 +      transaction.                                            
+      549 +    - `schema_migrations` records each applied file with a che
+          +cksum. An applied file                                        
+      550 +      that changed later fails startup.                       
+      551 +    - An advisory lock keeps two starts from racing.          
+      552 +    - Forward only: there are no down migrations, and a fix is
+          + a new migration.                                             
+      553 +  - Why: the logic is about 100 lines.                        
+      554 +    - goose's `go.mod` lists ClickHouse, MySQL, MSSQL and SQLi
+          +te drivers.                                                   
+      555 +    - golang-migrate has 38 direct dependencies.              
+      556 +    - tern pulls in sprig and cobra.                          
+      557 +  - In a real team we would use a ready tool such as goose. He
+          +re the logic is small                                         
+      558 +    enough that a dependency is not worth it.                 
+      559 +  - Cost:                                                     
+      560 +    - The runner is our code and needs its own tests (NFR-REL-
+          +04).                                                          
+      561 +    - Without down migrations, a rollback is a forward fix or 
+          +a database restore.                                           
+      562 +- **Queue**                                                   
+      563 +  - Options: our own queue on the `deliveries` table (D-01); R
+          +iver v0.51.2                                                  
+      564 +    (2026-11-09; active, before 1.0, MPL-2.0).                
+      565 +  - **Chosen: our own.**                                      
+      566 +    - River would add its own `river_job` table and migrations
+          + next to `deliveries`.                                        
+      567 +      The dashboard would then read state from two places.    
+      568 +    - The per-channel 100/s limiter and the 429 channel pause 
+          +would stay ours anyway.                                       
+      569 +    - FR-SND-01 already specifies this queue, and it has zero 
+          +dependencies.                                                 
+      570 +  - Cost: about 300 lines of claim, lease and reclaim code of 
+          +our own. Its correctness                                      
+      571 +    rests on the FR-SND-01, FR-SND-08 and NFR-REL-02 tests.   
+      572 +- **Claude API client**                                       
+      573 +  - Options: the official `github.com/anthropics/anthropic-sdk
+          +-go/v2` v2.15.0                                               
+      574 +    (2026-11-24, Apache-2.0; the older v1 line is at v1.84.0);
+          + our own `net/http`                                           
+      575 +    client.                                                   
+      576 +  - **Chosen: the official SDK, v2.** It has typed structured 
+          +outputs and effort                                            
+      577 +    (`OutputConfig.Format`, `OutputConfig.Effort`), streaming 
+          +with accumulation,                                            
+      578 +    `CacheControl`, a base-URL option for httptest, and built-
+          +in retries.                                                   
+      579 +  - Rules from the user, so SDK retries and our repair loop do
+          + not multiply into a                                          
+      580 +    surprise:                                                 
+      581 +    - The retry count and request timeout are always set expli
+          +citly:                                                        
+      582 +      `LLM_MAX_RETRIES` (default 2), and the FR-LLM-03 deadlin
+          +e per attempt. SDK                                            
+      583 +      retries share that deadline.                            
+      584 +    - One stage makes at most `3 × (1 + LLM_MAX_RETRIES)` = 9 
+          +HTTP requests and gets                                        
+      585 +      at most 3 billed responses. Failed 429, 5xx and connecti
+          +on requests are assumed                                       
+      586 +      not to be billed (assumption).                          
+      587 +    - The eval estimate prints this worst-case bound (D-09).  
+      588 +  - Cost: the module's `go.mod` lists AWS, Google and OpenTele
+          +metry dependencies for its                                    
+      589 +    Bedrock, Vertex and telemetry sub-packages. Only imported 
+          +packages are compiled,                                        
+      590 +    but `go.sum` grows.                                       
+      591 +- **Frontend components**                                     
+      592 +  - Options:                                                  
+      593 +    - our own components on CSS custom-property tokens;       
+      594 +    - Reka UI 2.12.0 (headless, 9 dependencies);              
+      595 +    - PrimeVue 5.0.6 (its license field points to a LICENSE.md
+          +, not checked) or                                             
+      596 +      Naive UI 2.45.3 (last release 2026-08);                 
+      597 +    - Tailwind 4.3.5 with our own components.                 
+      598 +  - **Chosen: our own components and tokens, with no UI librar
+          +y.**                                                          
+      599 +    - There are few screens (brief, audience, content, approva
+          +l, dashboard), mostly                                         
+      600 +      text and tiles.                                         
+      601 +    - The native `<dialog>` handles modal focus.              
+      602 +    - Zero dependencies.                                      
+      603 +  - Rules from the user:                                      
+      604 +    - Everything works from the keyboard, and focus is always 
+          +visible.                                                      
+      605 +    - Streamed fields and the live dashboard are announced thr
+          +ough `aria-live`.                                             
+      606 +    - Colour contrast is checked.                             
+      607 +    - Transitions are short and smooth, and honour `prefers-re
+          +duced-motion`.                                                
+      608 +    - Slice 1 sets up the tokens and the shared components fro
+          +m the ui-taste skill,                                         
+      609 +      adapted to Vue and added to the project (TOOL-08). Later
+          + slices reuse them and do                                     
+      610 +      not invent their own style (FR-UI-01).                  
+      611 +  - Cost: we own the accessibility of every component, and tes
+          +ts must prove it                                              
+      612 +    (NFR-A11Y-01).                                            
+      613 +- **Decided without asking (open to change):**                
+      614 +  - Logging: `log/slog`, JSON.                                
+      615 +  - Metrics: `prometheus/client_golang` v1.25.0 (2026-10-08, 1
+          +2 direct dependencies).                                       
+      616 +    Histograms and the exposition format are not worth writing
+          + by hand.                                                     
+      617 +  - Go tests: the stdlib `testing` package only, with no asser
+          +tion library.                                                 
+      618 +  - The full list of Go module dependencies:                  
+      619 +    - pgx;                                                    
+      620 +    - `anthropic-sdk-go/v2`;                                  
+      621 +    - `client_golang`;                                        
+      622 +    - `golang.org/x/text` for Turkish casing (A-16);          
+      623 +    - `golang.org/x/net` for the public suffix list (A-15).   
+      624 +  - Frontend routing: vue-router 4.6.5 (2026-11-13, the `v4-la
+          +test` tag, one                                                
+      625 +    dependency), not 5.5.3, which pulls 16 dependencies for fi
+          +le-based routing we do                                        
+      626 +    not use. Composables instead of Pinia.                    
+      627 +  - Frontend tooling: Vite 8.4.0, Vitest 5.1.2 with @vue/test-
+          +utils 2.6.0,                                                  
+      628 +    Playwright 1.65.1, ESLint 10.16.0 with eslint-plugin-vue 1
+          +0.12.1, Prettier 3.10.1,                                      
+      629 +    vue-tsc 3.3.14.                                           
+      630 +    - TypeScript 7.0.2 is the latest release. Slice 0 checks w
+          +hether vue-tsc supports                                       
+      631 +      it; if not, it pins the newest TypeScript that vue-tsc d
+          +oes support.                                                  
+      632 +  - Font: chosen in slice 1 with the ui-taste skill. It must c
+          +over the Turkish letters                                      
+      633 +    ğ, ş, ı and İ.                                            
+      634 +- **Spec:** A-02, A-03, FR-LLM-01, FR-LLM-03, NFR-REL-04, FR-S
+          +ND-01, FR-UI-01,                                              
+      635 +  NFR-A11Y-01, TOOL-08, EVAL-01.                              
+
+● DECISIONS başlığını D-11'i kapsayacak şekilde düzeltip PLAN.md'yi yazıyorum.
+
+● Update(DECISIONS.md)
+  ⎿  Added 2 lines, removed 1 line
+      2 
+      3  Each entry records one architectural decision: the context, the
+         options considered, the
+      4  choice, why it was made, what it costs, and the spec IDs it shap
+         es. Entries D-01..D-10
+      5 -come from the spec interview (`ai-sessions/01-spec`, interview l
+        -og rounds 1-9).                                                 
+      5 +come from the spec interview (`ai-sessions/01-spec`, interview l
+        +og rounds 1-9). D-11 and                                        
+      6 +the budget rules in D-09 come from the planning session (`ai-ses
+        +sions/02-plan`).                                                
+      7 
+      8  - `docs/SPEC.md` holds the detailed requirements. Where an early
+          interview answer and the
+      9    spec differ, the spec is the later decision and wins.
+
+● Write(docs/PLAN.md)
+  ⎿  Wrote 366 lines to docs/PLAN.md
+       1 # Delivery plan
+       2 
+       3 Version 1, 2026-11-28, from the planning session (`ai-sessions/0
+         2-plan`). Requirements
+       4 are in `docs/SPEC.md` and decisions in `DECISIONS.md`. This file
+          only says in which
+       5 order the work is done, what each slice closes, and when a slice
+          counts as done.
+       6 
+       7 ## 1. Rules
+     … +359 lines (ctrl+o to expand)
+
+● Kapanış listelerini SPEC'e karşı script ile kontrol ediyorum.
+
+● Bash(python3 -I - docs/SPEC.md docs/PLAN.md DECISIONS.md <<'EOF'
+      import re,sys,collections…)
+  ⎿  spec ids 95
+     {'S0 Walking skeleton (`03-skeleton`)': 21, 'S1 Audience and UI founda
+     tion (`04-audie': 20, 'S2 Streamed, validated content (`05-cont': 13,
+     … +18 lines (ctrl+o to expand)
+
+● Üç dosya da yazıldı ve kontroller temiz. Bitirmeden önce son bir gözden
+  geçirme yaptırıyorum.
+
+● Advising using Fable 5.2
+  ⎿  ✔ Advisor has reviewed the conversation and will apply the feedback
+
+● Gözden geçirmede çıkan üç noktayı düzeltiyorum. Önce River iddiasını
+  kaydettiğim changelog'dan doğruluyorum.
+
+● Bash(S=/tmp/claude-1000/-home-orhan-code-smart-campaign-composer/32b7a1d9-373d
+      -4fd9-884f-8f3af5392ad7/scratchpad/river; grep -n -o -E
+      ".{60}river_job.{40}" $S/CHANGE…)
+  ⎿  667:cess has been enabled. As of now, it will reindex only the `river_
+     job_args_index` and `river_jobs_metadata_in
+     924: UNIQUE INDEX CONCURRENTLY river_job_kind_unique_key_idx ON river_
+     … +11 lines (ctrl+o to expand)
+
+● Update(DECISIONS.md)
+  ⎿  Added 3 lines, removed 1 line
+      13    marked *(reconstructed)* is the obvious alternative to the re
+          corded answer, not a
+      14    quote. An option marked *(not raised)* was not discussed in t
+          he interview.
+      15  - Facts about the outside world (API behaviour, prices, regulat
+          ion, providers) are not
+      16 -  repeated here. They are cited in `docs/SPEC.md` §13, checked 
+         -2026-11-28.                                                    
+      16 +  repeated here. They are cited in `docs/SPEC.md` §13, checked 
+         +2026-11-28. The one                                            
+      17 +  exception is D-11: its library versions and maintenance facts
+         + name their sources in                                         
+      18 +  the entry.                                                   
+      19 
+      20  | ID | Decision | Status |
+      21  |---|---|---|
+
+● Update(DECISIONS.md)
+  ⎿  Added 10 lines, removed 2 lines
+      523  - **Status:** accepted, 2026-11-28. Planning session (`ai-sess
+           ions/02-plan`).
+      524  - **Context:**
+      525    - The spec left the libraries open, and the user prefers few
+            dependencies.
+      526 -  - Every candidate's latest release and maintenance were chec
+          -ked on 2026-11-28, on                                         
+      527 -    proxy.golang.org, the npm registry and GitHub.            
+      526 +  - Every candidate's latest release and maintenance were chec
+          +ked on 2026-11-28. The                                        
+      527 +    sources:                                                  
+      528 +    - Go modules: `https://proxy.golang.org/<module>/@latest` 
+          +for the version and date,                                     
+      529 +      and the module's `.mod` file for its dependencies;      
+      530 +    - npm packages: `https://registry.npmjs.org/<package>`;   
+      531 +    - maintenance: the GitHub repository API (archived flag, l
+          +ast push);                                                    
+      532 +    - the Claude SDK's features: its source at tag v2.15.0 (`m
+          +essage.go`,                                                   
+      533 +      https://github.com/anthropics/anthropic-sdk-go);        
+      534 +    - River's features: its `CHANGELOG.md` at v0.51.2         
+      535 +      (https://github.com/riverqueue/river).                  
+      536    - Exact pins land with the code in slice 0, and are checked
+           again there.
+      537  - **HTTP router**
+      538    - Options: stdlib `net/http` ServeMux (Go 1.27.4 is current)
+           ; chi v5.5.0
+
+● Update(DECISIONS.md)
+  ⎿  Added 2 lines, removed 1 line
+      576    - **Chosen: our own.**
+      577      - River would add its own `river_job` table and migrations
+            next to `deliveries`.
+      578        The dashboard would then read state from two places.
+      579 -    - The per-channel 100/s limiter and the 429 channel pause 
+          -would stay ours anyway.                                       
+      579 +    - River's changelog mentions no rate limiting. So the per-
+          +channel 100/s limiter and                                     
+      580 +      the 429 channel pause would most likely stay ours anyway
+          + (assumption).                                                
+      581      - FR-SND-01 already specifies this queue, and it has zero
+           dependencies.
+      582    - Cost: about 300 lines of claim, lease and reclaim code of
+           our own. Its correctness
+      583      rests on the FR-SND-01, FR-SND-08 and NFR-REL-02 tests.
+
+● Update(docs/SPEC.md)
+  ⎿  Added 1 line, removed 1 line
+      757      attempt (FR-CNT-08). So one stage makes at most `3 × (1 +
+           LLM_MAX_RETRIES)` HTTP
+      758      requests (9 by default) and gets at most 3 billed response
+           s. Requests that fail
+      759      with 429, 5xx or a connection error are assumed not to be
+           billed (assumption).
+      760 -    README and the eval report state the bound.               
+      760 +    README states the bound, and the eval estimate prints it (
+          +EVAL-01).                                                     
+      761  - Tests: `TestConfig_DefaultsToMockLLMWithoutKey`,
+      762    `TestConfig_AnthropicProviderWithoutKeyFailsFast`,
+      763    `TestConfig_EachCallUsesItsOwnModelAndEffort`,
+
+● Update(docs/PLAN.md)
+  ⎿  Added 1 line, removed 1 line
+      332  - A bonus that is not done stays in README "Not done".
+      333 
+      334  ## 4. Cut order (if time runs short)
+      335 -A cut removes a whole requirement together with its tests.    
+      335 +A cut removes a requirement, or a named part of one, together 
+          +with its tests.                                               
+      336  - SPEC is updated, and README "Not done" names the ID and the
+           reason.
+      337  - If a slice overruns, its item on this list moves out of the
+           slice to the end of the
+      338    core work. It is cut only if there is still no time.
+
+● PLAN.md, DECISIONS.md'deki D-11 ve SPEC güncellemesi hazır. SPEC'teki 95
+  ID'nin her biri planda tam bir dilimde kapanıyor; bunu script ile kontrol
+  ettim. Hiçbir şey commit edilmedi: docs/SPEC.md değişti, DECISIONS.md ve
+  docs/PLAN.md yeni.
+
+  Yazılanlar
+
+  - docs/PLAN.md: Onayladığın dilimler ve kesme kuralı.
+    - Her dilimde neyin yapılacağı, kapanan ve başlayan ID'ler, "bitti" şartı,
+      çözdüğü risk ve oturum adı (03-skeleton … 14-bonus-ab) var.
+    - Ortak "bitti" tanımı, kesme sırası ve "asla kesilmez" listesi de içinde.
+  - DECISIONS.md D-11 Stack: Senin seçimlerin: net/http, pgx v5 ve elle SQL,
+    kendi migration runner'ımız, kendi kuyruğumuz, resmi Go SDK v2, kendi
+    bileşenlerimiz.
+    - Migration kuralların yazıldı: dosya başına transaction, checksum, sadece
+      ileri yönlü. "Gerçek ekipte goose kullanırdık" notu da var.
+    - SDK kuralın yazıldı: retry ve timeout açıkça ayarlanıyor, bir aşamada en
+      fazla 9 HTTP isteği, en fazla 3 faturalanan yanıt.
+    - Hatalı isteklerin faturalanmadığını "(assumption)" olarak işaretledim.
+    - Sürüm bilgilerinin kaynakları ve kontrol tarihi entry'de yazıyor.
+  - D-09: Eval modelleri ucuzdan pahalıya koşuyor (Haiku, Sonnet, Opus). Tavan
+    koşuyu keserse o ana kadarki sonuçlar "partial" olarak kaydediliyor.
+    Başlatma kontrolü beklenen maliyete bakıyor, en kötü durum sadece
+    yazdırılıyor.
+  - SPEC v2: Yeni maddeler FR-UI-01 (tasarım temeli), NFR-A11Y-01
+    (erişilebilirlik) ve TOOL-08 (ui-taste skill'i). WCAG 2.2 AA eşiklerini
+    resmi metinden doğrulayıp §13'e kaynağıyla ekledim.
+
+  Söylediğimden farklı olan
+
+  "Mevcut maddeler değişmez" demiştim, ama bazı mevcut metinleri de değiştirdim:
+  - EVAL-01: Model sırası ve tavan kuralının metni.
+  - FR-LLM-03: Timeout artık deneme başına; SDK retry'ları aynı süreyi
+    paylaşıyor.
+  - NFR-REL-04: Migration kuralları eklendi, kod yolu internal/store/migrate
+    oldu.
+  - A-02, A-03, A-42: Stack bilgisi ve en kötü durum notu.
+  - Sürüm başlığı: Version 2 oldu.
+
+  Sana sormadan karar verdiklerim
+
+  - Tek açık tema: Dark mode S-19 önerisine gitti. Senin ui-taste skill'inde iki
+    tema da var; ister misin?
+  - Uzun bekleme: Timeout deneme başına olduğu için content üretimi en kötü
+    durumda yaklaşık 6 dakika sürebilir (3 deneme × 120 sn).
+  - LLM_MAX_RETRIES varsayılanı: 2.
+  - aria-live: Stream'de her parçayı değil durum değişikliklerini duyuruyor.
+    Dashboard en fazla 5 saniyede bir duyuruyor.
+  - Erişilebilirlik: NFR-A11Y-01'i "asla kesilmez" listesine koydum.
+  - ui-taste uyarlaması: Landing page ve "signature effect" bölümleri
+    çıkarılıyor. Üçüncü parti sitelerin ekran görüntüleri repoya kopyalanmıyor.
+  - Diğer küçük seçimler: Pinia yok, client_golang ve stdlib testing
+    kullanılıyor.
+    - vue-router 5 yerine 4.6.5 seçtim. 5, kullanmadığımız dosya tabanlı routing
+      için 16 bağımlılık getiriyor; 4 hâlâ güncelleniyor ve tek bağımlılığı
+      var.
+
+  Kontrol etmen gereken
+
+  - "Dilim 1": Bunu tablodaki 1 numaralı dilim, yani Kitle (S1) olarak okudum,
+    iskelet olarak değil. Tasarım temeli orada kuruluyor; iskeletteki durum
+    sayfası düz kalıp S1'de token'lara taşınıyor. İskeleti kastettiysen
+    değiştiririm.
+  - CLAUDE.md: "Source documents" bölümüne docs/PLAN.md ve DECISIONS.md satırı
+    ekleyebilirim, sonraki oturumlar planı oradan bulsun. Ekleyeyim mi?
+
+✻ Sautéed for 14m 3s · done 9:49 PM
+
+※ recap: Bu oturumda kod yazmadan planlama dokümanlarını hazırlıyoruz: DECISIONS.md (D-11 dahil), docs/PLAN.md ve SPEC v2 yazıldı, hiçbiri commit edilmedi. Senden beklediğim, "dilim 1"i Kitle dilimi olarak okumamı ve CLAUDE.md'ye PLAN/DECISIONS satırı eklemeyi onaylaman. (turn off recaps in /config)
+
+❯ dark mode da olsun, sistem tercihine uysun bi de elle değiştirme butonu       
+  olsun. renk token ları baştan iki temaya göre tasarlansın, kontrast kontrolü  
+  iki tema için de yapılsın, readme ekran görüntüleri tek temada kalsın. kesme  
+  listesinde bonuslardan hemen sonra gelsin. dilim 1 i doğru okumuşsun s1       
+  kitle. claude md ye plan ve decisions ı ekle. content için 6 dakika çok uzun, 
+  deneme başına timeout kalsın ama bi aşamanın toplam süresine de üst sınır     
+  koy mesela 3 dakika, ui da kaçıncı denemede olduğu ve geçen süre görünsün     
+  pazarlamacı iptal edebilsin. diğer kendi verdiğin kararlar uygun              
+
+● Değişiklikleri uyguluyorum. Önce SPEC: dark tema, aşama süresi üst sınırı,
+  iptal ve süre göstergesi.
+
+● Update(docs/SPEC.md)
+  ⎿  Added 8 lines, removed 3 lines
+       2 
+       3  Version 2, 2026-11-28. Requirements source: `docs/CASE.md`. Sec
+          urity rules:
+       4  `.claude/claude-security-guidance.md`. The decisions here come
+          from the spec interview
+       5 -(`ai-sessions/01-spec`). Version 2 adds the stack (D-11), the U
+         -I foundation (FR-UI-01),                                       
+       6 -accessibility (NFR-A11Y-01), the ui-taste skill (TOOL-08) and t
+         -he LLM request bound, from                                     
+       7 -the planning session (`ai-sessions/02-plan`). Decisions with th
+         -eir alternatives are in                                        
+       5 +(`ai-sessions/01-spec`). Version 2 comes from the planning sess
+         +ion                                                            
+       6 +(`ai-sessions/02-plan`) and adds:                              
+       7 +- the stack (D-11);                                            
+       8 +- the UI foundation with light and dark themes (FR-UI-01, FR-UI
+         +-02);                                                          
+       9 +- accessibility (NFR-A11Y-01) and the ui-taste skill (TOOL-08);
+      10 +- bounds on LLM requests and time, with a visible elapsed time 
+         +and cancel (FR-AUD-11,                                         
+      11 +  FR-CNT-09, FR-LLM-03).                                       
+      12 + Decisions with their alternatives are in                      
+      13  `DECISIONS.md`; the delivery order is in `docs/PLAN.md`. If thi
+          s spec and the code
+      14  disagree, fix one of them in the same change.
+      15 
+
+● Update(docs/SPEC.md)  ⎿  Added 2 lines, removed 1 line
+       93  ### 4.1 Steps (UI in Turkish)
+       94  1. **Brief:** the marketer writes 1-2000 runes. The campaign i
+           s `draft`.
+       95  2. **Audience:** "Kitleyi çıkar" makes Claude return a rule, w
+           hich the backend validates.
+       96 -   The screen shows:                                          
+       96 +   While Claude works, the elapsed time shows, and "İptal" sto
+          +ps the request. The screen                                    
+       97 +   then shows:                                                
+       98     - the rule as plain Turkish;
+       99     - the window start and end in the display zone;
+      100     - the count per channel (consent applied) and the "as of" t
+           ime.
+
+● Update(docs/SPEC.md)
+  ⎿  Added 2 lines
+      104     - Fields fill live, each with a counter (worst-case render)
+            and SMS segment info.
+      105     - A "Doğrulanıyor" badge shows, and approval is locked.
+      106     - On failure, field errors show in red and "Yeniden deneniy
+           or 2/3" restarts the stream.
+      107 +   - The panel always shows the attempt number and the elapsed
+          + time against the stage                                       
+      108 +     limit (for example "Deneme 2/3 · 1:12 / 3:00"). "İptal" s
+          +tops the generation.                                          
+      109     - On success the campaign is `content_ready`.
+      110  4. **Review:** a preview renders with the longest name and the
+            fallback name. The
+      111     marketer may edit, and every save is validated again by the
+            backend.
+
+● Update(docs/SPEC.md)
+  ⎿  Added 11 lines
+      316    `ApprovalPanel preselects requested channels`
+      317  - Code: `internal/campaign`, `web/src/components/ApprovalPanel
+           .vue`
+      318 
+      319 +**FR-AUD-11 The audience request shows elapsed time and can be
+          + cancelled.**                                                 
+      320 +- Accept:                                                     
+      321 +  - While the audience call runs, the panel shows the elapsed 
+          +time against the stage                                        
+      322 +    limit (FR-LLM-03).                                        
+      323 +  - "İptal" aborts the request. The backend cancels the LLM ca
+          +ll, and the campaign                                          
+      324 +    stays in `draft` with no rule.                            
+      325 +  - The audience call does not stream, so the attempt number i
+          +s not shown.                                                  
+      326 +- Tests: `TestAudience_CancelStopsLLMCallAndKeepsCampaignDraft
+          +`, vitest                                                     
+      327 +  `AudiencePanel shows elapsed time and cancels the request`  
+      328 +- Code: `internal/campaign`, `web/src/components/AudiencePanel
+          +.vue`                                                         
+      329 +                                                              
+      330  ### 6.3 Content (FR-CNT)
+      331  **FR-CNT-01 Content is structured JSON, decoded strictly.**
+      332  - Accept:
+
+● Update(docs/SPEC.md)
+  ⎿  Added 8 lines
+      444      without a link.
+      445    - Approval stays locked until `validated`.
+      446    - A client disconnect cancels the LLM call.
+      447 +  - Progress and cancel:                                      
+      448 +    - The `attempt` event also carries the stage time limit (F
+          +R-LLM-03).                                                    
+      449 +    - The panel shows the attempt number and the elapsed time 
+          +against that limit.                                           
+      450 +    - "İptal" closes the stream, so the backend cancels the LL
+          +M call. The campaign goes                                     
+      451 +      back to `audience_ready` with no content.               
+      452  - Tests: `TestContentStream_EmitsFieldDeltasThenValidated`,
+      453    `TestContentStream_EmitsInvalidThenNextAttempt`,
+      454    `TestContentStream_ClientDisconnectCancelsLLMCall`,
+      455 +  `TestGeneration_CancelLeavesCampaignWithoutContent`, vitest 
+      456 +  `ContentEditor shows attempt number and elapsed time`, vites
+          +t                                                             
+      457 +  `ContentEditor cancel stops the stream`,                    
+      458    `TestIncrementalJSON_ExtractsDeltasAcrossChunkBoundaries` (e
+           scaped quotes and
+      459    `\u` escapes split across chunks), vitest
+      460    `ContentEditor keeps approve disabled until validated`
+
+● Update(docs/SPEC.md)
+  ⎿  Added 8 lines, removed 5 lines
+      807 
+      808  **FR-LLM-03 LLM timeouts.**
+      809  - Accept:
+      810 -  - Audience 60 s, content 120 s (configurable). A timeout -> 
+          -controlled error                                              
+      811 -    `llm_timeout`.                                            
+      812 -  - The deadline covers one attempt, including its SDK retries
+          -. A stage therefore lasts                                     
+      813 -    at most 3 deadlines.                                      
+      810 +  - Per attempt: audience 60 s, content 120 s (configurable). 
+          +The deadline covers one                                       
+      811 +    attempt, including its SDK retries.                       
+      812 +  - Per stage: `LLM_STAGE_TIMEOUT` (default 180 s) caps the to
+          +tal time of a stage,                                          
+      813 +    across all attempts. An attempt gets whichever is shorter:
+          + its own deadline or the                                      
+      814 +    time left in the stage.                                   
+      815 +  - Either timeout -> controlled error `llm_timeout`.         
+      816  - Tests: `TestGeneration_TimeoutReturnsControlledError`,
+      815 -  `TestGeneration_SDKRetriesShareTheAttemptDeadline`          
+      817 +  `TestGeneration_SDKRetriesShareTheAttemptDeadline`,         
+      818 +  `TestGeneration_StageTimeoutCapsTotalTimeAcrossAttempts`    
+      819  - Code: `internal/llm`
+      820 
+      821  ### 6.8 Tracking (FR-OBS)
+  ⎿  1 agent type available
+
+● Şimdi tema maddeleri: FR-UI-01'i iki temaya göre değiştiriyorum, FR-UI-02'yi
+  ekliyorum, kontrast, skill, ekran görüntüsü ve öneri maddelerini
+  güncelliyorum.
+
+● Update(docs/SPEC.md)
+  ⎿  Added 4 lines, removed 1 line
+      873      later slice uses it.
+      874    - Design tokens live in one file, `web/src/styles/tokens.css
+           `, as CSS custom
+      875      properties: colour (OKLCH), type scale, spacing, radius, e
+           levation, and motion
+      876 -    durations and easing. There is one light theme; dark mode 
+          -is S-19.                                                      
+      876 +    durations and easing.                                     
+      877 +  - The colour tokens are designed for both a light and a dark
+          + theme from the start                                         
+      878 +    (FR-UI-02). Components use semantic tokens (surface, text,
+          + accent, status), never a                                     
+      879 +    theme-specific value.                                     
+      880    - Shared components live in `web/src/components/ui/`, for ex
+           ample Button, Field,
+      881      Badge, Panel, Tile, Counter, Banner, and Dialog on the nat
+           ive `<dialog>`. Views
+      882      compose them and do not restyle them.
+
+● Update(docs/SPEC.md)
+  ⎿  Added 15 lines
+      885  - Tests: vitest `styles use only design tokens outside tokens.
+           css`
+      886  - Code: `web/src/styles/`, `web/src/components/ui/`
+      887 
+      888 +**FR-UI-02 Light and dark themes, following the system with a 
+          +manual toggle.**                                              
+      889 +- Accept:                                                     
+      890 +  - With no stored choice, the theme follows `prefers-color-sc
+          +heme`. It also follows                                        
+      891 +    the system setting when that changes while the page is ope
+          +n.                                                            
+      892 +  - A toggle button in the header switches between light and d
+          +ark.                                                          
+      893 +    - The choice is stored in the browser and wins over the sy
+          +stem setting.                                                 
+      894 +    - It is keyboard-operable and has an accessible name and `
+          +aria-pressed`.                                                
+      895 +  - The theme is applied before the first paint, so no flash o
+          +f the wrong theme.                                            
+      896 +  - The contrast checks run for both themes (NFR-A11Y-01).    
+      897 +  - README screenshots use the light theme only (A-33).       
+      898 +- Tests: vitest `theme follows system preference until the use
+          +r picks one`, vitest                                          
+      899 +  `ThemeToggle switches theme and remembers the choice`       
+      900 +- Code: `web/src/styles/tokens.css`, `web/src/composables/useT
+          +heme.ts`,                                                     
+      901 +  `web/src/components/ui/ThemeToggle.vue`, `web/index.html`   
+      902 +                                                              
+      903  ## 7. Non-functional requirements
+      904  ### 7.1 Reliability (NFR-REL)
+      905  **NFR-REL-01 Controlled errors.**
+
+● Update(docs/SPEC.md)
+  ⎿  Added 2 lines, removed 1 line
+      1090    - Contrast meets WCAG 2.2 level AA (§13):
+      1091      - at least 4.5:1 for text, and 3:1 for large text;
+      1092      - at least 3:1 for UI components and the focus ring.
+      1093 -    - A test computes the contrast of every foreground/backgr
+           -ound token pair in use.                                      
+      1093 +    - A test computes the contrast of every foreground/backgr
+           +ound token pair in use, in                                   
+      1094 +      both themes.                                           
+      1095    - Transitions explain a change and stay short. Under
+      1096      `prefers-reduced-motion: reduce`, every motion duration t
+            oken is 0.
+      1097  - Tests: vitest `token colour pairs meet WCAG AA contrast`, v
+            itest
+
+● Update(docs/SPEC.md)
+  ⎿  Added 1 line, removed 1 line
+      1094        both themes.
+      1095    - Transitions explain a change and stay short. Under
+      1096      `prefers-reduced-motion: reduce`, every motion duration t
+            oken is 0.
+      1097 -- Tests: vitest `token colour pairs meet WCAG AA contrast`, v
+           -itest                                                        
+      1097 +- Tests: vitest `token colour pairs meet WCAG AA contrast in 
+           +both themes`, vitest                                         
+      1098    `motion durations are zero under reduced motion`, vitest
+      1099    `ContentEditor announces attempt and validation through ari
+            a-live`, vitest
+      1100    `Dashboard announces totals through a throttled live region
+            `, e2e
+
+● Update(docs/SPEC.md)
+  ⎿  Added 2 lines, removed 2 lines
+      1169      - the NFR-A11Y-01 rules are added.
+      1170    - The reference screenshots of third-party sites in the ori
+            ginal skill are not copied
+      1171      into the repo.
+      1172 -  - Token names and values in the skill match `web/src/styles
+           -/tokens.css`. A test fails                                   
+      1173 -    when they drift.                                         
+      1172 +  - Token names and values in the skill, for both themes, mat
+           +ch                                                           
+      1173 +    `web/src/styles/tokens.css`. A test fails when they drift
+           +.                                                            
+      1174  - Tests: `test_ui_taste_skill_tokens_match_web_tokens` (runs
+            in `make test`)
+      1175  - Code: `.claude/skills/ui-taste/`, `scripts/test/`
+      1176 
+
+● Update(docs/SPEC.md)
+  ⎿  Added 2 lines
+      1456  - **A-32 Spec location:** the spec lives at `docs/SPEC.md`.
+      1457  - **A-33 Screenshots:**
+      1458    - Playwright `toHaveScreenshot` runs in the pinned Playwrig
+            ht image.
+      1459 +  - Screenshots use the light theme only (`colorScheme: 'ligh
+           +t'`), so the README images                                   
+      1460 +    show a single theme.                                     
+      1461    - Dynamic elements (times, ids) carry `data-dynamic` and ar
+            e hidden through
+      1462      `stylePath` CSS. Playwright's `mask` is not used, because
+             it paints boxes into the
+      1463      baseline and the README would show them.
+
+● Update(docs/SPEC.md)
+  ⎿  Added 1 line, removed 2 lines
+      1545    skill that runs the eval when prompts change. Added only wh
+            en needed.
+      1546  - **S-17 More browser E2E** beyond the single happy path.
+      1547  - **S-18 Prompt caching:** accepted into core (FR-LLM-01, EVA
+            L-01).
+      1548 -- **S-19 Dark theme:** a second token set under `prefers-colo
+           -r-scheme: dark`. It needs                                    
+      1549 -  its own contrast checks (NFR-A11Y-01).                     
+      1548 +- **S-19 Dark theme:** accepted into core as FR-UI-02.       
+      1549 
+      1550  ## 13. Research notes (for README; checked 2026-11-28)
+      1551  **Idempotency on send APIs**
+
+● Update(docs/SPEC.md)
+  ⎿  Added 2 lines, removed 1 line
+      1645  | SMS 160 / subject 80 | FR-CNT-03 |
+      1646  | `{{first_name}}` | FR-CNT-02, FR-CNT-04, FR-CNT-05 |
+      1647  | (Beyond CASE) legal footer, unsubscribe, SMS short link | F
+            R-CNT-14, FR-CNT-15, FR-CNT-16 |
+      1648 -| (Beyond CASE) shared UI foundation, accessibility | FR-UI-0
+           -1, NFR-A11Y-01, TOOL-08 |                                    
+      1648 +| (Beyond CASE) shared UI foundation, themes, accessibility |
+           + FR-UI-01, FR-UI-02, NFR-A11Y-01, TOOL-08 |                  
+      1649 +| (Beyond CASE) elapsed time and cancel during LLM calls | FR
+           +-AUD-11, FR-CNT-09, FR-LLM-03 |                              
+      1650  | Claude API key from `.env`, model choice | FR-LLM-01, EVAL-
+            01..03 |
+      1651  | Async queue, 100/s per channel | FR-SND-01, FR-SND-02 |
+      1652  | No duplicate message, retry strategy | FR-SND-03, FR-SND-06
+            ..08, NFR-REL-02 |
+
+● Şimdi DECISIONS: D-03'e aşama süresi ve iptal, D-11'e dark tema ve aşama
+  süresi kuralı.
+
+● Update(DECISIONS.md)
+  ⎿  Added 5 lines
+      165        attempts.
+      166      - The SDK retry count and timeout are set explicitly, so o
+           ne stage makes at most
+      167        `3 × (1 + LLM_MAX_RETRIES)` requests (D-11).
+      168 +    - Time is capped twice: each attempt has its own deadline 
+          +(audience 60 s, content                                       
+      169 +      120 s), and a whole stage is capped at `LLM_STAGE_TIMEOU
+          +T` (180 s). Without the                                       
+      170 +      stage cap, three content attempts could take 6 minutes. 
+      171      - When attempts run out: `generation_failed`, and nothing
+           is saved.
+      172 +  - The UI shows the elapsed time against the stage limit (and
+          +, for content, the                                            
+      173 +    attempt number), and "İptal" cancels the LLM call.        
+      174    - Every failed attempt is counted by reason. `invalid_json`
+           and `schema_violation` are
+      175      logged as an anomaly without content.
+      176    - Content streams as SSE: `attempt`, `delta`, `invalid`, `va
+           lidated`, `failed`,
+
+● Update(DECISIONS.md)
+  ⎿  Added 2 lines
+      188    - An incremental JSON parser of our own, since the API docs
+           describe none (§13). It
+      189      must handle escapes split across chunks.
+      190    - A bad output can cost up to 3× the tokens and latency.
+      191 +  - The stage cap can stop a third attempt that might have pas
+          +sed. The marketer then                                        
+      192 +    retries by hand.                                          
+      193    - The marketer sees unvalidated text while it streams. The U
+           I marks it "Doğrulanıyor"
+      194      and keeps approval locked.
+      195    - A refusal ends the generation with no automatic recovery.
+
+● Update(DECISIONS.md)
+  ⎿  Added 1 line, removed 1 line
+      599      surprise:
+      600      - The retry count and request timeout are always set expli
+           citly:
+      601        `LLM_MAX_RETRIES` (default 2), and the FR-LLM-03 deadlin
+           e per attempt. SDK
+      602 -      retries share that deadline.                            
+      602 +      retries share that deadline, and `LLM_STAGE_TIMEOUT` (18
+          +0 s) caps the whole stage.                                    
+      603      - One stage makes at most `3 × (1 + LLM_MAX_RETRIES)` = 9
+           HTTP requests and gets
+      604        at most 3 billed responses. Failed 429, 5xx and connecti
+           on requests are assumed
+      605        not to be billed (assumption).
+
+● Update(DECISIONS.md)
+  ⎿  Added 4 lines, removed 1 line
+      622    - Rules from the user:
+      623      - Everything works from the keyboard, and focus is always
+           visible.
+      624      - Streamed fields and the live dashboard are announced thr
+           ough `aria-live`.
+      625 -    - Colour contrast is checked.                             
+      625 +    - Colour contrast is checked, in both themes.             
+      626      - Transitions are short and smooth, and honour `prefers-re
+           duced-motion`.
+      627 +    - Light and dark themes: the colour tokens are designed fo
+          +r both from the start. The                                    
+      628 +      theme follows the system preference, and a toggle switch
+          +es it by hand (FR-UI-02).                                     
+      629 +      README screenshots stay in the light theme.             
+      630      - Slice 1 sets up the tokens and the shared components fro
+           m the ui-taste skill,
+      631        adapted to Vue and added to the project (TOOL-08). Later
+            slices reuse them and do
+      632        not invent their own style (FR-UI-01).
+
+● Update(DECISIONS.md)
+  ⎿  Added 1 line, removed 1 line
+      654    - Font: chosen in slice 1 with the ui-taste skill. It must c
+           over the Turkish letters
+      655      ğ, ş, ı and İ.
+      656  - **Spec:** A-02, A-03, FR-LLM-01, FR-LLM-03, NFR-REL-04, FR-S
+           ND-01, FR-UI-01,
+      657 -  NFR-A11Y-01, TOOL-08, EVAL-01.                              
+      657 +  FR-UI-02, NFR-A11Y-01, TOOL-08, EVAL-01.                    
+
+● Update(DECISIONS.md)
+  ⎿  Added 2 lines, removed 2 lines
+      193    - The marketer sees unvalidated text while it streams. The U
+           I marks it "Doğrulanıyor"
+      194      and keeps approval locked.
+      195    - A refusal ends the generation with no automatic recovery.
+      196 -- **Spec:** FR-AUD-01, FR-CNT-01, FR-CNT-08, FR-CNT-09, FR-CNT
+          --11, FR-CNT-12, FR-LLM-01,                                    
+      197 -  FR-LLM-03, NFR-SEC-01, A-05, S-11.                          
+      196 +- **Spec:** FR-AUD-01, FR-AUD-11, FR-CNT-01, FR-CNT-08, FR-CNT
+          +-09, FR-CNT-11, FR-CNT-12,                                    
+      197 +  FR-LLM-01, FR-LLM-03, NFR-SEC-01, A-05, S-11.               
+      198 
+      199  ## D-04 Copy rules: no links, no invented numbers, no suffixed
+            names
+      200  - **Status:** accepted, 2026-11-28. Interview rounds 2 and 3.
+● Şimdi PLAN.md: yeni maddeler, kesme sırası ve kapanış dilimi kayan altı ID.
+
+● Update(docs/PLAN.md)
+  ⎿  Added 2 lines, removed 2 lines
+      50  |---|---|---|---|
+      51  | — | Plan, decisions, SPEC v2 | `02-plan` | DEL-04 |
+      52  | S0 | Walking skeleton | `03-skeleton` | 21 IDs |
+      53 -| S1 | Audience and UI foundation | `04-audience` | 20 IDs |   
+      53 +| S1 | Audience and UI foundation | `04-audience` | 18 IDs |   
+      54  | S2 | Streamed, validated content | `05-content` | 13 IDs |
+      55  | S3 | Eval and model choice | `06-eval` | 3 IDs |
+      56 -| S4 | Review, edit, approve | `07-approval` | 7 IDs |         
+      56 +| S4 | Review, edit, approve | `07-approval` | 11 IDs |        
+      57  | S5 | Send, happy path | `08-send` | 11 IDs |
+      58  | S6 | Failures and recovery | `09-failures` | 11 IDs |
+      59  | S7 | Live dashboard | `10-dashboard` | 5 IDs |
+
+● Update(docs/PLAN.md)
+  ⎿  Added 6 lines, removed 2 lines
+      19    - Slice 0 lists every open ID with "planned: S<n>", and each
+          slice removes its own.
+      20    - So trace-check runs in CI from slice 0, and README is accur
+          ate at every commit.
+      21    - Whatever is still listed at delivery is the honest "Not don
+          e" list (SPEC §2.3).
+      22 -- **One visual foundation.** Slice 1 sets up the design tokens,
+         - the shared components                                         
+      23 -  and the project ui-taste skill (FR-UI-01, TOOL-08). From then
+         - on:                                                           
+      22 +- **Closing slice = where the last proving test can run.** Some
+         + IDs are mostly built in                                       
+      23 +  one slice but close in a later one, because one of their test
+         +s needs later code. For                                        
+      24 +  example, FR-BRF-02's "edit after approval -> 409" needs the a
+         +pproval from S4.                                               
+      25 +- **One visual foundation.** Slice 1 sets up the design tokens 
+         +for the light and dark                                         
+      26 +  themes, the shared components and the project ui-taste skill 
+         +(FR-UI-01, FR-UI-02,                                           
+      27 +  TOOL-08). From then on:                                      
+      28    - every view uses them, and no slice invents its own style;
+      29    - every UI change goes through the ui-taste skill;
+      30    - accessibility (NFR-A11Y-01) is part of every UI slice, not
+          a final pass.
+
+● Update(docs/PLAN.md)
+  ⎿  Added 4 lines, removed 2 lines
+      123  - **Builds:**
+      124    - UI foundation, first:
+      125      - `.claude/skills/ui-taste/` adapted to Vue (TOOL-08), wit
+           h `tokens.css` (FR-UI-01);
+      126 +    - colour tokens designed for light and dark from the start
+          +, following the system                                        
+      127 +      preference, with a header toggle (FR-UI-02);            
+      128      - the shared components in `web/src/components/ui/`;
+      127 -    - the focus ring, the reduced-motion tokens, the contrast 
+          -test and the                                                  
+      128 -      token-literal check.                                    
+      129 +    - the focus ring, the reduced-motion tokens, the contrast 
+          +test for both themes and                                      
+      130 +      the token-literal check.                                
+      131      - The S0 status page moves onto the tokens.
+      132    - Brief: create (`Idempotency-Key`, 1-2000 runes), and edit
+           back to `draft`.
+      133    - Seed: 5,000 deterministic users, users A-D and the other e
+           dge cases, and re-anchoring
+
+● Update(docs/PLAN.md)
+  ⎿  Added 2 lines, removed 1 line
+      136      - the provider interface and the mock (scripted and demo m
+           odes);
+      137      - the Anthropic adapter on SDK v2: non-streaming, structur
+           ed outputs, effort,
+      138        `cache_control`, usage, and explicit retries and timeout
+           ;
+      139 -    - the prompts, the generic repair loop and the timeouts.  
+      139 +    - the prompts, the generic repair loop, and the timeouts: 
+          +per attempt, plus the                                         
+      140 +      180 s stage cap.                                        
+      141    - Segment:
+      142      - strict decode, whitelist validation, and compilation to
+           bound SQL;
+      143      - the consent filter added by code;
+
+● Update(docs/PLAN.md)
+  ⎿  Added 9 lines, removed 4 lines
+      144      - the plain-Turkish description and the catalog endpoint;
+      145      - the unsupported-criteria block;
+      146      - preview counts per channel, with the window shown in `DI
+           SPLAY_TZ`.
+      147 -  - UI: the brief form and `AudiencePanel`; requested channels
+          - are stored.                                                  
+      148 -- **Closes:** FR-BRF-01, FR-BRF-02, FR-AUD-01, FR-AUD-02, FR-A
+          -UD-03, FR-AUD-04,                                             
+      149 -  FR-AUD-05, FR-AUD-06, FR-AUD-07, FR-AUD-08, FR-AUD-09, FR-AU
+          -D-10, FR-SEED-01,                                             
+      150 -  FR-LLM-01, FR-LLM-02, FR-LLM-03, FR-CNT-08, NFR-REL-04, FR-U
+          -I-01, TOOL-08.                                                
+      147 +  - UI:                                                       
+      148 +    - the brief form;                                         
+      149 +    - `AudiencePanel`, with the elapsed time and "İptal" while
+          + Claude works;                                                
+      150 +    - requested channels are stored.                          
+      151 +- **Closes:** FR-BRF-01, FR-AUD-01, FR-AUD-02, FR-AUD-03, FR-A
+          +UD-04, FR-AUD-05,                                             
+      152 +  FR-AUD-06, FR-AUD-07, FR-AUD-08, FR-AUD-09, FR-AUD-11, FR-SE
+          +ED-01, FR-LLM-03,                                             
+      153 +  FR-CNT-08, NFR-REL-04, FR-UI-01, FR-UI-02, TOOL-08.         
+      154  - **Starts:**
+      155 +  - FR-BRF-02 (edit back to `draft`), FR-AUD-10 (requested cha
+          +nnels stored), and                                            
+      156 +    FR-LLM-01 and FR-LLM-02 (adapter and prompt for the audien
+          +ce call);                                                     
+      157    - NFR-SEC-01 (the audience attack rows) and NFR-REL-05 (LLM
+           down);
+      158    - NFR-CON-02 (parallel create);
+      159    - NFR-A11Y-01 (contrast, reduced motion, keyboard on the bri
+           ef and audience);
+
+● Update(docs/PLAN.md)
+  ⎿  Added 5 lines, removed 1 line
+      163      and the count per channel.
+      164    - A brief with an unsupported criterion is blocked, and the
+           screen shows the catalog.
+      165    - The A-D tests pass, and a hostile value is bound, never ex
+           ecuted.
+      166 +  - "İptal" stops a running audience call, and the campaign st
+          +ays in `draft`.                                               
+      167    - The e2e test reaches the counts.
+      167 -  - Every colour and duration comes from the tokens, and the c
+          -ontrast test passes.                                          
+      168 +  - Every colour and duration comes from the tokens, and the c
+          +ontrast test passes in                                        
+      169 +    both themes.                                              
+      170 +  - The theme follows the system until the marketer picks one,
+          + and the toggle remembers                                     
+      171 +    the choice.                                               
+      172  - **Retires:** the SQL and consent boundary (the main security
+            surface), and the
+      173    shared UI base before more screens exist.
+      174 
+
+● Update(docs/PLAN.md)
+  ⎿  Added 9 lines, removed 4 lines
+      187    - UI:
+      188      - `ContentEditor`: live counters, a "Doğrulanıyor" badge,
+           approval locked until
+      189        validated, and `aria-live` state announcements;
+      190 +    - the attempt number and the elapsed time against the 3-mi
+          +nute stage limit, with                                        
+      191 +      "İptal";                                                
+      192      - `ContentPreview` as plain text.
+      191 -- **Closes:** FR-CNT-01, FR-CNT-02, FR-CNT-03, FR-CNT-04, FR-C
+          -NT-05, FR-CNT-06, FR-CNT-07,                                  
+      192 -  FR-CNT-09, FR-CNT-10, FR-CNT-12, FR-CNT-13, FR-CNT-14, NFR-S
+          -EC-01.                                                        
+      193 -- **Starts:** FR-CNT-15 and FR-CNT-16 (their link lengths are 
+          -counted), NFR-CON-02                                          
+      194 -  (parallel generate), NFR-A11Y-01 (the `ContentEditor` live r
+          -egion).                                                       
+      193 +- **Closes:** FR-CNT-01, FR-CNT-02, FR-CNT-04, FR-CNT-05, FR-C
+          +NT-07, FR-CNT-09, FR-CNT-10,                                  
+      194 +  FR-CNT-12, FR-CNT-13, FR-CNT-14, FR-LLM-01, FR-LLM-02, NFR-S
+          +EC-01.                                                        
+      195 +- **Starts:**                                                 
+      196 +  - FR-CNT-03 (limits; the re-check on the frozen snapshot com
+          +es in S4);                                                    
+      197 +  - FR-CNT-06 (links; the manual-edit path comes in S4);      
+      198 +  - FR-CNT-15 and FR-CNT-16 (their link lengths are counted); 
+      199 +  - NFR-CON-02 (parallel generate), NFR-A11Y-01 (the `ContentE
+          +ditor` live region).                                          
+      200  - **Done when:**
+      201    - "Mesajları üret" fills the fields live, with counters.
+      202    - The scripted mock shows invalid -> "Yeniden deneniyor 2/3"
+            -> validated.
+
+● Update(docs/PLAN.md)
+  ⎿  Added 5 lines, removed 2 lines
+      199    - NFR-CON-02 (parallel generate), NFR-A11Y-01 (the `ContentE
+           ditor` live region).
+      200  - **Done when:**
+      201    - "Mesajları üret" fills the fields live, with counters.
+      202 -  - The scripted mock shows invalid -> "Yeniden deneniyor 2/3"
+          - -> validated.                                                
+      203 -  - The disconnect test passes.                               
+      202 +  - The scripted mock shows invalid -> "Yeniden deneniyor 2/3"
+          + -> validated, with the                                       
+      203 +    attempt number and the elapsed time on screen.            
+      204 +  - "İptal" and a disconnect both cancel the LLM call. After a
+          + cancel, the campaign is                                      
+      205 +    `audience_ready` with no content.                         
+      206 +  - The stage cap ends a slow generation at 3 minutes with `ll
+          +m_timeout`.                                                   
+      207    - Every NFR-SEC-01 attack row is rejected.
+      208    - The shared vector file passes in both Go and vitest.
+      209  - **Retires:** the most complex AI part: the incremental parse
+           r and the validators.
+
+● Update(docs/PLAN.md)
+  ⎿  Added 2 lines, removed 2 lines
+      251    - Unsubscribe tokens and the unsubscribe endpoint.
+      252    - `ApprovalPanel` and `ApprovalSummary`: a 409 shows the cur
+           rent content, and both
+      253      counts are shown.
+      254 -- **Closes:** FR-CNT-11, FR-CNT-16, FR-APR-01, FR-APR-03, FR-A
+          -PR-05, NFR-SEC-05,                                            
+      255 -  NFR-TST-02.                                                 
+      254 +- **Closes:** FR-BRF-02, FR-AUD-10, FR-CNT-03, FR-CNT-06, FR-C
+          +NT-11, FR-CNT-16,                                             
+      255 +  FR-APR-01, FR-APR-03, FR-APR-05, NFR-SEC-05, NFR-TST-02.    
+      256  - **Starts:** FR-APR-02 (freeze and atomicity), FR-APR-04 (the
+            routes test), FR-CNT-15
+      257    (tokens and the endpoint), NFR-CON-02 (parallel edit and app
+           rove).
+      258  - **Done when:**
+
+● Update(docs/PLAN.md)
+  ⎿  Added 1 line, removed 1 line
+      319    - The full metrics series, with the label test.
+      320    - The dashboard view, built from the shared tiles, with a th
+           rottled live region.
+      321    - The full e2e test, plus a keyboard-only run.
+      322 -  - Screenshot baselines (A-33) and `make screenshots`.       
+      322 +  - Screenshot baselines in the light theme only (A-33), and `
+          +make screenshots`.                                            
+      323  - **Closes:** FR-OBS-01, FR-OBS-02, NFR-OPS-04, TOOL-05, NFR-A
+           11Y-01.
+      324  - **Done when:**
+      325    - The dashboard updates live, and a reconnect gets a full sn
+           apshot.
+
+● Update(docs/PLAN.md)
+  ⎿  Added 7 lines, removed 5 lines
+      366  1. B-3 A/B variants.
+      367  2. B-2 content in the user's language.
+      368  3. B-1 scheduled send.
+      369 -4. FR-SND-07 whole-channel pause on 429. Fallback: only the af
+          -fected delivery waits for                                     
+      369 +4. FR-UI-02 dark theme and toggle. The tokens stay semantic an
+          +d ready for two themes;                                       
+      370 +   only the dark values, the toggle and their tests go.       
+      371 +5. FR-SND-07 whole-channel pause on 429. Fallback: only the af
+          +fected delivery waits for                                     
+      372     Retry-After, and the separate cap of 20 stays.
+      371 -5. Part of FR-OBS-01: the 10 s throughput tile and the 429 cou
+          -nt tile. The status tiles,                                    
+      373 +6. Part of FR-OBS-01: the 10 s throughput tile and the 429 cou
+          +nt tile. The status tiles,                                    
+      374     SSE and the heartbeat banner stay.
+      373 -6. Part of FR-CNT-10: the SMS encoding and segment info. The l
+          -ive counters stay.                                            
+      374 -7. FR-AUD-10 channel pre-selection. Both channels then come pr
+          -e-selected.                                                   
+      375 -8. FR-CNT-16 SMS short link. Fallback: `{{campaign_url}}` only
+          - in email, and the SMS copy                                   
+      375 +7. Part of FR-CNT-10: the SMS encoding and segment info. The l
+          +ive counters stay.                                            
+      376 +8. FR-AUD-10 channel pre-selection. Both channels then come pr
+          +e-selected.                                                   
+      377 +9. FR-CNT-16 SMS short link. Fallback: `{{campaign_url}}` only
+          + in email, and the SMS copy                                   
+      378     budget becomes 90 runes.
+      379 
+      380  **Never cut:**
+
+● Şimdi CLAUDE.md'ye iki satırı ekliyorum.
+
+● Update(CLAUDE.md)
+  ⎿  Added 4 lines
+      10  - `.claude/claude-security-guidance.md`: threat model and secur
+          ity rules.
+      11  - `docs/SPEC.md`: scope, requirements with acceptance criteria
+          and proving tests,
+      12    assumptions and suggestions. Keep code, tests and spec in syn
+          c.
+      13 +- `DECISIONS.md`: architectural decisions with the options, rea
+         +sons and costs. A decision                                     
+      14 +  changes only by editing its entry, in the same change as the 
+         +code and the spec.                                             
+      15 +- `docs/PLAN.md`: the delivery order in vertical slices: what e
+         +ach slice closes, the                                          
+      16 +  definition of done, the session it runs in, and the cut order
+         +.                                                              
+      17 
+      18  ## Working agreement
+      19  - If a request has a problem, or research gives a different res
+          ult than the request
+
+● Bash(python3 -I - docs/SPEC.md docs/PLAN.md DECISIONS.md <<'EOF'
+      import re,sys,collections…)
+  ⎿  spec ids 97
+     {'S0 Walking skeleton': 21, 'S1 Audience and UI foundation': 18, 'S2 S
+     treamed, validated content': 13, 'S3 Eval and model choice': 3, 'S4 Re
+     … +21 lines (ctrl+o to expand)
+
+● İstediğin değişiklikler SPEC, DECISIONS, PLAN ve CLAUDE.md'ye işlendi. Kontrol
+  script'i temiz: artık 97 ID var ve her biri tam olarak bir dilimde kapanıyor.
+  Hiçbir şey commit edilmedi.
+
+  Yapılanlar
+
+  - Dark tema (yeni FR-UI-02, S1'de):
+    - Renk token'ları baştan iki tema için tasarlanıyor; bileşenler sadece
+      anlamsal token kullanıyor.
+    - Tema sistem tercihine uyuyor, header'daki butonla elle değiştirilebiliyor.
+      Butonla yapılan seçim tarayıcıda saklanıyor ve sistem ayarının önüne
+      geçiyor.
+    - Kontrast testi iki temada da çalışıyor. README ekran görüntüleri sadece
+      açık temada.
+    - Kesme listesinde bonuslardan hemen sonra, 4. sırada.
+  - Süre sınırı:
+    - Deneme başına timeout aynen kalıyor: audience 60 sn, content 120 sn.
+    - Bir aşamanın toplam süresi LLM_STAGE_TIMEOUT ile 180 saniyeyle sınırlı.
+      Her deneme, kendi süresiyle aşamada kalan sürenin kısa olanını alıyor.
+  - İlerleme ve iptal:
+    - Content ekranında "Deneme 2/3 · 1:12 / 3:00" gibi deneme numarası ve geçen
+      süre görünüyor (FR-CNT-09). "İptal" LLM çağrısını durduruyor; kampanya
+      içeriksiz olarak audience_ready'ye dönüyor.
+    - Aynı süre sınırı audience aşamasına da uygulandığı için orada da geçen
+      süre ve "İptal" var (yeni FR-AUD-11). Audience stream etmediği için orada
+      deneme numarası gösterilmiyor; istersen o çağrıyı da SSE'ye çeviririz.
+  - CLAUDE.md: "Source documents" bölümüne DECISIONS.md ve docs/PLAN.md eklendi.
+
+  Onayladığın listede düzelttiğim bir hata
+
+  Altı ID'yi kapanması imkânsız bir dilime koymuştum: kanıtlayan testlerinden
+  biri sonraki bir dilimin kodunu gerektiriyor. Kapanış dilimlerini kaydırdım;
+  iş yine aynı dilimde başlıyor, sadece "bitti" sayılması gecikiyor.
+
+  ┌───────────┬──────────────┬──────────────────────────────────────────────┐
+  │    ID     │ Eski → yeni  │                    Sebep                     │
+  │           │    dilim     │                                              │
+  ├───────────┼──────────────┼──────────────────────────────────────────────┤
+  │ FR-BRF-02 │ S1 → S4      │ "onaydan sonra düzenleme 409 döner" testi    │
+  │           │              │ onay ister                                   │
+  ├───────────┼──────────────┼──────────────────────────────────────────────┤
+  │ FR-AUD-10 │ S1 → S4      │ testi ApprovalPanel'de, o S4'te yazılıyor    │
+  ├───────────┼──────────────┼──────────────────────────────────────────────┤
+  │ FR-CNT-03 │ S2 → S4      │ dondurulmuş kitlede limitlerin yeniden       │
+  │           │              │ kontrolü onay ister                          │
+  ├───────────┼──────────────┼──────────────────────────────────────────────┤
+  │ FR-CNT-06 │ S2 → S4      │ elle düzenlemede ham URL reddi, düzenleme    │
+  │           │              │ S4'te geliyor                                │
+  ├───────────┼──────────────┼──────────────────────────────────────────────┤
+  │ FR-LLM-01 │ S1 → S2      │ demo mock'un content tarafı S2'de geliyor    │
+  ├───────────┼──────────────┼──────────────────────────────────────────────┤
+  │ FR-LLM-02 │ S1 → S2      │ content prompt'unun hijyeni de test edilmeli │
+  └───────────┴──────────────┴──────────────────────────────────────────────┘
+
+  Bu kural PLAN §1'e de yazıldı: bir ID, son kanıtlayan testinin çalışabildiği
+  dilimde kapanır. Dilim sayıları artık S1: 18, S2: 13, S4: 11.
+
+  Değişen dosyalar
+
+  - CLAUDE.md
+  - docs/SPEC.md
+  - DECISIONS.md (yeni)
+  - docs/PLAN.md (yeni)
+
+  Commit etmemi istersen söyle. Oturumu ai-sessions/02-plan adıyla senin export
+  etmen gerekiyor; S0'daki scrub script'i onu da temizleyecek.
+
+✻ Churned for 3m 57s · done 9:57 PM
+
+❯ audience i sse ye çevirmeye gerek yok, ama yanıtta kaç denemede doğrulandığı  
+  da dönsün ekranda küçük bi not olarak görünsün                                
+
+● Update(docs/SPEC.md)
+  ⎿  Added 10 lines, removed 4 lines
+      316    `ApprovalPanel preselects requested channels`
+      317  - Code: `internal/campaign`, `web/src/components/ApprovalPanel
+           .vue`
+      318 
+      319 -**FR-AUD-11 The audience request shows elapsed time and can be
+          - cancelled.**                                                 
+      319 +**FR-AUD-11 The audience request shows elapsed time, can be ca
+          +ncelled, and reports its                                      
+      320 +attempts.**                                                   
+      321  - Accept:
+      322    - While the audience call runs, the panel shows the elapsed
+           time against the stage
+      323      limit (FR-LLM-03).
+      324    - "İptal" aborts the request. The backend cancels the LLM ca
+           ll, and the campaign
+      325      stays in `draft` with no rule.
+      325 -  - The audience call does not stream, so the attempt number i
+          -s not shown.                                                  
+      326 -- Tests: `TestAudience_CancelStopsLLMCallAndKeepsCampaignDraft
+          -`, vitest                                                     
+      327 -  `AudiencePanel shows elapsed time and cancels the request`  
+      326 +  - The audience call does not stream, so the attempt number i
+          +s not shown while it                                          
+      327 +    runs.                                                     
+      328 +  - The response carries the number of attempts the rule neede
+          +d (`attempts`, 1-3). The                                      
+      329 +    panel shows it as a small note, for example "2. denemede d
+          +oğrulandı".                                                   
+      330 +- Tests: `TestAudience_CancelStopsLLMCallAndKeepsCampaignDraft
+          +`,                                                            
+      331 +  `TestAudienceAPI_ReturnsAttemptsUsed`, vitest               
+      332 +  `AudiencePanel shows elapsed time and cancels the request`, 
+          +vitest                                                        
+      333 +  `AudiencePanel shows the attempt count as a note`           
+      334  - Code: `internal/campaign`, `web/src/components/AudiencePanel
+           .vue`
+      335 
+      336  ### 6.3 Content (FR-CNT)
+
+● Update(docs/SPEC.md)
+  ⎿  Added 2 lines, removed 1 line
+       94  1. **Brief:** the marketer writes 1-2000 runes. The campaign i
+           s `draft`.
+       95  2. **Audience:** "Kitleyi çıkar" makes Claude return a rule, w
+           hich the backend validates.
+       96     While Claude works, the elapsed time shows, and "İptal" sto
+           ps the request. The screen
+       97 -   then shows:                                                
+       97 +   then shows (plus a small note with the attempt count, such 
+          +as "2. denemede                                               
+       98 +   doğrulandı"):                                              
+       99     - the rule as plain Turkish;
+      100     - the window start and end in the display zone;
+      101     - the count per channel (consent applied) and the "as of" t
+           ime.
+
+● Update(docs/PLAN.md)
+  ⎿  Added 2 lines, removed 1 line
+      146      - preview counts per channel, with the window shown in `DI
+           SPLAY_TZ`.
+      147    - UI:
+      148      - the brief form;
+      149 -    - `AudiencePanel`, with the elapsed time and "İptal" while
+          - Claude works;                                                
+      149 +    - `AudiencePanel`, with the elapsed time and "İptal" while
+          + Claude works, and a                                          
+      150 +      small note with the attempt count once the rule is valid
+          +ated;                                                         
+      151      - requested channels are stored.
+      152  - **Closes:** FR-BRF-01, FR-AUD-01, FR-AUD-02, FR-AUD-03, FR-A
+           UD-04, FR-AUD-05,
+      153    FR-AUD-06, FR-AUD-07, FR-AUD-08, FR-AUD-09, FR-AUD-11, FR-SE
+           ED-01, FR-LLM-03,
+
+● Update(docs/PLAN.md)
+  ⎿  Added 1 line
+      165    - A brief with an unsupported criterion is blocked, and the
+           screen shows the catalog.
+      166    - The A-D tests pass, and a hostile value is bound, never ex
+           ecuted.
+      167    - "İptal" stops a running audience call, and the campaign st
+           ays in `draft`.
+      168 +  - A scripted mock that fails once shows the note "2. denemed
+          +e doğrulandı".                                                
+      169    - The e2e test reaches the counts.
+      170    - Every colour and duration comes from the tokens, and the c
+           ontrast test passes in
+      171      both themes.
+● Update(DECISIONS.md)
+  ⎿  Added 5 lines, removed 2 lines
+      169        120 s), and a whole stage is capped at `LLM_STAGE_TIMEOU
+           T` (180 s). Without the
+      170        stage cap, three content attempts could take 6 minutes.
+      171      - When attempts run out: `generation_failed`, and nothing
+           is saved.
+      172 -  - The UI shows the elapsed time against the stage limit (and
+          -, for content, the                                            
+      173 -    attempt number), and "İptal" cancels the LLM call.        
+      172 +  - The UI shows the elapsed time against the stage limit, and
+          + "İptal" cancels the LLM                                      
+      173 +    call.                                                     
+      174 +    - Content shows the attempt number live.                  
+      175 +    - Audience does not stream. Its response reports how many 
+          +attempts it needed, shown                                     
+      176 +      as a small note.                                        
+      177    - Every failed attempt is counted by reason. `invalid_json`
+           and `schema_violation` are
+      178      logged as an anomaly without content.
+      179    - Content streams as SSE: `attempt`, `delta`, `invalid`, `va
+           lidated`, `failed`,
+
+● Bash(grep -c '^\*\*\(FR\|NFR\|TOOL\|DEL\|EVAL\)-' docs/SPEC.md && grep -n
+      "FR-AUD-11" docs/SPEC.md docs/PLAN.md | head && git status --short)
+  ⎿  97
+     docs/PLAN.md:153:  FR-AUD-06, FR-AUD-07, FR-AUD-08, FR-AUD-09, FR-AUD-
+     11, FR-SEED-01, FR-LLM-03,
+     … +10 lines (ctrl+o to expand)
+
+● Audience SSE'ye çevrilmiyor. Yanıt artık kuralın kaçıncı denemede
+  doğrulandığını da dönüyor ve ekranda küçük bir not olarak görünüyor. Yeni bir
+  ID açmadım; ekleme S1'de kapanan FR-AUD-11'in içinde.
+
+  - SPEC: Audience yanıtına attempts alanı (1-3) eklendi. Panel bunu "2.
+    denemede doğrulandı" gibi bir not olarak gösteriyor; tek denemede
+    doğrulanınca da not çıkıyor. Bunu kanıtlayacak iki test de spec'e yazıldı:
+    - TestAudienceAPI_ReturnsAttemptsUsed
+    - vitest AudiencePanel shows the attempt count as a note
+  - Kullanıcı akışı (§4.1 adım 2): Not bu adımda anlatılıyor.
+  - PLAN (S1): Bittiği şöyle anlaşılacak: bir kez hata verecek şekilde
+    ayarlanmış mock ile ekranda "2. denemede doğrulandı" görünür.
+  - DECISIONS (D-03): Content'te deneme numarası canlı görünüyor; audience
+    stream etmediği için deneme sayısını yanıtta döndürüyor.
+
+  Spec'te 97 ID var ve dilim eşlemesi değişmedi. Hiçbir şey commit edilmedi:
+  CLAUDE.md ve docs/SPEC.md değişti, DECISIONS.md ve docs/PLAN.md yeni.
+
+✻ Cogitated for 35s · done 10:00 PM
