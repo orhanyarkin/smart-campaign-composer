@@ -1034,7 +1034,10 @@ attempts.**
 - Accept:
   - There is no default key in code, compose files or images.
   - The key never appears in logs, errors or API responses.
-  - gitleaks runs in CI.
+  - gitleaks runs in CI, over the working tree and the git history. The tree scan
+    skips the local `.env` files that git ignores (`tools/gitleaks-tree.toml`), so the
+    real key in `.env` does not fail it; the history scan keeps the default rules, so a
+    committed `.env` still fails.
   - The one labelled default for a credential is the local database password (D-12). It
     lives in compose and `.env.example`; the code holds it only to refuse it when
     `APP_ENV=production`. `APP_ENV` and `POSTGRES_PASSWORD` have no default in code.
@@ -1042,7 +1045,8 @@ attempts.**
 - Tests: `TestConfig_APIKeyNeverAppearsInLogsOrResponses`,
   `TestConfig_RejectsLocalDevDatabasePasswordInProduction`,
   `TestConfig_SecretsAndAppEnvHaveNoDefault`, `TestSecret_NeverPrintsItsValue`,
-  `TestConfig_RejectsInvalidValuesWithoutEchoingSecrets`. Proof:
+  `TestConfig_RejectsInvalidValuesWithoutEchoingSecrets`,
+  `test_gitleaks_tree_scan_skips_only_local_env_files`. Proof:
   `.github/workflows/ci.yml#gitleaks`
 - Code: `internal/config`, `internal/obs` (`LogStart`, the startup line), the key test in
   `cmd/api/main_test.go` against the real api handler
@@ -1133,6 +1137,9 @@ attempts.**
   - The Anthropic adapter is only ever pointed at httptest.
 - Tests: `TestTestEnv_RunsWithoutAPIKey`, `test_ci_uses_no_secrets`,
   `test_compose_test_profile_forces_mock_llm_without_key`
+- Note (slice 0): the Anthropic adapter does not exist yet. It comes in slice 1, and its
+  tests point it at httptest through the SDK's base-URL option (FR-LLM-01, FR-LLM-03,
+  D-11); the slice-reviewer checks that no test reaches the real API.
 - Code: `compose.yaml` (test profile), `internal/config`
 
 **NFR-TST-02 Positive and negative cases.**
@@ -1159,6 +1166,8 @@ attempts.**
   `test_trace_check_fails_on_unknown_id_in_not_done`,
   `test_trace_check_reports_listed_id_that_already_passes`,
   `test_trace_check_requires_accepts_and_rejects_for_validator_ids`,
+  `test_trace_check_requires_a_covers_test_when_the_spec_names_none`,
+  `test_trace_check_does_not_count_skipped_tests`,
   `test_trace_check_passes_on_this_repo`
 - Proof: `scripts/trace-check#Covers:`
 - Code: `scripts/trace-check`, `scripts/test/trace_check_test.sh`
@@ -1263,12 +1272,17 @@ is verified.
 - Accept:
   - Blocked with exit 2 and a reason: Bash commands that read, copy or source `.env` or
     `.env.*`, and `docker compose config`.
+  - Also blocked, since compose puts the values from `.env` into the containers: the
+    commands that print a container's environment, `docker inspect` (and
+    `docker container inspect`), `env` or `printenv` through `docker exec`,
+    `docker compose exec` or `docker compose run`, and any `/proc/*/environ`.
   - `.env.example` and unrelated commands are allowed.
   - It fails closed: if `jq` is missing, it blocks with a message saying jq is needed.
   - README states the limit: it is a guardrail, not a sandbox.
 - Tests: `test_hook_blocks_cat_env`, `test_hook_blocks_source_env`,
   `test_hook_blocks_docker_compose_config`, `test_hook_allows_env_example`,
-  `test_hook_allows_unrelated_command`, `test_hook_fails_closed_without_jq`
+  `test_hook_allows_unrelated_command`, `test_hook_fails_closed_without_jq`,
+  `test_hook_blocks_commands_that_print_container_environment`
 - Code: `.claude/hooks/block-env-bash.sh`, `scripts/test/hooks_test.sh` (runs in
   `make test`, inside a container that has jq)
 
@@ -1280,7 +1294,7 @@ is verified.
     non-zero. It never silently does nothing.
   - CI lint remains the gate.
 - Tests: `test_format_hook_formats_go_file`, `test_format_hook_ignores_other_files`,
-  `test_format_hook_reports_missing_tool`
+  `test_format_hook_reports_missing_tool`, `test_format_hook_runs_pinned_prettier_on_ts_and_vue`
 - Code: `.claude/hooks/format.sh`
 
 **TOOL-04 Plugins.**
@@ -1304,6 +1318,9 @@ is verified.
 **TOOL-07 The security guidance stays in sync.**
 - Accept: `.claude/claude-security-guidance.md` matches §7.3 and stays under 8 KB.
 - Tests: `test_security_guidance_under_8kb`
+- Note: the test checks the size. Whether the content still matches §7.3 is a reading,
+  not a string check, so the slice-reviewer does it at the end of every slice (TOOL-09:
+  "the security guidance").
 
 **TOOL-08 Project skill `ui-taste`, adapted to Vue.**
 - Accept:

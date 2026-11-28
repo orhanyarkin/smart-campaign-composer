@@ -58,7 +58,9 @@ Everything runs in containers; `make help` lists the targets.
 - When a commit closes an ID, remove it from README "Not done" and update the SPEC
   "Code" paths in the same commit. trace-check fails on an open ID missing from the list.
 - The `.env` hook blocks any Bash command whose text names `.env`, including a commit
-  message or a heredoc. Write such text with the file tools, then pass the file.
+  message or a heredoc. Write such text with the file tools, then pass the file. It also
+  blocks `docker inspect` and `env`/`printenv` in a container; use `docker compose ps`
+  for health.
 
 ## Layout
 - `backend/`: one Go module.
@@ -73,7 +75,8 @@ Everything runs in containers; `make help` lists the targets.
 - `scripts/`: `trace-check`, `readme-commands`, `scrub-sessions` and the allowlist;
   `scripts/test/` holds the shell tests and their runner.
 - `tools/Dockerfile`: the toolbox image for tests, lint and scripts;
-  `tools/trivy/Dockerfile`: the pinned image scanner.
+  `tools/trivy/Dockerfile`: the pinned image scanner; `tools/gitleaks-tree.toml`: the
+  working-tree secret scan, which skips the local env files git ignores.
 - `db/Dockerfile`: the local-development Postgres (upstream plus `apk upgrade`).
 - `.trivyignore.yaml`: image-scan exceptions, each with a path, a reason and an expiry.
 - `compose.yaml`: the app services, plus the `test` profile (`tools`, `test-db`,

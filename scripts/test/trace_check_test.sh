@@ -180,6 +180,38 @@ test_trace_check_requires_accepts_and_rejects_for_validator_ids() {
 }
 
 # Covers: NFR-TST-04
+test_trace_check_requires_a_covers_test_when_the_spec_names_none() {
+  new_temp_dir
+  fixture_full_coverage
+  printf '\n**FR-AAA-03 Something that names no test and no proof.**\n- Accept: it works.\n' \
+    >>"$TEST_TMP/docs/SPEC.md"
+  fixture_readme
+  assert_status 1 "$trace_check" --root "$TEST_TMP"
+  assert_contains "$OUTPUT" "error: FR-AAA-03: no test carries Covers: FR-AAA-03"
+
+  # Any test that carries Covers: for it is enough.
+  fixture_go_test backend/extra_test.go TestExtra_CoversIt FR-AAA-03
+  assert_status 0 "$trace_check" --root "$TEST_TMP"
+  assert_contains "$OUTPUT" "4 IDs, 4 proven"
+}
+
+# Covers: NFR-TST-04
+test_trace_check_does_not_count_skipped_tests() {
+  new_temp_dir
+  fixture_full_coverage
+  fixture_readme
+  local file="$TEST_TMP/web/src/ThingPanel.test.ts" form
+  for form in it.skip test.skip it.todo; do
+    printf "// Covers: FR-AAA-01\n%s('ThingPanel shows the thing', () => {})\n" "$form" >"$file"
+    assert_status 1 "$trace_check" --root "$TEST_TMP"
+    assert_contains "$OUTPUT" "error: FR-AAA-01: missing test ThingPanel shows the thing"
+  done
+  # it.only and it.fails still run, so they still count.
+  printf "// Covers: FR-AAA-01\nit.only('ThingPanel shows the thing', () => {})\n" >"$file"
+  assert_status 0 "$trace_check" --root "$TEST_TMP"
+}
+
+# Covers: NFR-TST-04
 test_trace_check_passes_on_this_repo() {
   assert_status 0 "$trace_check"
 }

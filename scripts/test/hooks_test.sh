@@ -76,6 +76,20 @@ test_hook_blocks_docker_compose_config() {
 }
 
 # Covers: TOOL-02
+test_hook_blocks_commands_that_print_container_environment() {
+  assert_blocked 'docker inspect scc-api-1' 'docker container inspect scc-api-1' \
+    "docker inspect --format '{{.Config.Env}}' scc-api-1" \
+    'docker exec scc-api-1 env' 'docker compose exec api printenv' \
+    'docker compose --profile test run --rm tools env' 'docker exec -it x /usr/bin/env' \
+    'docker compose exec api cat /proc/1/environ'
+  assert_contains "$OUTPUT" "environment"
+  # Commands that only look like it stay allowed.
+  assert_allowed 'docker compose ps' 'docker image inspect scc-backend:local' \
+    'docker compose run --rm tools go test ./...' 'docker compose exec db psql -c "select 1"' \
+    'docker compose run --rm tools scripts/test/run.sh' 'grep -rn environment docs/' 'make test'
+}
+
+# Covers: TOOL-02
 test_hook_allows_env_example() {
   assert_allowed 'cat .env.example' 'git diff -- .env.example' \
     'grep -c = .env.example' 'git add .env.example Makefile'
@@ -108,6 +122,27 @@ test_format_hook_formats_go_file() {
   out="$(edit_input "$file" | "$format_hook" 2>&1)" || code=$?
   assert_eq 0 "$code" "the hook failed: $out"
   assert_eq "" "$(gofmt -l "$file")" "the file is not gofmt'ed after the hook"
+}
+
+# Covers: TOOL-03
+test_format_hook_runs_pinned_prettier_on_ts_and_vue() {
+  new_temp_dir
+  # A stub stands in for web/node_modules/.bin/prettier and records its arguments.
+  mkdir -p "$TEST_TMP/web/node_modules/.bin"
+  # shellcheck disable=SC2016 # the stub expands $* when it runs
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"%s/prettier-calls"\n' "$TEST_TMP" \
+    >"$TEST_TMP/web/node_modules/.bin/prettier"
+  chmod +x "$TEST_TMP/web/node_modules/.bin/prettier"
+  local file code out
+  for file in "$TEST_TMP/app.ts" "$TEST_TMP/App.vue"; do
+    printf 'x\n' >"$file"
+    code=0
+    out="$(edit_input "$file" | CLAUDE_PROJECT_DIR="$TEST_TMP" "$format_hook" 2>&1)" || code=$?
+    assert_eq 0 "$code" "the hook failed on $file: $out"
+  done
+  assert_eq "--log-level warn --write $TEST_TMP/app.ts
+--log-level warn --write $TEST_TMP/App.vue" "$(<"$TEST_TMP/prettier-calls")" \
+    "the hook must run the project's prettier with --write on each edited file"
 }
 
 # Covers: TOOL-03

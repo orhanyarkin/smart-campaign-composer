@@ -51,6 +51,8 @@ check_scan_setup() {
   assert_contains "$recipe" "--ignorefile /config/.trivyignore.yaml"
   assert_not_contains "$recipe" "docker.sock" "the scanner must not get the Docker socket"
   assert_not_contains "$(<"$compose")" "docker.sock" "no compose service may mount the Docker socket"
+  # Trivy reads the saved images from a read-only mount.
+  [[ "$recipe" =~ -v\ \"[^\"]*:/scan:ro\" ]] || fail "the image tar files must be mounted read-only (:ro)"
 }
 
 # Covers: NFR-SEC-07
@@ -61,13 +63,52 @@ test_trivy_scans_every_image_compose_runs() {
   while IFS=$'\t' read -r svc image; do
     [[ "$image" == scc-*:local ]] || fail "service $svc runs a third-party image ($image) directly"
   done < <(runtime_images)
+  # The Alpine-based images take the fixed packages at build time, in their last stage.
+  local dockerfile
+  for dockerfile in web/Dockerfile db/Dockerfile; do
+    awk '/^FROM / { last = "" } { last = last $0 "\n" } END { printf "%s", last }' "$REPO_ROOT/$dockerfile" |
+      grep -qxF 'RUN apk upgrade --no-cache' || fail "$dockerfile must run apk upgrade in its final stage"
+  done
 
-  # The check itself catches a service whose image is left out of the scan.
+  # The check itself catches a service whose image is left out of the scan, and a
+  # writable mount.
   new_temp_dir
   cp "$compose_file" "$TEST_TMP/compose.yaml"
   sed 's/^SCAN_IMAGES := .*/SCAN_IMAGES := scc-backend:local scc-web:local/' "$makefile" >"$TEST_TMP/Makefile"
   assert_status 1 check_scan_setup "$TEST_TMP/compose.yaml" "$TEST_TMP/Makefile"
   assert_contains "$OUTPUT" "scc-db:local, which make trivy does not scan"
+  sed 's|:/scan:ro"|:/scan"|' "$makefile" >"$TEST_TMP/Makefile"
+  assert_status 1 check_scan_setup "$TEST_TMP/compose.yaml" "$TEST_TMP/Makefile"
+  assert_contains "$OUTPUT" "mounted read-only"
+}
+
+# gitleaks_recipe prints the recipe lines of the gitleaks target.
+gitleaks_recipe() {
+  awk '/^gitleaks:/ { on = 1; next } on && /^\t/ { print; next } on { exit }' "$makefile"
+}
+
+# Covers: NFR-SEC-04
+test_gitleaks_tree_scan_skips_only_local_env_files() {
+  local recipe config="$REPO_ROOT/tools/gitleaks-tree.toml"
+  recipe="$(gitleaks_recipe)"
+  assert_contains "$recipe" "gitleaks dir --no-banner --redact --config tools/gitleaks-tree.toml ."
+  # The history scan keeps the default rules, so a committed env file still fails.
+  assert_contains "$recipe" "gitleaks git --no-banner --redact ."
+  assert_not_contains "$(grep 'gitleaks git' <<<"$recipe")" "--config"
+
+  # The config skips the env files and nothing else.
+  new_temp_dir
+  mkdir -p "$TEST_TMP/tree/sub"
+  # A made-up GitHub token, put together at run time so this file holds none.
+  local prefix="ghp" token
+  token="${prefix}_aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5"
+  printf 'GITHUB_TOKEN=%s\n' "$token" >"$TEST_TMP/tree/.env"
+  printf 'GITHUB_TOKEN=%s\n' "$token" >"$TEST_TMP/tree/sub/.env.local"
+  assert_status 0 gitleaks dir --no-banner --redact --config "$config" "$TEST_TMP/tree"
+  assert_status 1 gitleaks dir --no-banner --redact "$TEST_TMP/tree"
+  printf 'token = "%s"\n' "$token" >"$TEST_TMP/tree/sub/app.txt"
+  assert_status 1 gitleaks dir --no-banner --redact --config "$config" "$TEST_TMP/tree"
+  assert_not_contains "$OUTPUT" "$token" "--redact must keep the token out of the report"
 }
 
 # check_ignores file: fails unless every entry has an id, at least one path, a statement

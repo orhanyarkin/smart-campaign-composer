@@ -13,7 +13,8 @@
 #
 # Tests are found in *_test.go (func TestX), web/**/*.{test,spec}.ts (it/test calls,
 # full name in the call) and scripts/test/*_test.sh (test_x functions). `Covers:` sits on
-# the comment lines directly above the declaration.
+# the comment lines directly above the declaration. A skipped or todo vitest/Playwright
+# test (`it.skip`, `test.todo`, ...) proves nothing, so it is not counted.
 #
 # Usage: scripts/trace-check [--root DIR] [--verbose] [--list-spec]
 # --list-spec prints the parsed requirement records (id, test, proof) and exits.
@@ -165,8 +166,9 @@ while IFS= read -r rel; do
       if (name != "TestMain") emit(name); else reset()
       next
     }
-    rel ~ /\.ts$/ && /^[ \t]*(it|test)(\.(only|skip|fails))?\([ \t]*["\047`]/ {
-      s = $0; sub(/^[ \t]*(it|test)(\.(only|skip|fails))?\([ \t]*/, "", s)
+    rel ~ /\.ts$/ && /^[ \t]*(it|test)\.(skip|todo)\(/ { reset(); next }
+    rel ~ /\.ts$/ && /^[ \t]*(it|test)(\.(only|fails))?\([ \t]*["\047`]/ {
+      s = $0; sub(/^[ \t]*(it|test)(\.(only|fails))?\([ \t]*/, "", s)
       q = substr(s, 1, 1); s = substr(s, 2)
       i = index(s, q)
       if (i > 0) { emit(substr(s, 1, i - 1)); next }

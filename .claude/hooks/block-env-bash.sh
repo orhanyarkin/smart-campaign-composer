@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # PreToolUse hook for Bash (TOOL-02). Blocks commands that touch .env or .env.*
-# (reading, copying, sourcing or writing it), and `docker compose config`, which
-# prints the interpolated environment. .env.example is allowed.
+# (reading, copying, sourcing or writing it), `docker compose config`, which prints the
+# interpolated environment, and the commands that print a running container's
+# environment, where compose has put the values from .env: `docker inspect` (and
+# `docker container inspect`), `env` or `printenv` run through `docker exec`,
+# `docker compose exec` or `docker compose run`, and any /proc/*/environ.
+# .env.example is allowed.
 #
 # Exit 2 blocks the command and shows the reason to Claude. The hook fails closed:
 # if jq is missing or the input cannot be parsed, the command is blocked.
@@ -29,6 +33,16 @@ fi
 compose_config='(^|[^A-Za-z0-9_-])docker(-| +)compose([[:space:]]+[^|;&[:space:]]+)*[[:space:]]+config([[:space:]]|$)'
 if [[ "$command" =~ $compose_config ]]; then
   block "'docker compose config' prints the interpolated environment, which can include values from .env."
+fi
+
+docker_inspect='(^|[^A-Za-z0-9_-])docker([[:space:]]+container)?[[:space:]]+inspect([[:space:]]|$)'
+if [[ "$command" =~ $docker_inspect ]]; then
+  block "'docker inspect' prints a container's environment, which can include values from .env. Use 'docker compose ps' for health."
+fi
+
+container_env='(^|[^A-Za-z0-9_-])docker((-| +)compose)?([[:space:]]+[^|;&]*)?[[:space:]](exec|run)[[:space:]]([^|;&]*[[:space:]/])?(env|printenv)([[:space:]]|$)'
+if [[ "$command" =~ $container_env || "$command" == *"/environ"* ]]; then
+  block "the command prints a container's environment, which can include values from .env."
 fi
 
 # Drop the allowed template first, then look for any remaining .env path token:

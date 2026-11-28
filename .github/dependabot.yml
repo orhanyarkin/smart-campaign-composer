@@ -8,6 +8,9 @@ updates:
       interval: weekly
     open-pull-requests-limit: 5
 
+  # @playwright/test (npm) and the Playwright image in web/Dockerfile (docker) must stay
+  # on the same version, so its browsers fit (D-11). Their updates arrive as two pull
+  # requests; merge them together, on one branch.
   - package-ecosystem: npm
     directory: /web
     schedule:

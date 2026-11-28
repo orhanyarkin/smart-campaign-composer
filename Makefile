@@ -67,8 +67,10 @@ trace: tools-image ## Every SPEC ID is proven or listed in README "Not done"
 
 security: gitleaks govulncheck npm-audit trivy ## Secret scan, dependency and image vulnerability checks
 
+# The tree scan skips the local env files that git ignores, where the real key lives
+# (tools/gitleaks-tree.toml); the history scan keeps the default rules.
 gitleaks: tools-image ## gitleaks over the working tree (ai-sessions/ included) and the git history
-	$(TOOLS) gitleaks dir --no-banner --redact .
+	$(TOOLS) gitleaks dir --no-banner --redact --config tools/gitleaks-tree.toml .
 	$(TOOLS) gitleaks git --no-banner --redact .
 
 govulncheck: tools-image ## Known vulnerabilities in the Go code paths and modules

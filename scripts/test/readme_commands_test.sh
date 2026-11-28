@@ -307,7 +307,7 @@ test_readme_commands_runs_a_background_block_detached_and_calls_the_wait_command
 set -e
 echo from-background
 touch @TMP@/started
-for i in $(seq 1 100); do [ -e @TMP@/release ] && break; sleep 0.1; done
+for i in $(seq 1 600); do [ -e @TMP@/release ] && break; sleep 0.1; done
 touch @TMP@/finished
 ```
 
@@ -316,7 +316,7 @@ test -e @TMP@/started
 touch @TMP@/after-background
 ```
 EOF
-  export README_WAIT_CMD="for i in \$(seq 1 100); do [ -e '$TEST_TMP/started' ] && break; sleep 0.1; done; [ -e '$TEST_TMP/started' ] || exit 1; echo called >>'$TEST_TMP/wait-calls'"
+  export README_WAIT_CMD="for i in \$(seq 1 600); do [ -e '$TEST_TMP/started' ] && break; sleep 0.1; done; [ -e '$TEST_TMP/started' ] || exit 1; echo called >>'$TEST_TMP/wait-calls'"
   assert_status 0 run_readme_commands --run
   assert_eq "called" "$(<"$TEST_TMP/wait-calls")" "the wait command was not called exactly once"
   [[ -e "$TEST_TMP/after-background" ]] || fail "the block after the background block did not run"

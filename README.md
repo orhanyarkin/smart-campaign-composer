@@ -15,9 +15,13 @@ runs in Docker.
 - Delivery order: [`docs/PLAN.md`](docs/PLAN.md)
 
 ## Setup
-You need Docker (with compose v2), make and git. Nothing else is installed on the host:
-every build, test and script runs in containers. CI runs every `sh` block below, in
-order, on a fresh checkout (`scripts/readme-commands`).
+You need Docker (with compose v2), make and git. Running and testing the app needs
+nothing else on the host: every build and test runs in containers. CI runs every `sh`
+block below, in order, on a fresh checkout (`scripts/readme-commands`).
+
+Two repo scripts run on the host instead, because they drive Docker or rewrite files in
+the repo: `scripts/readme-commands` needs bash and jq, and `scripts/scrub-sessions`
+needs bash and perl. Contributors and CI use them; running the app does not.
 
 <!-- ci-skip: CI is already a checkout of the repo -->
 ```sh
@@ -89,7 +93,8 @@ Every target runs in containers. `make help` lists them all.
 | `make typecheck` | vue-tsc over the app, its tests and the Playwright and Vite configs |
 | `make trace` | `scripts/trace-check`: every SPEC requirement is proven or listed in "Not done" |
 | `make smoke` | A fresh `docker compose up`, `make status`, `make e2e`, then `docker compose down` |
-| `make security` | gitleaks (tree and history), govulncheck, `npm audit --audit-level=high` |
+| `make security` | gitleaks (tree and history), govulncheck, `npm audit --audit-level=high`, and `make trivy` |
+| `make trivy` | Trivy over every image compose runs (backend, web, db); HIGH and CRITICAL fail |
 | `make test-down` | Removes the test containers |
 
 Session exports in `ai-sessions/` are scrubbed with `scripts/scrub-sessions --fix`,
@@ -149,7 +154,7 @@ for, and how it is checked (NFR-OPS-05).
 | Item | What it does | Verified by |
 |---|---|---|
 | `.claude/settings.json` `permissions.deny` | Blocks Claude's file tools from `.env`, `.env.*`, `*.pem` and `*.key`, but not `.env.example`. Blocks force pushes. | `test_claude_settings_keeps_secret_deny_rules` (TOOL-01) |
-| `.claude/hooks/block-env-bash.sh` (PreToolUse, Bash) | Blocks Bash commands that name `.env` or `.env.*`, and `docker compose config`, which prints the interpolated environment. It fails closed when jq is missing. It is a guardrail, not a sandbox: a command written to hide the file name gets past it, and a harmless command that only mentions the name (an inline commit message, for example) is blocked too. | `scripts/test/hooks_test.sh` (TOOL-02) |
+| `.claude/hooks/block-env-bash.sh` (PreToolUse, Bash) | Blocks Bash commands that name `.env` or `.env.*`; `docker compose config`, which prints the interpolated environment; and the commands that print a container's environment, where compose has put the values from `.env` (`docker inspect`, `env` or `printenv` through `docker exec` or `docker compose exec`/`run`, `/proc/*/environ`). It fails closed when jq is missing. It is a guardrail, not a sandbox: a command written to hide the file name gets past it, and a harmless command that only mentions the name (an inline commit message, for example) is blocked too. | `scripts/test/hooks_test.sh` (TOOL-02) |
 | `.claude/hooks/format.sh` (PostToolUse, Edit and Write) | Runs gofmt on `.go` files and the pinned prettier (`web/node_modules/.bin/prettier`) on `.ts` and `.vue` files. Other files are untouched. A missing tool is reported with an install hint, never skipped silently. CI lint stays the gate. | `scripts/test/hooks_test.sh` (TOOL-03) |
 | `.claude/claude-security-guidance.md` | The threat model and security rules, read by the `security-guidance` plugin. Kept in sync with SPEC §7.3 and under 8 KB. | `test_security_guidance_under_8kb` (TOOL-07) |
 | `CLAUDE.md` | Project instructions: source documents, invariants, commands. | Proof `CLAUDE.md#make verify` (TOOL-06) |

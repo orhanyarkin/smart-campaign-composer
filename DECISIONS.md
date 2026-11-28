@@ -3,8 +3,9 @@
 Each entry records one architectural decision: the context, the options considered, the
 choice, why it was made, what it costs, and the spec IDs it shapes. Entries D-01..D-10
 come from the spec interview (`ai-sessions/01-spec`, interview log rounds 1-9). D-11 and
-the budget rules in D-09 come from the planning session (`ai-sessions/02-plan`). D-12
-comes from slice 0 (`ai-sessions/03-skeleton`).
+the budget rules in D-09 come from the planning session (`ai-sessions/02-plan`). D-12 to
+D-15 come from slice 0 (`ai-sessions/03-skeleton`), and its follow-up session
+(`ai-sessions/03b-skeleton`) changed D-13 and added to D-11 and D-15.
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.

@@ -1,0 +1,15 @@
+# gitleaks config for the working-tree scan only (`make gitleaks`, first step).
+#
+# The working tree can hold local env files that git ignores: they are where the real
+# API key lives from slice 3 on (.env.example lists the keys). `gitleaks dir` scans
+# ignored files too, so without this the local scan would fail on the key it is meant
+# to keep out of git. These files are never committed (.gitignore), and the history
+# scan (`gitleaks git`, second step) uses the default rules with no allowlist, so a
+# committed env file still fails CI. The allowlist also matches .env.example: it is
+# tracked, so the history scan covers every committed change to it.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Local env files, ignored by git; the history scan still covers committed files"
+paths = ['''(^|/)\.env(\.[^/]+)?$''']
