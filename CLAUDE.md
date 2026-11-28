@@ -8,6 +8,12 @@ runs in Docker.
 ## Source documents
 - `docs/CASE.md`: the case brief and the source of truth for requirements. Read-only.
 - `.claude/claude-security-guidance.md`: threat model and security rules.
+- `docs/SPEC.md`: scope, requirements with acceptance criteria and proving tests,
+  assumptions and suggestions. Keep code, tests and spec in sync.
+
+## Working agreement
+- If a request has a problem, or research gives a different result than the request
+  assumes, say so before acting on it.
 
 ## Invariants (do not change without an explicit decision)
 - LLM output is untrusted. It must be structured JSON and is validated in the backend
