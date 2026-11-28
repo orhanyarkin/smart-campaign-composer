@@ -8,7 +8,7 @@ COMPOSE ?= docker compose
 TOOLS := $(COMPOSE) --profile test run --rm tools
 GO := $(COMPOSE) --profile test run --rm -w /src/backend tools
 
-.PHONY: help tools-image test test-go test-shell lint lint-go lint-shell trace security gitleaks test-down
+.PHONY: help tools-image test test-go test-shell lint lint-go lint-shell trace security gitleaks test-down status
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -41,6 +41,9 @@ lint-shell: tools-image ## shellcheck over every shell script in the repo
 
 test-down: ## Stop and remove the test containers (the test database lives in memory)
 	$(COMPOSE) --profile test down --remove-orphans
+
+status: tools-image ## Ask the running stack for /api/status, from a container on the compose network
+	$(TOOLS) curl -fsS --retry 5 --retry-connrefused --retry-delay 2 http://api:8081/api/status
 
 trace: tools-image ## Every SPEC ID is proven or listed in README "Not done"
 	$(TOOLS) scripts/trace-check

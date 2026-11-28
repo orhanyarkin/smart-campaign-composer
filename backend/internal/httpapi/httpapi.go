@@ -91,6 +91,8 @@ func withRequestID(next http.Handler) http.Handler {
 	})
 }
 
+var quietRoutes = map[string]bool{"GET /healthz": true, "GET /readyz": true, "GET /metrics": true}
+
 // observe counts the request by route pattern and status, and writes one access log
 // line. It logs the pattern, never the raw path or query, which can carry tokens.
 func observe(next http.Handler, logger *slog.Logger, m *obs.Metrics, clk clock.Clock) http.Handler {
@@ -108,7 +110,12 @@ func observe(next http.Handler, logger *slog.Logger, m *obs.Metrics, clk clock.C
 			status = http.StatusOK
 		}
 		m.HTTPRequests.WithLabelValues(route, strconv.Itoa(status)).Inc()
-		logger.InfoContext(r.Context(), "http request",
+		// Healthchecks and scrapes come every few seconds; they log at debug only.
+		level := slog.LevelInfo
+		if quietRoutes[route] {
+			level = slog.LevelDebug
+		}
+		logger.Log(r.Context(), level, "http request",
 			"request_id", RequestID(r.Context()),
 			"method", r.Method,
 			"route", route,

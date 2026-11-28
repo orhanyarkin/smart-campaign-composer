@@ -676,6 +676,12 @@ comes from slice 0 (`ai-sessions/03-skeleton`).
     18.7. The test server runs on tmpfs with fsync off. Each integration test gets its
     own empty database for now; the per-package template clone of A-28 comes with the
     first real schema in slice 1.
+  - Backend images: one image holds every binary, built on `golang:1.27.4-trixie`
+    and run on `gcr.io/distroless/static-debian13:nonroot` (pinned by digest): no
+    shell, no package manager, a non-root user. Since there is no curl, each binary
+    answers its own Docker healthcheck (`<binary> healthcheck`). Compose runs the
+    backend containers read-only with every capability dropped, and publishes the
+    ports to 127.0.0.1 only.
 - **Spec:** A-02, A-03, FR-LLM-01, FR-LLM-03, NFR-REL-04, FR-SND-01, FR-UI-01,
   FR-UI-02, NFR-A11Y-01, TOOL-08, EVAL-01.
 

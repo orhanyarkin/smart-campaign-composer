@@ -117,6 +117,28 @@ func Load(lookup Lookup) (Config, error) {
 	return cfg, nil
 }
 
+// MockProvider is the mock provider's configuration. It reads no database or LLM keys,
+// so that process never holds a credential it does not use.
+type MockProvider struct {
+	AppEnv   Env
+	LogLevel slog.Level
+	Addr     string
+}
+
+// LoadMockProvider reads and validates the mock provider's configuration.
+func LoadMockProvider(lookup Lookup) (MockProvider, error) {
+	r := &reader{lookup: lookup}
+	cfg := MockProvider{
+		AppEnv:   Env(r.oneOf("APP_ENV", "", string(EnvLocal), string(EnvTest), string(EnvProduction))),
+		LogLevel: r.logLevel("LOG_LEVEL", slog.LevelInfo),
+		Addr:     r.addr("MOCK_PROVIDER_HTTP_ADDR", ":8090"),
+	}
+	if err := errors.Join(r.errs...); err != nil {
+		return MockProvider{}, fmt.Errorf("invalid configuration: %w", err)
+	}
+	return cfg, nil
+}
+
 // LogValue lists the settings for the startup log line. Secrets show as "[redacted]".
 func (c Config) LogValue() slog.Value {
 	return slog.GroupValue(

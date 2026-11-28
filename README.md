@@ -15,7 +15,57 @@ runs in Docker.
 
 ## Setup
 You need Docker (with compose v2), make and git. Nothing else is installed on the host:
-every build, test and script runs in containers.
+every build, test and script runs in containers. CI runs every `sh` block below, in
+order, on a fresh checkout (`scripts/readme-commands`).
+
+<!-- ci-skip: CI is already a checkout of the repo -->
+```sh
+git clone https://github.com/orhanyarkin/smart-campaign-composer.git
+cd smart-campaign-composer
+```
+
+### Run
+One command starts everything: Postgres, the migrations, the seed job, the api, the
+worker and the mock provider. No `.env` is needed; every setting has a local default
+(`.env.example` lists them all). The first start builds the images and takes a few
+minutes.
+
+<!-- ci: background -->
+```sh
+docker compose up
+```
+
+In a second terminal, ask the api whether it reaches the database and whether the
+migrations are current:
+
+```sh
+make status
+```
+
+Stop it with Ctrl+C, or from another terminal:
+
+```sh
+docker compose down
+```
+
+The api listens on `127.0.0.1:8081`, the worker on `8082` and the mock provider on
+`8090`; each serves `/healthz`, `/readyz` and `/metrics`. Postgres is not published to
+the host.
+
+**The database password is for local development only** (D-12). Compose defaults
+`POSTGRES_PASSWORD` to `scc-local-dev-only`, and the app refuses to start with that
+value when `APP_ENV=production`. Postgres takes the password only when its data volume
+is first created: after changing it, run `docker compose down -v`, which also deletes
+the local data.
+
+### Tests
+Every test runs in containers, on the mock LLM and with no API key: Go with the race
+detector against a throwaway Postgres, plus the shell tests for the scripts, hooks and
+CI.
+
+```sh
+make test
+```
 
 ## AI tooling
 Everything under `.claude/` that shapes how Claude Code works on this repo, what it is
@@ -46,7 +96,6 @@ this list, and each slice removes its own IDs when it closes them.
 - DEL-01 (planned: S0)
 - DEL-02 (planned: S0)
 - DEL-07 (planned: S0)
-- FR-OBS-03 (planned: S0)
 - NFR-OPS-01 (planned: S0)
 - NFR-OPS-02 (planned: S0)
 - TOOL-06 (planned: S0)

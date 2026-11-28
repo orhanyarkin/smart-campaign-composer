@@ -187,7 +187,8 @@ by one newline.
     api, with buffering off so SSE works.
   - A `test` profile runs the test containers.
 - **Layout:**
-  - `backend/cmd/{api,worker,mockprovider,seed,eval}`
+  - `backend/cmd/{api,worker,mockprovider,migrate,seed,eval}` (`migrate` is the one-shot
+    migration job)
   - `backend/internal/{config,clock,store,campaign,segment,content,llm,approval,queue,sender,provider,mockprovider,obs,httpapi,seed}`
   - `web/src/{views,components,components/ui,composables,api,styles}` and `web/e2e`
   - `eval/{cases,results}`, `scripts/`, `.github/workflows/ci.yml`, `.claude/hooks/`,
@@ -865,8 +866,13 @@ attempts.**
   - `/healthz`: the process is up.
   - `/readyz`: the DB is reachable and migrations are current; otherwise 503.
   - api and worker both serve them.
-- Tests: `TestReadyz_FailsWhenDatabaseUnavailable`, `TestHealthz_OKWithoutDependencies`
-- Code: `internal/obs`
+  - Each binary probes itself for its Docker healthcheck (`<binary> healthcheck`), since
+    the runtime image has no shell.
+- Tests: `TestReadyz_FailsWhenDatabaseUnavailable`, `TestHealthz_OKWithoutDependencies`,
+  `TestAPIProcess_ServesHealthReadinessMetricsAndStatus`,
+  `TestWorkerProcess_ServesHealthReadinessAndMetrics`,
+  `TestMockProviderProcess_ServesHealthWithoutADatabase`, `TestProbe_PassesOnlyOn200`
+- Code: `internal/obs`, `internal/store` (the readiness checks), `cmd/*`
 
 ### 6.9 Seed (FR-SEED)
 **FR-SEED-01 Deterministic seed relative to now (A-09).**
@@ -1082,7 +1088,9 @@ attempts.**
     a CI runner.
   - Seed data is loaded, the mock LLM is active, and the UI is at
     `http://localhost:8080`.
-- Proof: `.github/workflows/ci.yml#readme-smoke`
+- Tests: `TestStatusAPI_ReportsDatabaseAndMigrationState`. Proof:
+  `.github/workflows/ci.yml#readme-smoke`
+- Code: `compose.yaml`, `internal/httpapi/status.go`
 
 **NFR-OPS-02 Every README command runs.**
 - Accept:
