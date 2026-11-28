@@ -20,6 +20,27 @@ services:
       # without a key (NFR-TST-01).
       ANTHROPIC_API_KEY: ""
       LLM_PROVIDER: mock
+      # The integration tests' Postgres server (A-28). Each test creates its own database.
+      POSTGRES_HOST: test-db
+      POSTGRES_PASSWORD: scc-local-dev-only
+
+  # Postgres for the integration tests: in memory and without durability, since every
+  # run starts from nothing. Not published to the host.
+  test-db:
+    profiles: [test]
+    image: postgres:19.0-alpine
+    environment:
+      POSTGRES_USER: scc
+      POSTGRES_DB: scc
+      POSTGRES_PASSWORD: scc-local-dev-only
+    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off", "-c", "max_connections=200"]
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "scc", "-d", "scc"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
 
 volumes:
   go-mod:

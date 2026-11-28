@@ -671,6 +671,11 @@ comes from slice 0 (`ai-sessions/03-skeleton`).
     toolbox. That binary is built with go1.27.0, so `backend/go.mod` says `go 1.27.0`:
     golangci-lint refuses a module whose language version is newer than its own.
     `uniq-by-line` is off, so one finding never hides another on the same line.
+  - Postgres: `postgres:19.0-alpine`, the current major on Docker Hub (A-01). It is a
+    .0 release; if pgx v5.13.0 or a later slice hits a problem with it, the fallback is
+    18.7. The test server runs on tmpfs with fsync off. Each integration test gets its
+    own empty database for now; the per-package template clone of A-28 comes with the
+    first real schema in slice 1.
 - **Spec:** A-02, A-03, FR-LLM-01, FR-LLM-03, NFR-REL-04, FR-SND-01, FR-UI-01,
   FR-UI-02, NFR-A11Y-01, TOOL-08, EVAL-01.
 

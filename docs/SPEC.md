@@ -926,8 +926,10 @@ attempts.**
   - Every DB, LLM and provider call has a timeout.
   - API errors are JSON `{code,message,details}` with no stack traces, SQL or PII.
   - A panic is recovered and returns a generic 500.
-- Tests: `TestAPI_ErrorsAreJSONWithoutInternals`, `TestAPI_RecoversFromPanicWithGenericError`
-- Code: `internal/httpapi`
+- Tests: `TestAPI_ErrorsAreJSONWithoutInternals`, `TestAPI_RecoversFromPanicWithGenericError`,
+  `TestStore_EverySessionHasAStatementTimeout`. The LLM and provider timeouts are
+  proven by their own requirements (FR-LLM-03, FR-SND-06 with A-19).
+- Code: `internal/httpapi`, `internal/store`
 
 **NFR-REL-02 No duplicates under chaos.**
 - Accept: under a high failure profile (20% 5xx, 10% 429, 5% accept-then-drop, 2% 400)
@@ -956,7 +958,9 @@ attempts.**
       changed later fails startup;
     - forward only, with no down migrations.
 - Tests: `TestMigrations_ApplyTwiceIsNoop`, `TestMigrations_FailedMigrationLeavesNoChanges`,
-  `TestMigrations_ChangedAppliedFileFailsStartup`, `TestSeed_RerunDoesNotDuplicate`
+  `TestMigrations_ChangedAppliedFileFailsStartup`, `TestSeed_RerunDoesNotDuplicate`,
+  `TestMigrations_ConcurrentStartsApplyOnce` (the advisory lock),
+  `TestMigrations_UnknownAppliedVersionFailsStartup`, `TestMigrations_EmbeddedFilesAreValid`
 - Code: `internal/store/migrate`, `internal/seed`
 
 **NFR-REL-05 Dependency outages.**
