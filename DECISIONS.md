@@ -33,6 +33,7 @@ comes from slice 0 (`ai-sessions/03-skeleton`).
 | D-11 | Stack: few dependencies, versions checked 2026-11-28 | accepted |
 | D-12 | Local database password: a labelled default, refused in production | accepted |
 | D-13 | SQL handed to pgx is a constant, with one named exception | accepted |
+| D-14 | An independent, read-only reviewer agent at the end of every slice | accepted |
 
 ---
 
@@ -800,3 +801,32 @@ comes from slice 0 (`ai-sessions/03-skeleton`).
   - A call through our own wrapper that hides the pgx method would slip past it. Review
     and the FR-AUD-03 compiler tests cover that case.
 - **Spec:** NFR-SEC-06, NFR-SEC-02, FR-AUD-03, D-02, D-11.
+
+## D-14 An independent, read-only reviewer agent at the end of every slice
+- **Status:** accepted, 2026-11-28. The S0 checkpoint (S-16), the user's decision.
+- **Context:**
+  - PLAN asked, after slice 0, whether an independent reviewer was needed; it was to
+    be added only on a real need.
+  - In slice 0 the last checks found three real gaps: gosec does not see pgx, a
+    golangci-lint reason in D-11 was wrong, and outside-world claims had no source.
+    The agent that wrote the code found them by checking its own work.
+- **Options considered:**
+  - No reviewer; a one-off `/code-review` at the end of slice 1.
+  - A reviewer agent at the end of every slice. **(chosen)**
+- **Decision:**
+  - `.claude/agents/slice-reviewer.md`, with only Read, Grep and Glob. It cannot edit,
+    write or run anything; the permission boundary is the riskiest part, so a test
+    pins it (TOOL-09).
+  - It runs in a fresh context, so it is not the agent that wrote the code. It gets
+    the slice's IDs and a file with the slice's diff.
+  - It checks the SPEC IDs, the CLAUDE.md rules, the security guidance, the docs, and
+    whether each test proves what it claims. It reports findings by severity.
+  - The main agent fixes the findings. It runs at the end of every slice from slice 1
+    on, before the push request (PLAN §2, item 8).
+- **Why:** a review by the author misses what the author assumed; a separate context
+  with no write access gives a second reading at little cost.
+- **Cost:**
+  - One more agent run per slice, in time and tokens.
+  - Without Bash it cannot run tests or mutate code. It reports what it could not
+    check, and the main agent runs those checks.
+- **Spec:** TOOL-09, S-16, NFR-OPS-05.

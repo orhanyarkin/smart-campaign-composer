@@ -1256,6 +1256,21 @@ is verified.
 - Tests: `test_ui_taste_skill_tokens_match_web_tokens` (runs in `make test`)
 - Code: `.claude/skills/ui-taste/`, `scripts/test/`
 
+**TOOL-09 Independent read-only reviewer agent (S-16, D-14).**
+- Accept:
+  - `.claude/agents/slice-reviewer.md` lists only Read, Grep and Glob, so it can neither
+    change a file nor run a command. Without a `tools` line it would inherit every tool,
+    so the line is required.
+  - It checks the slice against its SPEC IDs, the CLAUDE.md rules and the security
+    guidance, checks that the docs are in sync, and checks that each test proves what it
+    claims. It reports findings by severity and fixes nothing.
+  - From slice 1 on it runs at the end of every slice, before the push request, in a
+    fresh context that did not write the code. The main agent fixes each finding or
+    records why not (PLAN §2).
+- Tests: `test_reviewer_agent_is_read_only`,
+  `test_reviewer_agent_prompt_covers_the_review_scope`. Proof: `docs/PLAN.md#slice-reviewer`
+- Code: `.claude/agents/slice-reviewer.md`, `scripts/test/claude_settings_test.sh`
+
 ## 9. Deliverables and evaluation
 **DEL-01 `docker compose up` with seed data and the mock provider.** Proof:
 `.github/workflows/ci.yml#readme-smoke`
@@ -1630,7 +1645,9 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
   covers the internal redirect.
 - **S-15 Audit log** of every state transition, beyond the approval record.
 - **S-16 Deferred tooling:** an independent reviewer agent after the first slice, and a
-  skill that runs the eval when prompts change. Added only when needed.
+  skill that runs the eval when prompts change. Added only when needed. The reviewer
+  agent was accepted into core as TOOL-09 after slice 0; the eval skill stays a
+  suggestion.
 - **S-17 More browser E2E** beyond the single happy path.
 - **S-18 Prompt caching:** accepted into core (FR-LLM-01, EVAL-01).
 - **S-19 Dark theme:** accepted into core as FR-UI-02.

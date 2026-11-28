@@ -45,15 +45,16 @@ order the work is done, what each slice closes, and when a slice counts as done.
    updated, and outside-world claims carry a source and checked date, or "(assumption)".
 5. From slice 1 on, the e2e happy path is extended to the slice's new end point.
 6. The slice's demo works from a clean `docker compose up`.
-7. The session is exported, `scripts/scrub-sessions --fix` then `--check` is clean, and
-   the export is committed.
+. From slice 1 on: before the push request, the `slice-reviewer` agent (TOOL-09) has
+   reviewed the slice in a fresh context, from a file with the slice's diff. Each
+   finding is fixed, or the reason it stays is written down in the session.
 
 ## 3. Slices
 
 | # | Slice | Session | Closes |
 |---|---|---|---|
 | — | Plan, decisions, SPEC v2 | `02-plan` | DEL-04 |
-| S0 | Walking skeleton | `03-skeleton` | 21 IDs |
+| S0 | Walking skeleton | `03-skeleton` | 22 IDs |
 | S1 | Audience and UI foundation | `04-audience` | 19 IDs |
 | S2 | Streamed, validated content | `05-content` | 13 IDs |
 | S3 | Eval and model choice | `06-eval` | 3 IDs |
@@ -103,7 +104,8 @@ order the work is done, what each slice closes, and when a slice counts as done.
   - Slice 0 also scrubs the existing exports 00-02.
 - **Closes:** DEL-01, DEL-02, DEL-05, DEL-06, DEL-07, NFR-CON-01, NFR-TST-01, NFR-TST-03,
   NFR-TST-04, NFR-OPS-01, NFR-OPS-02, NFR-OPS-03, NFR-SEC-02, NFR-SEC-04, NFR-REL-01,
-  FR-OBS-03, TOOL-01, TOOL-02, TOOL-03, TOOL-06, TOOL-07.
+  FR-OBS-03, TOOL-01, TOOL-02, TOOL-03, TOOL-06, TOOL-07, TOOL-09 (added at the S0
+  checkpoint).
 - **Starts:** NFR-REL-04 (migration tests), FR-OBS-02 (HTTP series), TOOL-05 (the
   `verify` target), DEL-03, TOOL-04 and NFR-OPS-05 (the README tables).
 - **Done when:**
@@ -118,6 +120,9 @@ order the work is done, what each slice closes, and when a slice counts as done.
   slice.
 - **Checkpoint:** after S0, decide whether the independent reviewer agent (S-16) is
   needed. It is added only on a real need.
+  - Decided after S0 (D-14): needed. The last checks of S0 were done by the agent that
+    wrote the code, and they still found three real gaps. It is TOOL-09 and runs from
+    slice 1 on.
 
 ### S1 Audience and UI foundation (`04-audience`)
 - **Builds:**
