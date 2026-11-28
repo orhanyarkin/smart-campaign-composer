@@ -656,5 +656,9 @@ the budget rules in D-09 come from the planning session (`ai-sessions/02-plan`).
       it; if not, it pins the newest TypeScript that vue-tsc does support.
   - Font: chosen in slice 1 with the ui-taste skill. It must cover the Turkish letters
     ğ, ş, ı and İ.
+  - Repo tooling (slice 0): one toolbox image, `tools/Dockerfile` on
+    `golang:1.27.4-trixie`, runs the tests, the linters and the repo scripts. It adds
+    jq and shellcheck from the Debian packages. The shell tests use our own small runner
+    (`scripts/test/run.sh`), not bats.
 - **Spec:** A-02, A-03, FR-LLM-01, FR-LLM-03, NFR-REL-04, FR-SND-01, FR-UI-01,
   FR-UI-02, NFR-A11Y-01, TOOL-08, EVAL-01.

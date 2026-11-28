@@ -1,0 +1,24 @@
+# `docker compose up` starts the app. The `test` profile holds the containers that
+# `make test`, `make lint` and the repo scripts run in.
+name: scc
+
+services:
+  tools:
+    profiles: [test]
+    build:
+      context: .
+      dockerfile: tools/Dockerfile
+    # Tests never write to the repo: it is mounted read-only.
+    volumes:
+      - .:/src:ro
+      - go-mod:/go/pkg/mod
+      - go-build:/root/.cache/go-build
+    environment:
+      # Forced here, not taken from the host or .env: tests always run on the mock LLM
+      # without a key (NFR-TST-01).
+      ANTHROPIC_API_KEY: ""
+      LLM_PROVIDER: mock
+
+volumes:
+  go-mod:
+  go-build:

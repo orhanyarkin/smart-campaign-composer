@@ -1,0 +1,28 @@
+# Every target runs in containers, so the host needs only Docker (with compose v2),
+# make and git (NFR-OPS-03).
+SHELL := bash
+.SHELLFLAGS := -eu -o pipefail -c
+.DEFAULT_GOAL := help
+
+COMPOSE ?= docker compose
+TOOLS := $(COMPOSE) --profile test run --rm tools
+
+.PHONY: help tools-image test test-shell lint lint-shell
+
+help: ## List the targets
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
+
+tools-image:
+	@$(COMPOSE) --profile test build --quiet tools
+
+test: test-shell ## Run every test, in containers
+
+test-shell: tools-image ## Shell tests: scripts, hooks, CI and Claude settings
+	$(TOOLS) scripts/test/run.sh
+
+lint: lint-shell ## Run every linter, in containers
+
+lint-shell: tools-image ## shellcheck over every shell script in the repo
+	$(TOOLS) bash -c 'git ls-files -z --cached --others --exclude-standard \
+	  | xargs -0 grep -lsE "^#!/usr/bin/env bash|^# shellcheck shell=bash" \
+	  | xargs -r shellcheck'
