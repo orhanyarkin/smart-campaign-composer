@@ -136,6 +136,8 @@ func applyOne(ctx context.Context, conn *pgx.Conn, m Migration) error {
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
+	// The one non-constant SQL text in this package: a migration file embedded in the
+	// binary (Embedded). NFR-SEC-06 and D-13 list applyOne by name as an exception.
 	if _, err := tx.Exec(ctx, m.SQL); err != nil {
 		return fmt.Errorf("migration %s: %w", m.Version, err)
 	}

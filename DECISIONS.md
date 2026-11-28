@@ -32,7 +32,7 @@ comes from slice 0 (`ai-sessions/03-skeleton`).
 | D-10 | Tests run in containers, on real Postgres and mocks | accepted |
 | D-11 | Stack: few dependencies, versions checked 2026-11-28 | accepted |
 | D-12 | Local database password: a labelled default, refused in production | accepted |
-| D-13 | SQL handed to pgx is a constant, with one named exception | accepted |
+| D-13 | SQL handed to pgx is a constant, with two named exceptions | accepted |
 | D-14 | An independent, read-only reviewer agent at the end of every slice | accepted |
 | D-15 | Supply chain: image scans with expiring exceptions, and Dependabot | accepted |
 
@@ -769,9 +769,11 @@ comes from slice 0 (`ai-sessions/03-skeleton`).
     `docker compose down -v`, which deletes the local data.
 - **Spec:** NFR-SEC-04, DEL-05, A-07, A-31.
 
-## D-13 SQL handed to pgx is a constant, with one named exception
+## D-13 SQL handed to pgx is a constant, with two named exceptions
 - **Status:** accepted, 2026-11-28. Slice 0 (`ai-sessions/03-skeleton`), the user's
-  decision. Built and closed in slice 1 (NFR-SEC-06).
+  decision. Built and closed in slice 1 (NFR-SEC-06). Changed on 2026-11-29
+  (`ai-sessions/03b-skeleton`, the user's decision on reviewer finding M3): the
+  migration runner is the second exception, and quoted identifiers are accepted.
 - **Context:**
   - gosec G201/G202 report SQL built by formatting or concatenation only for
     `database/sql` calls. Through pgx's `Query` and `Exec`, the same violations gave no
@@ -779,28 +781,52 @@ comes from slice 0 (`ai-sessions/03-skeleton`).
   - So lint catches `fmt.Sprintf` in `internal/store` and `internal/segment`
     (forbidigo), but not concatenation, and not SQL taken from a variable.
   - The SQL boundary is the main security surface of slice 1 (FR-AUD-03).
+  - Slice 0 already had two calls the first rule would reject (found by the reviewer):
+    - the migration runner's `tx.Exec(ctx, m.SQL)`, which runs a migration file;
+    - the test helper's `CREATE DATABASE` and `DROP DATABASE`, which concatenate a
+      generated name quoted with `pgx.Identifier{name}.Sanitize()`. Postgres does not
+      take a database name as a bound parameter.
 - **Options considered:**
   - Rely on the FR-AUD-03 compiler tests and the forbidigo rule, and record the gap.
   - A gocritic ruleguard rule. Rejected: it adds the go-ruleguard DSL module and a
     rules file.
   - A test of our own that reads the Go source. **(chosen)**
+  - For the two slice 0 calls (2026-11-29):
+    - list both as exceptions, as the reviewer suggested;
+    - list the migration runner as an exception, and let the test helper quote its
+      name safely instead. **(chosen by the user)** The helper already used
+      `Sanitize()`, so the change is to the rule, not to the helper.
 - **Decision:**
   - A Go test parses every non-test backend file with `go/parser`, without a new
     dependency. Every pgx call that takes SQL text (`Query`, `QueryRow`, `Exec`, batch
     `Queue`) must get a string literal, a named constant, or a concatenation of those.
-  - Exactly one function may pass non-constant SQL: the segment-compiler function that
-    runs a compiled rule, whose SQL is built only from whitelisted identifiers (D-02).
-    Slice 1 names it here and in the test. A new exception needs a change to this
-    entry and to NFR-SEC-06 in the same commit.
+  - A direct call to `pgx.Identifier{...}.Sanitize()` also counts as constant. It
+    quotes and escapes an identifier, so a name cannot break out of its quotes. The
+    guard checks only this form; where an identifier may come from is still the
+    whitelist rule (D-02, the security guidance).
+  - Exactly two functions may pass non-constant SQL. A new exception needs a change to
+    this entry and to NFR-SEC-06 in the same commit.
+    - The segment-compiler function that runs a compiled rule, whose SQL is built only
+      from whitelisted identifiers (D-02). Slice 1 names it here and in the test.
+    - `applyOne` in `internal/store/migrate`, which runs one migration. Its SQL comes
+      only from the `.sql` files embedded in the binary (`embed.FS`), whose checksums
+      the runner records (D-11), and never from a request, the brief or the LLM.
   - The guard has its own tests. They prove it rejects concatenation with a variable,
-    `fmt.Sprintf` and SQL from a variable, and that it accepts constant SQL and the
-    listed function only.
+    `fmt.Sprintf`, SQL from a variable and a `Sanitize()` result kept in a variable,
+    and that it accepts constant SQL, direct `Sanitize()` calls and the listed
+    functions only.
 - **Why:** it closes the gap that lint leaves, with no dependency, and an exception is
   visible in review.
 - **Cost:**
   - It is our own code, with its own tests.
   - A call through our own wrapper that hides the pgx method would slip past it. Review
     and the FR-AUD-03 compiler tests cover that case.
+  - An exception is trusted by name: a later change inside `applyOne` that feeds it
+    other SQL would pass the guard. Its callers take migrations only from `Embedded()`
+    outside the tests, and review watches that function.
+  - Accepting `Sanitize()` means the guard does not see where an identifier came from.
+    A name from the LLM, quoted, would pass the guard; the segment compiler's
+    whitelist tests (FR-AUD-03) are what stop it.
 - **Spec:** NFR-SEC-06, NFR-SEC-02, FR-AUD-03, D-02, D-11.
 
 ## D-14 An independent, read-only reviewer agent at the end of every slice

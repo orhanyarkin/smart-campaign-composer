@@ -50,9 +50,10 @@ func NewEmptyDatabase(t testing.TB) (*pgxpool.Pool, config.Postgres) {
 	var b [8]byte
 	_, _ = rand.Read(b[:])
 	name := "t_" + hex.EncodeToString(b[:])
-	// The name is generated above from hex digits and quoted, so it is not user input.
-	ident := pgx.Identifier{name}.Sanitize()
-	if _, err := adminPool.Exec(ctx, "CREATE DATABASE "+ident); err != nil {
+	// Postgres takes no bound parameter for a database name, so the name is generated
+	// from hex digits and quoted with pgx.Identifier.Sanitize, called directly in the
+	// SQL argument: the form NFR-SEC-06 and D-13 accept.
+	if _, err := adminPool.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
 		adminPool.Close()
 		t.Fatalf("pgtest: creating database %s: %v", name, err)
 	}
@@ -67,7 +68,7 @@ func NewEmptyDatabase(t testing.TB) (*pgxpool.Pool, config.Postgres) {
 		pool.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		if _, err := adminPool.Exec(ctx, "DROP DATABASE IF EXISTS "+ident+" WITH (FORCE)"); err != nil {
+		if _, err := adminPool.Exec(ctx, "DROP DATABASE IF EXISTS "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)"); err != nil {
 			t.Errorf("pgtest: dropping database %s: %v", name, err)
 		}
 		adminPool.Close()

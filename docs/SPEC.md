@@ -1060,17 +1060,29 @@ attempts.**
 - Accept:
   - A Go test parses every non-test backend file with `go/parser` (no dependency).
     For each pgx call that takes SQL text (`Query`, `QueryRow`, `Exec`, and the batch
-    `Queue`), the SQL argument must be a string literal, a named constant, or a
-    concatenation of those.
-  - Exactly one function may pass non-constant SQL: the segment-compiler function that
-    runs a compiled rule. It is listed by name in the test and in D-13. Adding another
-    exception needs a change to this requirement and to D-13 in the same commit.
+    `Queue`), the SQL argument must be a concatenation of:
+    - string literals and named constants;
+    - direct calls to `pgx.Identifier{...}.Sanitize()`, which double-quotes an
+      identifier and escapes its quotes. This is for the names Postgres cannot take as
+      a bound parameter, such as the database name in the test helper's
+      `CREATE DATABASE` and `DROP DATABASE` (`internal/store/pgtest`). The guard checks
+      the form, not where the name comes from: a segment query still takes its
+      identifiers only from the D-02 whitelist.
+  - Exactly two functions may pass non-constant SQL. Each is listed by name in the test
+    and in D-13, and adding another needs a change to this requirement and to D-13 in
+    the same commit:
+    - the segment-compiler function that runs a compiled rule (slice 1);
+    - `applyOne` in `internal/store/migrate`, which runs one migration file. Its SQL
+      comes only from the `.sql` files embedded in the binary, whose checksums the
+      runner records (NFR-REL-04), and never from a request, the brief or the LLM.
   - The guard's own tests prove that it rejects concatenation with a variable,
-    `fmt.Sprintf`, and SQL taken from a variable, and that it accepts constant SQL and
-    the listed function only.
+    `fmt.Sprintf`, SQL taken from a variable, and a `Sanitize()` result stored in a
+    variable first, and that it accepts constant SQL, direct `Sanitize()` calls and the
+    listed functions only.
 - Tests: `TestSQLGuard_PgxCallsUseConstantSQL`, `TestSQLGuard_RejectsConcatenatedSQL`,
   `TestSQLGuard_RejectsSprintfSQL`, `TestSQLGuard_RejectsSQLFromAVariable`,
-  `TestSQLGuard_AcceptsConstantSQL`, `TestSQLGuard_AllowsOnlyTheListedCompilerFunction`
+  `TestSQLGuard_AcceptsConstantSQL`, `TestSQLGuard_AcceptsDirectlyQuotedIdentifiers`,
+  `TestSQLGuard_AllowsOnlyTheListedFunctions`
 - Code: `internal/store/sqlguard_test.go` (planned, slice 1)
 
 **NFR-SEC-07 The container images are scanned for known vulnerabilities (D-15).**
