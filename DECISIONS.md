@@ -34,6 +34,7 @@ comes from slice 0 (`ai-sessions/03-skeleton`).
 | D-12 | Local database password: a labelled default, refused in production | accepted |
 | D-13 | SQL handed to pgx is a constant, with one named exception | accepted |
 | D-14 | An independent, read-only reviewer agent at the end of every slice | accepted |
+| D-15 | Supply chain: image scans with expiring exceptions, and Dependabot | accepted |
 
 ---
 
@@ -830,3 +831,50 @@ comes from slice 0 (`ai-sessions/03-skeleton`).
   - Without Bash it cannot run tests or mutate code. It reports what it could not
     check, and the main agent runs those checks.
 - **Spec:** TOOL-09, S-16, NFR-OPS-05.
+
+## D-15 Supply chain: image scans with expiring exceptions, and Dependabot
+- **Status:** accepted, 2026-11-28. Added before slice 0 closed, at the user's request
+  (`ai-sessions/03-skeleton`).
+- **Context:**
+  - CI checked secrets (gitleaks), Go code (govulncheck) and web dependencies
+    (npm audit), but not the images it runs.
+  - A first Trivy run (v0.76.2, 2026-11-28), failing on HIGH and CRITICAL, gave:
+    - scc-backend (distroless): no finding;
+    - scc-web (nginx:1.30.8-alpine): 6 HIGH, all in Alpine packages that have fixes;
+    - postgres:19.0-alpine: 7 HIGH in Alpine packages that have fixes, and 26 (1
+      CRITICAL) in its `gosu` binary, gosu v1.20.0 built with go1.24.6.
+- **Options considered for gosu:**
+  - Our own db image that swaps gosu for su-exec in the entrypoint. It passed the scan,
+    but rejected by the user: the patch can break whenever upstream changes the
+    entrypoint.
+  - Scan only the images we build, and leave postgres out. *(raised, not chosen)*
+  - Scan postgres, and accept the gosu findings in an ignore file, each with a reason
+    and an expiry. **(chosen)**
+- **Decision:**
+  - `make trivy` (and the `security` job) scans every image compose runs outside the
+    test profile: backend, web and db. HIGH and CRITICAL fail. The test profile's
+    toolchain images are not shipped and are not scanned.
+  - Trivy runs from `aquasec/trivy:0.76.2`, pinned by digest, on images saved as tar
+    files and mounted read-only. It never gets the Docker socket, which would give it
+    control of the host's Docker.
+  - The web image and the new db image (`db/Dockerfile`) run `apk upgrade`. The
+    upstream postgres entrypoint is left as it is.
+  - `.trivyignore.yaml` holds the exceptions. Every entry is limited to a path and has
+    a statement and an `expired_at`. Today it holds the 26 gosu CVEs, each limited to
+    `usr/local/bin/gosu`, expiring 2027-02-26. Their reason, checked 2026-11-28: none
+    of the affected packages is linked into the binary (`go tool nm`), except `os`,
+    which has no `os.Root` symbol; gosu only switches to the postgres user and execs
+    postgres at container start.
+  - Checked in slice 0: with the same file and `expired_at` set to a past date, Trivy
+    reported all 26 again and exited 1.
+  - The db image is for local development and the tests only. A real deployment uses a
+    managed Postgres service (README "Security").
+- **Why:** every runtime image is scanned on every push, an exception is visible and
+  explained, and it cannot outlive its expiry date silently.
+- **Cost:**
+  - `apk upgrade` makes the images change over time: two builds from the same commit
+    can differ in their Alpine package versions.
+  - A new Trivy database can fail a commit that changed nothing. That is the point of
+    the scan, and the fix is a rebuild, an upgrade or a new, dated exception.
+  - The exceptions need a look before 2027-02-26, or CI fails then.
+- **Spec:** NFR-SEC-07, DEL-07.

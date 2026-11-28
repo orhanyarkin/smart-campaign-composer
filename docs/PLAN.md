@@ -54,7 +54,7 @@ order the work is done, what each slice closes, and when a slice counts as done.
 | # | Slice | Session | Closes |
 |---|---|---|---|
 | — | Plan, decisions, SPEC v2 | `02-plan` | DEL-04 |
-| S0 | Walking skeleton | `03-skeleton` | 22 IDs |
+| S0 | Walking skeleton | `03-skeleton` | 23 IDs |
 | S1 | Audience and UI foundation | `04-audience` | 19 IDs |
 | S2 | Streamed, validated content | `05-content` | 13 IDs |
 | S3 | Eval and model choice | `06-eval` | 3 IDs |
@@ -105,7 +105,7 @@ order the work is done, what each slice closes, and when a slice counts as done.
 - **Closes:** DEL-01, DEL-02, DEL-05, DEL-06, DEL-07, NFR-CON-01, NFR-TST-01, NFR-TST-03,
   NFR-TST-04, NFR-OPS-01, NFR-OPS-02, NFR-OPS-03, NFR-SEC-02, NFR-SEC-04, NFR-REL-01,
   FR-OBS-03, TOOL-01, TOOL-02, TOOL-03, TOOL-06, TOOL-07, TOOL-09 (added at the S0
-  checkpoint).
+  checkpoint), NFR-SEC-07 (added before S0 closed).
 - **Starts:** NFR-REL-04 (migration tests), FR-OBS-02 (HTTP series), TOOL-05 (the
   `verify` target), DEL-03, TOOL-04 and NFR-OPS-05 (the README tables).
 - **Done when:**

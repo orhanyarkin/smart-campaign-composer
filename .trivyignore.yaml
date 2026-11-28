@@ -1,0 +1,170 @@
+# Trivy ignores (NFR-SEC-07, D-15). Each entry is limited to one path, gives its reason
+# and expires. After expired_at the entry stops applying, the finding comes back and
+# `make trivy` fails until someone looks again.
+#
+# All entries are the gosu binary in the upstream postgres:19.0-alpine image: gosu
+# v1.20.0, built with go1.24.6, whose standard library has known vulnerabilities. gosu
+# only switches to the postgres user and execs postgres when the container starts. The
+# db image is for local development only; a real deployment uses a managed Postgres
+# service, so this binary never reaches production.
+#
+# Evidence (checked 2026-11-28): `go version -m` on the binary gives gosu v1.20.0 and
+# go1.24.6; `go tool nm` lists the packages linked into it, and none of the packages
+# below is among them, except `os` itself, which has no os.Root symbol.
+vulnerabilities:
+  - id: CVE-2025-68121
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      CRITICAL in gosu (go1.24.6): crypto/tls. crypto/tls is not linked into the binary, so the vulnerable code cannot run.
+    expired_at: 2027-02-26
+  - id: CVE-2025-61726
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      HIGH in gosu (go1.24.6): net/url. net/url is not linked into the binary, so the vulnerable code cannot run.
+    expired_at: 2027-02-26
+  - id: CVE-2025-61729
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      HIGH in gosu (go1.24.6): crypto/x509. crypto/x509 is not linked into the binary, so the vulnerable code cannot run.
+    expired_at: 2027-02-26
+  - id: CVE-2026-111943
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      HIGH in gosu (go1.24.6): crypto/x509. crypto/x509 is not linked into the binary, so the vulnerable code cannot run.
+    expired_at: 2027-02-26
+  - id: CVE-2026-25679
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      HIGH in gosu (go1.24.6): net/url. net/url is not linked into the binary, so the vulnerable code cannot run.
+    expired_at: 2027-02-26
+  - id: CVE-2026-27145
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      HIGH in gosu (go1.24.6): crypto/x509. crypto/x509 is not linked into the binary, so the vulnerable code cannot run.
+    expired_at: 2027-02-26
+  - id: CVE-2026-32280
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      HIGH in gosu (go1.24.6): crypto/x509 and crypto/tls. crypto/x509 and crypto/tls is not linked into the binary, so the vulnerable code cannot run.
+    expired_at: 2027-02-26
+  - id: CVE-2026-32281
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      HIGH in gosu (go1.24.6): crypto/x509. crypto/x509 is not linked into the binary, so the vulnerable code cannot run.
+    expired_at: 2027-02-26
+  - id: CVE-2026-32283
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      HIGH in gosu (go1.24.6): crypto/tls. crypto/tls is not linked into the binary, so the vulnerable code cannot run.
+    expired_at: 2027-02-26
+  - id: CVE-2026-33811
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      HIGH in gosu (go1.24.6): net. net is not linked into the binary, so the vulnerable code cannot run.
+    expired_at: 2027-02-26
+  - id: CVE-2026-33814
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      HIGH in gosu (go1.24.6): net/http (HTTP/2). net/http (HTTP/2) is not linked into the binary, so the vulnerable code cannot run.
+    expired_at: 2027-02-26
+  - id: CVE-2026-33818
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      HIGH in gosu (go1.24.6): encoding/asn1. encoding/asn1 is not linked into the binary, so the vulnerable code cannot run.
+    expired_at: 2027-02-26
+  - id: CVE-2026-39820
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      HIGH in gosu (go1.24.6): net/mail. net/mail is not linked into the binary, so the vulnerable code cannot run.
+    expired_at: 2027-02-26
+  - id: CVE-2026-39821
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      HIGH in gosu (go1.24.6): net/http and golang.org/x/net/idna. net/http and golang.org/x/net/idna is not linked into the binary, so the vulnerable code cannot run.
+    expired_at: 2027-02-26
+  - id: CVE-2026-39822
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      HIGH in gosu (go1.24.6): os.Root. os is linked, but no os.Root symbol is, so the vulnerable code cannot run.
+    expired_at: 2027-02-26
+  - id: CVE-2026-39836
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      HIGH in gosu (go1.24.6): net. net is not linked into the binary, so the vulnerable code cannot run.
+    expired_at: 2027-02-26
+  - id: CVE-2026-42499
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      HIGH in gosu (go1.24.6): net/mail. net/mail is not linked into the binary, so the vulnerable code cannot run.
+    expired_at: 2027-02-26
+  - id: CVE-2026-42504
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      HIGH in gosu (go1.24.6): mime. mime is not linked into the binary, so the vulnerable code cannot run.
+    expired_at: 2027-02-26
+  - id: CVE-2026-56853
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      HIGH in gosu (go1.24.6): net/http. net/http is not linked into the binary, so the vulnerable code cannot run.
+    expired_at: 2027-02-26
+  - id: CVE-2026-56858
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      HIGH in gosu (go1.24.6): html/template. html/template is not linked into the binary, so the vulnerable code cannot run.
+    expired_at: 2027-02-26
+  - id: CVE-2026-56859
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      HIGH in gosu (go1.24.6): encoding/xml. encoding/xml is not linked into the binary, so the vulnerable code cannot run.
+    expired_at: 2027-02-26
+  - id: CVE-2026-56860
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      HIGH in gosu (go1.24.6): net/url. net/url is not linked into the binary, so the vulnerable code cannot run.
+    expired_at: 2027-02-26
+  - id: CVE-2026-56862
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      HIGH in gosu (go1.24.6): crypto/tls. crypto/tls is not linked into the binary, so the vulnerable code cannot run.
+    expired_at: 2027-02-26
+  - id: CVE-2026-78667
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      HIGH in gosu (go1.24.6): net/http. net/http is not linked into the binary, so the vulnerable code cannot run.
+    expired_at: 2027-02-26
+  - id: CVE-2026-78669
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      HIGH in gosu (go1.24.6): net/http (HTTP/2). net/http (HTTP/2) is not linked into the binary, so the vulnerable code cannot run.
+    expired_at: 2027-02-26
+  - id: CVE-2026-97031
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      HIGH in gosu (go1.24.6): crypto/tls. crypto/tls is not linked into the binary, so the vulnerable code cannot run.
+    expired_at: 2027-02-26

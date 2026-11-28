@@ -23,8 +23,10 @@ RUN --mount=type=cache,target=/root/.npm npm ci
 COPY . .
 CMD ["npx", "playwright", "test"]
 
-# The default target, last: nginx serving the build.
+# The default target, last: nginx serving the build. The Alpine packages are upgraded so
+# fixed OS vulnerabilities do not wait for an upstream rebuild (NFR-SEC-07).
 FROM nginx:1.30.8-alpine
+RUN apk upgrade --no-cache
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 8080

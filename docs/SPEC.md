@@ -1066,6 +1066,25 @@ attempts.**
   `TestSQLGuard_AcceptsConstantSQL`, `TestSQLGuard_AllowsOnlyTheListedCompilerFunction`
 - Code: `internal/store/sqlguard_test.go` (planned, slice 1)
 
+**NFR-SEC-07 The container images are scanned for known vulnerabilities (D-15).**
+- Accept:
+  - CI's `security` job runs Trivy, pinned by digest, on every image compose runs
+    outside the test profile: backend, web and db. A HIGH or CRITICAL finding fails it.
+  - Each of those images is one we build. nginx and postgres take the fixed Alpine
+    packages at build time (`apk upgrade`); the backend image is distroless.
+  - An exception lives only in `.trivyignore.yaml`. It is limited to a path and carries
+    a statement and an `expired_at` date. After that date the finding counts again and
+    the job fails until someone looks again.
+  - Trivy gets the images as saved tar files, mounted read-only. It never gets the
+    Docker socket.
+  - The db image is for local development and the tests only; a real deployment uses a
+    managed Postgres service.
+- Tests: `test_trivy_scans_every_image_compose_runs`,
+  `test_trivy_ignores_have_a_path_a_reason_and_an_expiry`. Proof:
+  `.github/workflows/ci.yml#make trivy`
+- Code: `Makefile` (`trivy`), `.trivyignore.yaml`, `db/Dockerfile`, `web/Dockerfile`,
+  `scripts/test/security_scan_test.sh`
+
 ### 7.4 Testability (NFR-TST)
 **NFR-TST-01 Tests need no API key.**
 - Accept:
@@ -1326,8 +1345,8 @@ is verified.
 **DEL-07 CI pipeline (GitHub Actions).**
 - Accept:
   - Jobs: `lint` (gofmt, go vet, golangci-lint, eslint, vue-tsc), `test`, `security`
-    (gitleaks, govulncheck, `npm audit --audit-level=high`), `trace`, `readme-smoke`
-    (with e2e).
+    (gitleaks, govulncheck, `npm audit --audit-level=high`, Trivy on the images,
+    NFR-SEC-07), `trace`, `readme-smoke` (with e2e).
   - Every `uses:` is pinned to a 40-character commit SHA.
   - `permissions: contents: read`. No secrets.
 - Tests: `test_ci_actions_pinned_by_sha`, `test_ci_permissions_read_only`,

@@ -40,8 +40,11 @@ x-healthcheck: &healthcheck
   start_period: 5s
 
 services:
+  # Local development only (D-15): a real deployment uses a managed Postgres service.
   db:
-    image: postgres:19.0-alpine
+    image: scc-db:local
+    build:
+      context: db
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-scc}
       POSTGRES_DB: ${POSTGRES_DB:-scc}
@@ -179,7 +182,9 @@ services:
   # run starts from nothing. Not published to the host.
   test-db:
     profiles: [test]
-    image: postgres:19.0-alpine
+    image: scc-db:local
+    build:
+      context: db
     environment:
       POSTGRES_USER: scc
       POSTGRES_DB: scc

@@ -95,6 +95,42 @@ Every target runs in containers. `make help` lists them all.
 Session exports in `ai-sessions/` are scrubbed with `scripts/scrub-sessions --fix`,
 and CI fails on anything `scripts/scrub-sessions --check` still finds.
 
+## Security
+The threat model and the rules are in `.claude/claude-security-guidance.md`; the
+requirements are SPEC §7.3.
+
+**Secrets.** They come only from the environment, and no secret has a default
+(NFR-SEC-04). The one labelled default is the local database password (D-12), which the
+app refuses when `APP_ENV=production`. The API key and the password show as
+`[redacted]` in logs and never appear in responses.
+
+**Checks in CI** (the `security` job, also `make security`):
+
+| Check | What fails it |
+|---|---|
+| gitleaks | A secret in the working tree (`ai-sessions/` included) or anywhere in the git history |
+| `scripts/scrub-sessions --check` | An email address or token left in a session export |
+| govulncheck | A known vulnerability in the backend's Go modules or in the standard library it uses |
+| `npm audit --audit-level=high` | A high or critical advisory in the web dependencies |
+| Trivy (NFR-SEC-07) | A HIGH or CRITICAL vulnerability in an image compose runs: backend, web or db |
+
+**Image scan exceptions.** An exception goes only into `.trivyignore.yaml`, limited to
+one path, with its reason and an `expired_at` date. When the date passes, the finding
+counts again and CI fails until someone looks again. Today the only exceptions are 26
+Go standard-library CVEs in the `gosu` binary of the upstream postgres image, which
+expire on 2027-02-26: none of the affected packages is linked into that binary (checked
+with `go tool nm`). Trivy gets the images as saved tar files and never the Docker
+socket.
+
+**The db image is for local development only.** It is the upstream postgres image with
+its Alpine packages upgraded. A real deployment uses a managed Postgres service, so
+neither its `gosu` nor the local password reaches production.
+
+**Hardening.** The backend runs on distroless as a non-root user, with a read-only root
+filesystem and no capabilities. Every port is published to 127.0.0.1 only, and
+Postgres is not published at all. nginx sends a strict Content-Security-Policy with no
+inline scripts.
+
 ## AI tooling
 Everything under `.claude/` that shapes how Claude Code works on this repo, what it is
 for, and how it is checked (NFR-OPS-05).

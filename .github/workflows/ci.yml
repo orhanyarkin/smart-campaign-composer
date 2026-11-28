@@ -51,6 +51,8 @@ jobs:
         run: make govulncheck
       - name: npm audit (high and above)
         run: make npm-audit
+      - name: Trivy image scan (HIGH and CRITICAL fail)
+        run: make trivy
       - name: Session exports are scrubbed
         run: scripts/scrub-sessions --check ai-sessions/
 

@@ -24,6 +24,7 @@ test_ci_has_the_five_required_jobs() {
   assert_contains "$(job_block security)" "make gitleaks"
   assert_contains "$(job_block security)" "make npm-audit"
   assert_contains "$(job_block security)" "make govulncheck"
+  assert_contains "$(job_block security)" "make trivy"
   assert_contains "$(job_block security)" "scripts/scrub-sessions --check ai-sessions/"
   assert_contains "$(job_block trace)" "run: make trace"
   assert_contains "$(job_block readme-smoke)" "scripts/readme-commands --run README.md"
