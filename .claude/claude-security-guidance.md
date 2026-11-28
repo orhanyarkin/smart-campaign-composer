@@ -42,8 +42,14 @@ return anything. Treat them as untrusted input everywhere.
   `{{first_name}}`), and provider request bodies.
 
 ## Secrets
-- `ANTHROPIC_API_KEY` and every other secret come only from environment variables.
-  No hardcoded keys or fallback values in code, tests, fixtures, Dockerfiles or compose
-  files. `.env.example` holds placeholders only.
+- A secret is a credential for anything reachable from outside the local compose
+  network: `ANTHROPIC_API_KEY`, tokens, and any real database password. Secrets come
+  only from environment variables. No hardcoded value or fallback in code, tests,
+  fixtures, Dockerfiles or compose files. `.env.example` holds placeholders only.
+- One labelled exception (D-12): compose defaults `POSTGRES_PASSWORD` to the local
+  development value `scc-local-dev-only`, because the database is never published. It
+  is not a secret, and the app refuses it when `APP_ENV=production`. Flag any other
+  default for a credential, and any path where this value could reach a real
+  deployment.
 - Flag secrets passed as build args, baked into images, returned by an API, sent to
   the frontend, or written to logs.

@@ -3,7 +3,8 @@
 Each entry records one architectural decision: the context, the options considered, the
 choice, why it was made, what it costs, and the spec IDs it shapes. Entries D-01..D-10
 come from the spec interview (`ai-sessions/01-spec`, interview log rounds 1-9). D-11 and
-the budget rules in D-09 come from the planning session (`ai-sessions/02-plan`).
+the budget rules in D-09 come from the planning session (`ai-sessions/02-plan`). D-12
+comes from slice 0 (`ai-sessions/03-skeleton`).
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -30,6 +31,7 @@ the budget rules in D-09 come from the planning session (`ai-sessions/02-plan`).
 | D-09 | Model selection (provisional) | provisional |
 | D-10 | Tests run in containers, on real Postgres and mocks | accepted |
 | D-11 | Stack: few dependencies, versions checked 2026-11-28 | accepted |
+| D-12 | Local database password: a labelled default, refused in production | accepted |
 
 ---
 
@@ -665,5 +667,47 @@ the budget rules in D-09 come from the planning session (`ai-sessions/02-plan`).
     `make gitleaks`, not through `gitleaks-action`, because that action wants a
     `GITHUB_TOKEN` and CI uses no secrets (DEL-07).
   - CI actions: only `actions/checkout` v7.0.1, pinned to its commit SHA.
+  - Go lint: golangci-lint v2.15.0 (2026-10-16), copied from its image into the
+    toolbox. That binary is built with go1.27.0, so `backend/go.mod` says `go 1.27.0`:
+    golangci-lint refuses a module whose language version is newer than its own.
+    `uniq-by-line` is off, so one finding never hides another on the same line.
 - **Spec:** A-02, A-03, FR-LLM-01, FR-LLM-03, NFR-REL-04, FR-SND-01, FR-UI-01,
   FR-UI-02, NFR-A11Y-01, TOOL-08, EVAL-01.
+
+## D-12 Local database password: a labelled default, refused in production
+- **Status:** accepted, 2026-11-28. Slice 0 (`ai-sessions/03-skeleton`), the user's
+  decision.
+- **Context:** three rules met at the Postgres password:
+  - the security guidance said: no fallback value for any secret in compose files;
+  - A-07 and the plan say: compose uses `${VAR:-default}`, so `docker compose up` needs
+    no `.env`;
+  - the database still has to authenticate its clients.
+  - Postgres is reachable only on the compose network; it is not published (A-31).
+- **Options considered:**
+  - No password (`trust` auth) on the compose network. Rejected by the user: anyone
+    who reads the compose file sees authentication switched off, and scanners flag it.
+  - A labelled local default in compose. **(chosen)**
+  - A random password generated at first start into a shared volume. Rejected: one
+    more moving part, with its own tests and startup time.
+- **Decision:**
+  - Compose passes `${POSTGRES_PASSWORD:-scc-local-dev-only}` to the database and to
+    every app process. `.env.example` lists it with a "local development only" note.
+  - The security guidance now separates real secrets (API keys, tokens, any credential
+    for something reachable from outside) from this one local default.
+  - `APP_ENV` has no default in code; compose sets `${APP_ENV:-local}`, and the test
+    profile sets `test`. With `APP_ENV=production` the app refuses this password and
+    does not start. The code holds the value only to refuse it.
+  - README says that the value is for local development only, and that a changed
+    password needs `docker compose down -v`, because Postgres reads it only when its
+    volume is first created.
+- **Why:** `docker compose up` stays one command with no `.env`, authentication stays
+  on, and a real deployment cannot start with the published value.
+- **Cost:**
+  - The value is public in the repo. On its own it protects nothing; the protection is
+    that the database is never published.
+  - A deployment that forgets `APP_ENV=production` but keeps compose's default
+    `local` would still start with it. The guard catches a forgotten password, not a
+    forgotten environment.
+  - Changing the password on an existing volume fails authentication until
+    `docker compose down -v`, which deletes the local data.
+- **Spec:** NFR-SEC-04, DEL-05, A-07, A-31.

@@ -1014,7 +1014,14 @@ attempts.**
   - There is no default key in code, compose files or images.
   - The key never appears in logs, errors or API responses.
   - gitleaks runs in CI.
-- Tests: `TestConfig_APIKeyNeverAppearsInLogsOrResponses`. Proof:
+  - The one labelled default for a credential is the local database password (D-12). It
+    lives in compose and `.env.example`; the code holds it only to refuse it when
+    `APP_ENV=production`. `APP_ENV` and `POSTGRES_PASSWORD` have no default in code.
+  - The `Secret` type prints "[redacted]" through fmt, slog, JSON and text encoders.
+- Tests: `TestConfig_APIKeyNeverAppearsInLogsOrResponses`,
+  `TestConfig_RejectsLocalDevDatabasePasswordOutsideLocalEnv`,
+  `TestConfig_SecretsAndAppEnvHaveNoDefault`, `TestSecret_NeverPrintsItsValue`,
+  `TestConfig_RejectsInvalidValuesWithoutEchoingSecrets`. Proof:
   `.github/workflows/ci.yml#gitleaks`
 - Code: `internal/config`
 
@@ -1032,7 +1039,9 @@ attempts.**
   - `make test` and CI run with `ANTHROPIC_API_KEY` unset; CI has no secrets.
   - The test harness forces the mock.
   - The Anthropic adapter is only ever pointed at httptest.
-- Tests: `TestTestEnv_RunsWithoutAPIKey`, `test_ci_uses_no_secrets`
+- Tests: `TestTestEnv_RunsWithoutAPIKey`, `test_ci_uses_no_secrets`,
+  `test_compose_test_profile_forces_mock_llm_without_key`
+- Code: `compose.yaml` (test profile), `internal/config`
 
 **NFR-TST-02 Positive and negative cases.**
 - Accept: each validator ID has at least one `Accepts…` and one `Rejects…` test, and
@@ -1238,7 +1247,9 @@ is verified.
 
 **DEL-05 `.env.example`.**
 - Accept: every config key is present, with a placeholder or default and no secrets.
+  Both directions hold: every key the code reads is listed, and every listed key is read.
 - Tests: `TestConfig_EveryKeyIsDocumentedInEnvExample`
+- Code: `internal/config`, `.env.example`
 
 **DEL-06 `ai-sessions/`, scrubbed by a script and checked in CI.**
 - Accept:

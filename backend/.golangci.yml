@@ -1,0 +1,48 @@
+# golangci-lint v2. `make lint` runs it in the toolbox image; CI runs the same target.
+version: "2"
+
+run:
+  timeout: 5m
+
+issues:
+  # Report every finding, not only the first per line, so one rule never hides another.
+  uniq-by-line: false
+
+linters:
+  default: standard
+  enable:
+    # gosec reports G201/G202 (SQL built by string formatting or concatenation) as
+    # errors, like every other finding (FR-AUD-03, NFR-SEC-02).
+    - gosec
+    - forbidigo
+    - bodyclose
+    - errorlint
+    - noctx
+    - sqlclosecheck
+  settings:
+    forbidigo:
+      analyze-types: true
+      forbid:
+        # NFR-TST-03: wall time only through the injected clock.Clock.
+        - pattern: ^time\.(Now|Since|Until)$
+          msg: read time from the injected clock.Clock (NFR-TST-03)
+        # NFR-TST-03: no global math/rand; only seeded generators from rand.New.
+        - pattern: ^rand\.(Int|Int32|Int64|IntN|Int32N|Int64N|Intn|Int31|Int31n|Int63|Int63n|Uint|Uint32|Uint64|UintN|Uint32N|Uint64N|Float32|Float64|N|Perm|Shuffle|NormFloat64|ExpFloat64|Seed|Read)$
+          pkg: ^math/rand(/v2)?$
+          msg: use a seeded generator from rand.New, never the global source (NFR-TST-03)
+        # NFR-SEC-02: no SQL string building in the packages that write SQL. The rule is
+        # scoped to internal/store and internal/segment by the exclusion below.
+        - pattern: ^fmt\.Sprintf$
+          msg: no string formatting in SQL packages; bind values as query arguments (NFR-SEC-02)
+  exclusions:
+    rules:
+      - path: internal/clock/
+        linters: [forbidigo]
+        text: clock\.Clock
+      - path-except: internal/(store|segment)/
+        linters: [forbidigo]
+        text: SQL packages
+
+formatters:
+  enable:
+    - gofmt
