@@ -36,7 +36,44 @@ runs in Docker.
   `TestSMS_RejectsBodyOver160RunesAfterRender`.
 
 ## Commands
-<!-- Fill in after planning. -->
+Everything runs in containers; `make help` lists the targets.
+- **Run `make verify` before saying a task is done.** It runs `lint`, `typecheck`,
+  `test`, `trace` and `smoke`, the same checks as CI.
+- `docker compose up` starts the app (UI at http://localhost:8080); `make status` and
+  `make e2e` check a running stack; `docker compose down` stops it.
+- `make test` (Go with `-race` against the test Postgres, vitest, shell tests),
+  `make test-go`, `make test-web`, `make test-shell`; `make test-down` removes the test
+  containers.
+- `make lint`, `make typecheck`, `make trace`, `make security`.
+- One shell test file: `scripts/test/run.sh scripts/test/<name>_test.sh` (`-k` filters).
+- Go module changes run on the host (`cd backend && go get … && go mod tidy`), since
+  the toolbox mounts the repo read-only.
+- After a session export: `scripts/scrub-sessions --fix`, then `--check`.
+
+## Conventions
+- Every test carries `Covers: <ID>` on the comment lines directly above its declaration
+  (`// Covers:` in Go and TS, `# Covers:` in shell). A vitest or Playwright test puts its
+  full SPEC name in the `it()`/`test()` call, with no `describe` prefix.
+- When a commit closes an ID, remove it from README "Not done" and update the SPEC
+  "Code" paths in the same commit. trace-check fails on an open ID missing from the list.
+- The `.env` hook blocks any Bash command whose text names `.env`, including a commit
+  message or a heredoc. Write such text with the file tools, then pass the file.
 
 ## Layout
-<!-- Fill in after planning. -->
+- `backend/`: one Go module.
+  - `cmd/{api,worker,mockprovider,migrate,seed}`: one binary each, built into one image.
+  - `internal/config` (env, validation, `Secret`), `internal/clock` (the only wall-time
+    reader), `internal/obs` (logger, metrics, health), `internal/httpapi` (middleware,
+    error envelope, handlers), `internal/store` (pgx pool), `internal/store/migrate`
+    (runner and `sql/`), `internal/store/pgtest` (per-test databases).
+  - `.golangci.yml`: gosec and the forbidigo rules.
+- `web/`: Vite + Vue 3 + TypeScript. `src/views`, `src/api`, `e2e/` (Playwright),
+  `nginx.conf`, `eslint.config.js`.
+- `scripts/`: `trace-check`, `readme-commands`, `scrub-sessions` and the allowlist;
+  `scripts/test/` holds the shell tests and their runner.
+- `tools/Dockerfile`: the toolbox image for tests, lint and scripts.
+- `compose.yaml`: the app services, plus the `test` profile (`tools`, `test-db`,
+  `web-dev`, `e2e`).
+- `.github/workflows/ci.yml`: the jobs `lint`, `test`, `security`, `trace` and
+  `readme-smoke`.
+- `.claude/`: `settings.json`, `hooks/`, `claude-security-guidance.md`.

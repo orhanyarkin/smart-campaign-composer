@@ -5,8 +5,9 @@ rule and SMS/email copy, a human approves it, and the messages go through a queu
 mock provider while a dashboard shows live status. Vue frontend, Go backend; everything
 runs in Docker.
 
-> **Status:** slice 0 (walking skeleton) is in progress. "Not done" below lists every
-> requirement that is still open.
+> **Status:** slice 0 (walking skeleton): the stack, the status page, CI and the
+> tooling are in place; the campaign flow starts in slice 1. "Not done" below lists
+> every requirement that is still open.
 
 - Requirements: [`docs/SPEC.md`](docs/SPEC.md) (the case brief is
   [`docs/CASE.md`](docs/CASE.md))
@@ -44,6 +45,13 @@ The same check from a terminal:
 make status
 ```
 
+And the same through a real browser: the Playwright test, in its pinned image, against
+the running stack.
+
+```sh
+make e2e
+```
+
 Stop it with Ctrl+C, or from another terminal:
 
 ```sh
@@ -68,6 +76,22 @@ the scripts, hooks and CI.
 ```sh
 make test
 ```
+
+### Development commands
+Every target runs in containers. `make help` lists them all.
+
+| Command | What it runs |
+|---|---|
+| `make verify` | Everything CI checks: `lint`, `typecheck`, `test`, `trace` and `smoke`. Run it before calling a change done. |
+| `make lint` | gofmt, go vet, golangci-lint (gosec, forbidigo), ESLint, Prettier, shellcheck |
+| `make typecheck` | vue-tsc over the app, its tests and the Playwright and Vite configs |
+| `make trace` | `scripts/trace-check`: every SPEC requirement is proven or listed in "Not done" |
+| `make smoke` | A fresh `docker compose up`, `make status`, `make e2e`, then `docker compose down` |
+| `make security` | gitleaks (tree and history), govulncheck, `npm audit --audit-level=high` |
+| `make test-down` | Removes the test containers |
+
+Session exports in `ai-sessions/` are scrubbed with `scripts/scrub-sessions --fix`,
+and CI fails on anything `scripts/scrub-sessions --check` still finds.
 
 ## AI tooling
 Everything under `.claude/` that shapes how Claude Code works on this repo, what it is
@@ -95,12 +119,6 @@ Every requirement that is still open, with the slice planned to close it
 (`docs/PLAN.md`). `scripts/trace-check` fails when an open requirement is missing from
 this list, and each slice removes its own IDs when it closes them.
 
-- DEL-01 (planned: S0)
-- DEL-02 (planned: S0)
-- DEL-07 (planned: S0)
-- NFR-OPS-01 (planned: S0)
-- NFR-OPS-02 (planned: S0)
-- TOOL-06 (planned: S0)
 - FR-AUD-01 (planned: S1)
 - FR-AUD-02 (planned: S1)
 - FR-AUD-03 (planned: S1)

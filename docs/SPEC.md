@@ -1089,7 +1089,8 @@ attempts.**
   - Seed data is loaded, the mock LLM is active, and the UI is at
     `http://localhost:8080`.
 - Tests: `TestStatusAPI_ReportsDatabaseAndMigrationState`, vitest
-  `StatusView shows API and database status`. Proof:
+  `StatusView shows API and database status`, e2e
+  `status page reaches the database through nginx and the API`. Proof:
   `.github/workflows/ci.yml#readme-smoke`
 - Code: `compose.yaml`, `internal/httpapi/status.go`, `web/src/views/StatusView.vue`
 
@@ -1210,8 +1211,8 @@ is verified.
   - It points to `docs/SPEC.md`.
   - When the Makefile exists, it gets Commands, Layout and "run `make verify` before
     saying a task is done".
-- Proof: `CLAUDE.md#make verify`. This marker does not hold today, so the requirement
-  stays open until the Makefile lands.
+- Proof: `CLAUDE.md#make verify`
+- Code: `CLAUDE.md` (Commands, Conventions, Layout)
 
 **TOOL-07 The security guidance stays in sync.**
 - Accept: `.claude/claude-security-guidance.md` matches §7.3 and stays under 8 KB.

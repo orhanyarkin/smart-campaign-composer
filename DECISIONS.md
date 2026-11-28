@@ -704,6 +704,13 @@ comes from slice 0 (`ai-sessions/03-skeleton`).
     answers its own Docker healthcheck (`<binary> healthcheck`). Compose runs the
     backend containers read-only with every capability dropped, and publishes the
     ports to 127.0.0.1 only.
+  - Browser tests: `mcr.microsoft.com/playwright:v1.65.1-noble` with
+    `@playwright/test` 1.65.1, the versions matched so the bundled browsers fit. The
+    image ships Node 26.13.1, the same as the web build. It runs against the compose
+    stack on its network (`make e2e`), with `shm_size` raised for Chromium instead of
+    sharing the host's IPC namespace.
+  - Go vulnerabilities: govulncheck from golang.org/x/vuln v1.10.0 (2026-11-17), built
+    into the toolbox.
 - **Spec:** A-02, A-03, FR-LLM-01, FR-LLM-03, NFR-REL-04, FR-SND-01, FR-UI-01,
   FR-UI-02, NFR-A11Y-01, TOOL-08, EVAL-01.
 

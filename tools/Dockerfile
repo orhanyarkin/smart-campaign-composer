@@ -10,6 +10,10 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends jq shellcheck \
  && rm -rf /var/lib/apt/lists/*
 
+# Known vulnerabilities in the Go dependencies and the standard library.
+RUN GOBIN=/usr/local/bin go install golang.org/x/vuln/cmd/govulncheck@v1.10.0 \
+ && rm -rf /root/.cache/go-build /go/pkg/mod
+
 # Static binaries, so they run unchanged on this Debian base.
 COPY --from=gitleaks /usr/bin/gitleaks /usr/local/bin/gitleaks
 COPY --from=golangci /usr/bin/golangci-lint /usr/local/bin/golangci-lint

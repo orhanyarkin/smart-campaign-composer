@@ -47,6 +47,8 @@ jobs:
           fetch-depth: 0
       - name: gitleaks (working tree with ai-sessions/, and git history)
         run: make gitleaks
+      - name: govulncheck
+        run: make govulncheck
       - name: npm audit (high and above)
         run: make npm-audit
       - name: Session exports are scrubbed
@@ -71,3 +73,6 @@ jobs:
           persist-credentials: false
       - name: Run every README command, in order, on this fresh checkout
         run: scripts/readme-commands --run README.md
+      - name: Service logs on failure
+        if: failure()
+        run: docker compose logs --no-color --timestamps

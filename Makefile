@@ -9,7 +9,9 @@ TOOLS := $(COMPOSE) --profile test run --rm tools
 GO := $(COMPOSE) --profile test run --rm -w /src/backend tools
 WEB := $(COMPOSE) --profile test run --rm web-dev
 
-.PHONY: help tools-image web-image test test-go test-web test-shell lint lint-go lint-web lint-shell typecheck trace security gitleaks npm-audit test-down status
+.PHONY: help tools-image web-image test test-go test-web test-shell lint lint-go lint-web lint-shell typecheck trace security gitleaks npm-audit govulncheck test-down status e2e smoke verify
+
+verify: lint typecheck test trace smoke ## Run before saying a task is done: everything CI checks
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -61,11 +63,26 @@ status: tools-image ## Ask the running stack for /api/status through nginx, from
 trace: tools-image ## Every SPEC ID is proven or listed in README "Not done"
 	$(TOOLS) scripts/trace-check
 
-security: gitleaks npm-audit ## Secret scan and dependency vulnerability checks
+security: gitleaks govulncheck npm-audit ## Secret scan and dependency vulnerability checks
 
 gitleaks: tools-image ## gitleaks over the working tree (ai-sessions/ included) and the git history
 	$(TOOLS) gitleaks dir --no-banner --redact .
 	$(TOOLS) gitleaks git --no-banner --redact .
 
+govulncheck: tools-image ## Known vulnerabilities in the Go code paths and modules
+	$(GO) govulncheck ./...
+
 npm-audit: web-image ## Known vulnerabilities in the web dependencies, high and above
 	$(WEB) npm audit --audit-level=high
+
+e2e: ## Playwright against the running stack (start it with `docker compose up`)
+	$(COMPOSE) --profile test build --quiet e2e
+	$(COMPOSE) --profile test run --rm e2e
+
+# The smoke run: a fresh stack, the API happy path through nginx, the browser test, then
+# down. The stack is stopped even when a check fails; the data volume is kept.
+smoke: tools-image ## Compose up, API happy path, e2e, down
+	trap '$(COMPOSE) down' EXIT; \
+	  $(COMPOSE) up --build --detach --wait --wait-timeout 300 && \
+	  $(MAKE) --no-print-directory status && \
+	  $(MAKE) --no-print-directory e2e
