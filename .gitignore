@@ -32,6 +32,9 @@ coverage/
 *.tsbuildinfo
 .eslintcache
 .stylelintcache
+# Playwright output, when the e2e tests run outside their container
+test-results/
+playwright-report/
 
 # Logs
 npm-debug.log*

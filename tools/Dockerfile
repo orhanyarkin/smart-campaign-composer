@@ -1,7 +1,7 @@
 # Toolbox image: the one place where tests, lint and repo scripts run, so the host
 # needs only Docker (with compose v2), make and git (NFR-OPS-03).
 FROM zricethezav/gitleaks:v8.30.1 AS gitleaks
-# Built with go1.27.0, so it can analyse a go 1.27 module.
+# golangci-lint v2.15.0, built with go1.27.0.
 FROM golangci/golangci-lint:v2.15.0 AS golangci
 
 FROM golang:1.27.4-trixie

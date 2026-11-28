@@ -686,13 +686,25 @@ comes from slice 0 (`ai-sessions/03-skeleton`).
     (`scripts/test/run.sh`), not bats.
   - Secret scan: gitleaks v8.30.1 (2026-03-21, the latest release), its static binary
     copied from the `zricethezav/gitleaks` image into the toolbox. CI runs it with
-    `make gitleaks`, not through `gitleaks-action`, because that action wants a
-    `GITHUB_TOKEN` and CI uses no secrets (DEL-07).
+    `make gitleaks`, not through `gitleaks-action`. That action's documented setup
+    passes `GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}`, which it uses to comment on
+    pull requests, and CI uses no secrets (DEL-07). Source: the gitleaks-action README,
+    "Environment Variables" (https://github.com/gitleaks/gitleaks-action, checked
+    2026-11-28).
   - CI actions: only `actions/checkout` v7.0.1, pinned to its commit SHA.
   - Go lint: golangci-lint v2.15.0 (2026-10-16), copied from its image into the
-    toolbox. That binary is built with go1.27.0, so `backend/go.mod` says `go 1.27.0`:
-    golangci-lint refuses a module whose language version is newer than its own.
-    `uniq-by-line` is off, so one finding never hides another on the same line.
+    toolbox; that binary is built with go1.27.0. `backend/go.mod` says `go 1.27.0`,
+    the floor the code needs; a check in slice 0 showed that this golangci-lint also
+    analyses a module that says `go 1.27.4`. `uniq-by-line` is off, so one finding
+    never hides another on the same line.
+  - **gosec does not see pgx (checked in slice 0).** G201 and G202 report SQL built by
+    formatting or concatenation only for `database/sql` calls. The same violations
+    passed to pgx's `pool.Query` and `pool.Exec` gave no finding. So for pgx:
+    - the lint guard is the forbidigo ban on `fmt.Sprintf` in `internal/store` and
+      `internal/segment` (NFR-SEC-02);
+    - string concatenation into a pgx query is not caught by lint. The segment
+      compiler's tests (FR-AUD-03) are what prove that no value reaches the SQL text.
+    - Whether slice 1 adds a lint rule for this is open, for the user to decide.
   - Postgres: `postgres:19.0-alpine`, the current major on Docker Hub (A-01). It is a
     .0 release; if pgx v5.13.0 or a later slice hits a problem with it, the fallback is
     18.7. The test server runs on tmpfs with fsync off. Each integration test gets its
@@ -739,7 +751,9 @@ comes from slice 0 (`ai-sessions/03-skeleton`).
     does not start. The code holds the value only to refuse it.
   - README says that the value is for local development only, and that a changed
     password needs `docker compose down -v`, because Postgres reads it only when its
-    volume is first created.
+    volume is first created. The postgres image documentation says its variables "only
+    have an effect if you start the container with a data directory that is empty"
+    (https://hub.docker.com/_/postgres, checked 2026-11-28).
 - **Why:** `docker compose up` stays one command with no `.env`, authentication stays
   on, and a real deployment cannot start with the published value.
 - **Cost:**

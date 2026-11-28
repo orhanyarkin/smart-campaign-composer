@@ -66,7 +66,9 @@ is not published to the host.
 `POSTGRES_PASSWORD` to `scc-local-dev-only`, and the app refuses to start with that
 value when `APP_ENV=production`. Postgres takes the password only when its data volume
 is first created: after changing it, run `docker compose down -v`, which also deletes
-the local data.
+the local data. (The image's variables "only have an effect if you start the container
+with a data directory that is empty": the postgres image documentation,
+https://hub.docker.com/_/postgres, checked 2026-11-28.)
 
 ### Tests
 Every test runs in containers, on the mock LLM and with no API key: Go with the race

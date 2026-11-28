@@ -1009,6 +1009,10 @@ attempts.**
 **NFR-SEC-02 No SQL string building.**
 - Accept: gosec G201/G202 and a forbidigo rule against `fmt.Sprintf` in `internal/store`
   and `internal/segment` are errors.
+- Note (slice 0, D-11): G201/G202 cover only `database/sql` calls; on pgx they report
+  nothing. For pgx the lint guard is the forbidigo rule, and string concatenation is
+  not caught by lint; the FR-AUD-03 compiler tests carry that proof. Each rule was
+  checked with a deliberate violation.
 - Proof: `backend/.golangci.yml#gosec`, `backend/.golangci.yml#forbidigo`
 
 **NFR-SEC-03 No PII in logs.**
