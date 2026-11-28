@@ -1,0 +1,49 @@
+# Smart Campaign Composer: security rules
+
+## Threat model
+A marketer submits a free-text campaign brief. Claude turns it into a segment rule and
+SMS/email copy. The backend queries a user table that holds PII (name, email, phone,
+channel consents) and sends messages through a queue to a provider. The brief and every
+LLM response are attacker-controlled: prompt injection in the brief can make the model
+return anything. Treat them as untrusted input everywhere.
+
+## Untrusted input: brief and LLM output
+- LLM output is parsed as JSON and validated against a strict schema in the backend
+  before use. Unknown fields, unknown enum values and out-of-range values are rejected,
+  not coerced.
+- Flag any path where the brief or LLM output reaches SQL, a shell, a file path, an
+  outbound URL, a template engine or a log without validation.
+
+## SQL
+- Segment rules become SQL only through a whitelist of fields and operators defined in
+  code. Column names and operators come from that whitelist; values are always bound
+  parameters.
+- Flag string concatenation or `fmt.Sprintf` into SQL, raw SQL text taken from the LLM
+  or the client, and identifiers that are not looked up in the whitelist.
+
+## Consent and audience boundaries
+- Channel consent and audience boundaries are enforced in backend code, never by the
+  prompt or the frontend. Consent is checked in the audience query and again at send
+  time.
+- Flag a send path that skips the consent check, trusts a recipient list or audience
+  size supplied by the client or the LLM, or lets the LLM widen the audience beyond the
+  validated rule.
+
+## LLM content in the frontend
+- LLM-generated text or HTML is never rendered unsanitized. Flag `v-html`, `innerHTML`,
+  `insertAdjacentHTML` or similar on LLM or user content unless it passes through an
+  allowlist-based sanitizer first. Plain text interpolation is the default.
+
+## PII in logs
+- Phone numbers, email addresses and names are never logged: not in app logs, error
+  messages, queue payload dumps, metric labels, or LLM prompt/response logs. Log user
+  IDs instead.
+- Flag logging of whole user records, rendered messages (they contain names through
+  `{{first_name}}`), and provider request bodies.
+
+## Secrets
+- `ANTHROPIC_API_KEY` and every other secret come only from environment variables.
+  No hardcoded keys or fallback values in code, tests, fixtures, Dockerfiles or compose
+  files. `.env.example` holds placeholders only.
+- Flag secrets passed as build args, baked into images, returned by an API, sent to
+  the frontend, or written to logs.
