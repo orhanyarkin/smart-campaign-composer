@@ -7549,7 +7549,7 @@
           lidated in the backend
       20    before anything uses it.
 
-● Bash(sed -i 's/orhanyarkin@gmail\.com/<redacted-email>/g'
+● Bash(sed -i 's/<redacted-email>/<redacted-email>/g'
       ai-sessions/00-setup.txt && echo "remaining emails:" && grep -n -o -E
       '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A…)
   ⎿  remaining emails:

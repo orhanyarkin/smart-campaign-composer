@@ -26,6 +26,7 @@ trace: tools-image ## Every SPEC ID is proven or listed in README "Not done"
 	$(TOOLS) scripts/trace-check
 
 lint-shell: tools-image ## shellcheck over every shell script in the repo
-	$(TOOLS) bash -c 'git ls-files -z --cached --others --exclude-standard \
-	  | xargs -0 grep -lsE "^#!/usr/bin/env bash|^# shellcheck shell=bash" \
-	  | xargs -r shellcheck'
+	$(TOOLS) bash -euo pipefail -c 'files="$$(git ls-files --cached --others --exclude-standard \
+	  | xargs grep -lsE "^#!/usr/bin/env bash|^# shellcheck shell=bash")"; \
+	  echo "$$files" | xargs shellcheck; \
+	  echo "lint-shell: $$(echo "$$files" | wc -l) scripts checked"'

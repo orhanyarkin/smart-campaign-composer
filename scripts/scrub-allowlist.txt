@@ -1,0 +1,12 @@
+# Email addresses that may stay unmasked in ai-sessions/ (DEL-06).
+#
+# scripts/scrub-sessions masks every other address, and --check fails on it. List only
+# non-personal addresses here: bots and test fixtures. One address per line. Matching is
+# exact and ignores case; a regex-escaped dot (a@evil\.com) counts as a plain dot.
+# Blank lines and lines starting with # are ignored.
+
+# Co-author trailer that Claude Code adds to commit messages.
+noreply@anthropic.com
+
+# Test fixture address that appears in the spec and in the session exports.
+a@evil.com

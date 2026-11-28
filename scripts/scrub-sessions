@@ -1,0 +1,251 @@
+#!/usr/bin/env bash
+# Masks email addresses and secret tokens in the Claude session exports (DEL-06).
+#
+# Usage: scripts/scrub-sessions --fix   [path...]   mask findings in place
+#        scripts/scrub-sessions --check [path...]   list findings, exit 1 if any
+#
+# A path is a file or a directory (searched recursively). The default is ai-sessions/
+# at the repo root. Addresses listed in scripts/scrub-allowlist.txt stay untouched.
+#
+# --check prints one line per finding as "path:line: kind" and never prints the matched
+# text, because CI logs are public. --fix is idempotent: its markers match no pattern.
+#
+# Needs only bash and perl (strict and warnings, no other modules).
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd "$here/.." && pwd)"
+allowlist="$here/scrub-allowlist.txt"
+
+usage() {
+  cat <<'EOF'
+Usage: scripts/scrub-sessions --fix   [path...]
+       scripts/scrub-sessions --check [path...]
+
+Masks email addresses and secret tokens in the Claude session exports.
+
+  --fix    rewrite the files in place and replace every finding with a marker
+  --check  print each finding as "path:line: kind" and exit 1 if there is any;
+           the matched text is never printed
+
+A path is a file or a directory (searched recursively). Default: ai-sessions/ at the
+repo root. Addresses in scripts/scrub-allowlist.txt are left alone.
+EOF
+}
+
+mode=""
+paths=()
+while (($# > 0)); do
+  case "$1" in
+    --fix | --check)
+      if [[ -n "$mode" && "$mode" != "$1" ]]; then
+        echo "scrub-sessions: use either --fix or --check, not both" >&2
+        usage >&2
+        exit 2
+      fi
+      mode="$1"
+      shift
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    --)
+      shift
+      paths+=("$@")
+      break
+      ;;
+    -*)
+      echo "scrub-sessions: unknown option: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+    *)
+      paths+=("$1")
+      shift
+      ;;
+  esac
+done
+if [[ -z "$mode" ]]; then
+  echo "scrub-sessions: pass --fix or --check" >&2
+  usage >&2
+  exit 2
+fi
+if ! command -v perl >/dev/null 2>&1; then
+  echo "scrub-sessions: perl is required" >&2
+  exit 2
+fi
+if ((${#paths[@]} == 0)); then
+  # Relative to the repo root, so the reported paths read "ai-sessions/NN-name.txt".
+  cd "$repo_root"
+  paths=(ai-sessions)
+fi
+
+# The matcher. One regular expression holds every pattern, so --fix and --check agree on
+# what a finding is, and line numbers refer to the original text.
+read -r -d '' program <<'PERL' || true
+use strict;
+use warnings;
+
+my ($mode, $allowlist_file, @paths) = @ARGV;
+
+sub fail {
+    print STDERR "scrub-sessions: @_\n";
+    exit 2;
+}
+
+# Allowlist: one address per line, "#" starts a comment, matched ignoring case.
+my %allowed;
+open(my $al, '<', $allowlist_file) or fail("cannot read $allowlist_file: $!");
+while (my $entry = <$al>) {
+    $entry =~ s/(?:^|\s+)#.*//;
+    $entry =~ s/^\s+|\s+$//g;
+    $allowed{lc $entry} = 1 if length $entry;
+}
+close($al);
+
+# An email address. A dot may be regex-escaped ("name@example\.com", as in a sed
+# command). The domain needs a dot and an alphabetic TLD, which keeps "@types/node",
+# "@vue/test-utils", "lodash@4.17.21" and "typescript@latest" out. The lookbehind makes
+# the match start at the beginning of a run of local-part characters.
+my $dot   = qr/\\{0,2}\./;
+my $label = qr/[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/;
+my $email = qr/(?<![A-Za-z0-9_%+.-])(?:[A-Za-z0-9_%+-]|$dot)+\@$label(?:$dot$label)*$dot[A-Za-z]{2,}/;
+
+# Tokens. Each needs a real token body, so "sk-ant-..." in documentation does not match.
+my $pk     = qr/-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(?s:.{0,16384}?)-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/;
+my $ant    = qr/sk-ant-[A-Za-z0-9_-]{20,}/;
+my $gh     = qr/gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}/;
+my $aws    = qr/(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}(?![A-Za-z0-9])/;
+my $slack  = qr/xox[abposr]-[A-Za-z0-9-]{10,}/;
+# The scheme word stays; only the credential after it is replaced.
+my $bearer = qr/(?<![A-Za-z])(?i:Bearer)[ \t]+\K[A-Za-z0-9._~+\/=-]{20,}/;
+
+# At one position the alternatives are tried in this order.
+my $any = qr/(?<pk>$pk)|(?<ant>$ant)|(?<gh>$gh)|(?<aws>$aws)|(?<slack>$slack)|(?<bearer>$bearer)|(?<email>$email)/;
+
+my %kind = (
+    pk     => ['private-key',     '<redacted-private-key>'],
+    ant    => ['anthropic-token', '<redacted-token>'],
+    gh     => ['github-token',    '<redacted-token>'],
+    aws    => ['aws-key',         '<redacted-token>'],
+    slack  => ['slack-token',     '<redacted-token>'],
+    bearer => ['bearer-token',    '<redacted-token>'],
+    email  => ['email',           '<redacted-email>'],
+);
+
+# Collects the regular files under a directory, in byte order. Symlinks are skipped and
+# so is .git.
+sub walk {
+    my ($dir, $into) = @_;
+    opendir(my $dh, $dir) or fail("cannot read directory $dir: $!");
+    my @names = sort grep { $_ ne '.' && $_ ne '..' && $_ ne '.git' } readdir($dh);
+    closedir($dh);
+    (my $base = $dir) =~ s{/+\z}{};
+    for my $name (@names) {
+        my $path = "$base/$name";
+        next if -l $path;
+        if (-d $path) { walk($path, $into) }
+        elsif (-f $path) { push @$into, $path }
+    }
+}
+
+my @files;
+for my $path (@paths) {
+    if (-d $path) { walk($path, \@files) }
+    elsif (-f $path) { push @files, $path }
+    else { fail("no such file or directory: $path") }
+}
+
+# One pass over a text. Returns the masked text and the findings as [line, kind] pairs;
+# the line numbers refer to the text that was passed in.
+sub scrub_text {
+    my ($text) = @_;
+    my @hits;
+    my ($line, $last) = (1, 0);
+    (my $out = $text) =~ s{$any}{
+        my %got = %+;
+        my $start = $-[0];
+        my $matched = $&;
+        my ($group) = grep { defined $got{$_} } keys %kind;
+        my $replacement = $kind{$group}[1];
+        if ($group eq 'email') {
+            (my $address = lc $matched) =~ s/\\+\././g;
+            $replacement = $matched if $allowed{$address};
+        }
+        if ($replacement ne $matched) {
+            my $skipped = substr($text, $last, $start - $last);
+            $line += ($skipped =~ tr/\n//);
+            $last = $start;
+            push @hits, [$line, $kind{$group}[0]];
+        }
+        $replacement;
+    }gex;
+    return ($out, \@hits);
+}
+
+my ($changed_files, $total) = (0, 0);
+my %files_with_findings;
+for my $file (@files) {
+    open(my $in, '<:raw', $file) or fail("cannot read $file: $!");
+    my $text = do { local $/; <$in> };
+    close($in);
+    $text = '' unless defined $text;
+
+    my ($out, $first) = scrub_text($text);
+    my @hits = @$first;
+    my $replacements = @hits;
+    if ($mode eq '--fix') {
+        # A marker can end a run of address characters that hid an address from the
+        # first pass (a token glued to "name@host"). Repeat until nothing is left, so
+        # that --check is clean after --fix and a second --fix changes nothing.
+        my $more = $first;
+        for (1 .. 9) {
+            last unless @$more;
+            ($out, $more) = scrub_text($out);
+            $replacements += @$more;
+        }
+    }
+
+    next unless @hits;
+    $total += $mode eq '--fix' ? $replacements : @hits;
+    $files_with_findings{$file} = 1;
+
+    if ($mode eq '--check') {
+        print "$file:$_->[0]: $_->[1]\n" for @hits;
+        next;
+    }
+
+    # --fix: write a temporary file next to the original and rename it over.
+    my $permissions = (stat $file)[2] & 07777;
+    my $tmp = "$file.scrub-sessions.$$";
+    open(my $o, '>:raw', $tmp) or fail("cannot write $tmp: $!");
+    print {$o} $out or fail("cannot write $tmp: $!");
+    close($o) or fail("cannot write $tmp: $!");
+    chmod($permissions, $tmp);
+    rename($tmp, $file) or fail("cannot replace $file: $!");
+    $changed_files++;
+    printf "fixed %s: %d replacement%s\n", $file, $replacements, $replacements == 1 ? '' : 's';
+}
+
+my $scanned = scalar @files;
+my $with = scalar keys %files_with_findings;
+if ($mode eq '--check') {
+    if ($total) {
+        printf "scrub-sessions: %d finding%s in %d of %d files; run scripts/scrub-sessions --fix\n",
+            $total, $total == 1 ? '' : 's', $with, $scanned;
+        exit 1;
+    }
+    print "scrub-sessions: clean ($scanned files checked)\n";
+} else {
+    if ($total) {
+        printf "scrub-sessions: %d replacement%s in %d of %d files\n",
+            $total, $total == 1 ? '' : 's', $changed_files, $scanned;
+    } else {
+        print "scrub-sessions: nothing to fix ($scanned files scanned)\n";
+    }
+}
+exit 0;
+PERL
+
+exec perl -e "$program" -- "$mode" "$allowlist" "${paths[@]}"
