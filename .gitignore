@@ -52,6 +52,8 @@ pnpm-debug.log*
 # ---------------------------------------------------------------------------
 .claude/settings.local.json
 .claude/claude-security-guidance.local.md
+# Worktrees that Claude Code creates for isolated subagents
+.claude/worktrees/
 
 # ---------------------------------------------------------------------------
 # Editors / IDEs

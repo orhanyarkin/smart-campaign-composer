@@ -7,7 +7,7 @@ SHELL := bash
 COMPOSE ?= docker compose
 TOOLS := $(COMPOSE) --profile test run --rm tools
 
-.PHONY: help tools-image test test-shell lint lint-shell
+.PHONY: help tools-image test test-shell lint lint-shell trace
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -21,6 +21,9 @@ test-shell: tools-image ## Shell tests: scripts, hooks, CI and Claude settings
 	$(TOOLS) scripts/test/run.sh
 
 lint: lint-shell ## Run every linter, in containers
+
+trace: tools-image ## Every SPEC ID is proven or listed in README "Not done"
+	$(TOOLS) scripts/trace-check
 
 lint-shell: tools-image ## shellcheck over every shell script in the repo
 	$(TOOLS) bash -c 'git ls-files -z --cached --others --exclude-standard \

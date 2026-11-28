@@ -1,0 +1,260 @@
+#!/usr/bin/env bash
+# trace-check: every requirement ID in docs/SPEC.md is either proven or listed in the
+# README "Not done" section (SPEC §1, NFR-TST-04).
+#
+# An ID is proven when:
+#   - every test named under its Tests exists and carries `Covers:` for the ID;
+#   - every Proof (`path#marker`) holds: the file exists and contains the marker;
+#   - an ID that names no test and no Proof has at least one `Covers:` test;
+#   - a NFR-TST-02 validator ID has an Accepts… and a Rejects… test.
+# Repo-wide, it also fails when a test has no `Covers:` comment, a `Covers:` cites an ID
+# that is not in the spec, or "Not done" names an unknown ID. An ID that is listed in
+# "Not done" but already proven is reported as a burn-down candidate.
+#
+# Tests are found in *_test.go (func TestX), web/**/*.{test,spec}.ts (it/test calls,
+# full name in the call) and scripts/test/*_test.sh (test_x functions). `Covers:` sits on
+# the comment lines directly above the declaration.
+#
+# Usage: scripts/trace-check [--root DIR] [--verbose] [--list-spec]
+# --list-spec prints the parsed requirement records (id, test, proof) and exits.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+verbose=0
+list_spec=0
+while (($# > 0)); do
+  case "$1" in
+    --root)
+      root="$(cd "${2:?--root needs a directory}" && pwd)"
+      shift 2
+      ;;
+    --verbose)
+      verbose=1
+      shift
+      ;;
+    --list-spec)
+      list_spec=1
+      shift
+      ;;
+    *)
+      echo "usage: scripts/trace-check [--root DIR] [--verbose] [--list-spec]" >&2
+      exit 2
+      ;;
+  esac
+done
+
+spec="$root/docs/SPEC.md"
+readme="$root/README.md"
+[[ -f "$spec" ]] || {
+  echo "trace-check: $spec not found" >&2
+  exit 2
+}
+
+# NFR-TST-02: the validator IDs from SPEC §7.4. Each needs an Accepts… and a Rejects… test.
+validator_ids="FR-AUD-01 FR-AUD-02 FR-CNT-01 FR-CNT-02 FR-CNT-03 FR-CNT-04 FR-CNT-06 FR-CNT-07 FR-CNT-11"
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+# 1. Requirements: "id ID", "test ID name" and "proof ID path#marker" records.
+awk '
+function flush() {
+  if (id == "") return
+  print "id\t" id
+  n = split(block, bullets, "\001")
+  for (k = 1; k <= n; k++) scan(bullets[k])
+  id = ""; block = ""
+}
+function scan(b,    pt, pp, mode) {
+  mode = "none"
+  while (length(b) > 0) {
+    pt = index(b, "Tests:"); pp = index(b, "Proof:")
+    if (pt == 0 && pp == 0) { extract(b, mode); return }
+    if (pt != 0 && (pp == 0 || pt < pp)) {
+      extract(substr(b, 1, pt - 1), mode); mode = "tests"; b = substr(b, pt + 6)
+    } else {
+      extract(substr(b, 1, pp - 1), mode); mode = "proof"; b = substr(b, pp + 6)
+    }
+  }
+}
+function extract(s, mode,    i, j, pre, c) {
+  if (mode == "none") return
+  while ((i = index(s, "`")) > 0) {
+    pre = substr(s, 1, i - 1); s = substr(s, i + 1)
+    j = index(s, "`"); if (j == 0) return
+    c = substr(s, 1, j - 1); s = substr(s, j + 1)
+    if (mode == "tests") {
+      if (c ~ /^Test[A-Za-z0-9_]+$/ || c ~ /^test_[a-z0-9_]+$/ || pre ~ /(vitest|e2e) *$/)
+        print "test\t" id "\t" c
+    } else if (index(c, "#") > 1) {
+      print "proof\t" id "\t" c
+    }
+  }
+}
+/^(\*\*|[0-9]+\. \*\*)(FR|NFR|TOOL|DEL|EVAL|B)-[A-Z0-9-]*[0-9] / {
+  flush()
+  line = $0
+  sub(/^[0-9]+\. /, "", line)
+  id = substr(line, 3)
+  sub(/ .*/, "", id)
+  block = line
+  next
+}
+/^#/ || /^---/ { flush(); next }
+id != "" {
+  line = $0
+  sub(/^[ \t]+/, "", line)
+  if (line ~ /^- /) block = block "\001" substr(line, 3)
+  else block = block " " line
+}
+END { flush() }
+' "$spec" >"$work/spec.tsv"
+if ((list_spec)); then
+  cat "$work/spec.tsv"
+  exit 0
+fi
+
+# 2. README "Not done": one "- ID ..." line per open requirement.
+if [[ -f "$readme" ]]; then
+  awk '
+    /^## / { in_section = ($0 ~ /^## Not done[[:space:]]*$/); next }
+    in_section && /^- / {
+      id = $2; sub(/[:,.]+$/, "", id)
+      print id "\t" FILENAME ":" FNR
+    }
+  ' "$readme" >"$work/notdone.tsv"
+else
+  : >"$work/notdone.tsv"
+fi
+
+# 3. Tests in the repo: "name<TAB>file:line<TAB>IDs" (IDs space-separated, may be empty).
+list_files() {
+  if git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    git -C "$root" ls-files --cached --others --exclude-standard
+  else
+    (cd "$root" && find . -path ./node_modules -prune -o -path '*/node_modules' -prune \
+      -o -path ./.git -prune -o -type f -print | sed 's|^\./||')
+  fi
+}
+list_files | grep -E '(_test\.go|\.(test|spec)\.ts|^scripts/test/.*_test\.sh)$' |
+  grep -v '/node_modules/' | sort >"$work/testfiles" || true
+
+: >"$work/tests.tsv"
+while IFS= read -r rel; do
+  [[ -f "$root/$rel" ]] || continue
+  awk -v rel="$rel" '
+    function reset() { covers = "" }
+    function add_covers(s,    ids, n, k) {
+      sub(/.*Covers:[ \t]*/, "", s)
+      gsub(/,/, " ", s)
+      n = split(s, ids, /[ \t]+/)
+      for (k = 1; k <= n; k++) if (ids[k] != "") covers = covers " " ids[k]
+    }
+    function emit(name) {
+      c = covers; sub(/^ /, "", c)
+      print name "\t" rel ":" FNR "\t" c
+      reset()
+    }
+    # Comment lines directly above a declaration carry its Covers: IDs.
+    /^[ \t]*(\/\/|#)/ {
+      if ($0 ~ /Covers:/) add_covers($0)
+      next
+    }
+    rel ~ /_test\.go$/ && /^func Test[A-Za-z0-9_]*\(/ {
+      name = $0; sub(/^func /, "", name); sub(/\(.*/, "", name)
+      if (name != "TestMain") emit(name); else reset()
+      next
+    }
+    rel ~ /\.ts$/ && /^[ \t]*(it|test)(\.(only|skip|fails))?\([ \t]*["\047`]/ {
+      s = $0; sub(/^[ \t]*(it|test)(\.(only|skip|fails))?\([ \t]*/, "", s)
+      q = substr(s, 1, 1); s = substr(s, 2)
+      i = index(s, q)
+      if (i > 0) { emit(substr(s, 1, i - 1)); next }
+    }
+    rel ~ /\.sh$/ && /^test_[A-Za-z0-9_]+\(\)/ {
+      name = $0; sub(/\(\).*/, "", name)
+      emit(name)
+      next
+    }
+    { reset() }
+  ' "$root/$rel" >>"$work/tests.tsv"
+done <"$work/testfiles"
+
+# 4. Proofs: "ID<TAB>proof<TAB>ok|missing-file|missing-marker".
+: >"$work/proofs.tsv"
+while IFS=$'\t' read -r kind id proof; do
+  [[ "$kind" == proof ]] || continue
+  path="${proof%%#*}"
+  marker="${proof#*#}"
+  if [[ ! -f "$root/$path" ]]; then
+    result=missing-file
+  elif grep -qF -- "$marker" "$root/$path"; then
+    result=ok
+  else
+    result=missing-marker
+  fi
+  printf '%s\t%s\t%s\n' "$id" "$proof" "$result" >>"$work/proofs.tsv"
+done <"$work/spec.tsv"
+
+# 5. Verdict.
+awk -F'\t' -v validators="$validator_ids" -v verbose="$verbose" '
+  FILENAME == ARGV[1] {
+    if ($1 == "id") { known[$2] = 1; order[++nids] = $2 }
+    else if ($1 == "test") { named[$2] = named[$2] "\t" $3 }
+    next
+  }
+  FILENAME == ARGV[2] { notdone[$1] = $2; next }
+  FILENAME == ARGV[3] {
+    ntests++
+    if ($3 == "") { errors[++nerr] = $2 ": test \"" $1 "\" has no Covers: comment"; next }
+    n = split($3, ids, " ")
+    for (k = 1; k <= n; k++) {
+      if (!(ids[k] in known)) { errors[++nerr] = $2 ": test \"" $1 "\" cites unknown ID " ids[k]; continue }
+      covered[ids[k] "\t" $1] = 1
+      count[ids[k]]++
+      if ($1 ~ /Accepts/) accepts[ids[k]] = 1
+      if ($1 ~ /Rejects/) rejects[ids[k]] = 1
+    }
+    next
+  }
+  FILENAME == ARGV[4] {
+    proofs[$1] = proofs[$1] "\t" $2 "\t" $3
+    next
+  }
+  END {
+    nv = split(validators, v, " ")
+    for (k = 1; k <= nv; k++) validator[v[k]] = 1
+    for (id in notdone) if (!(id in known)) errors[++nerr] = notdone[id] ": \"Not done\" names unknown ID " id
+
+    for (x = 1; x <= nids; x++) {
+      id = order[x]; problems = ""
+      nn = split(substr(named[id], 2), names, "\t")
+      for (k = 1; k <= nn; k++)
+        if (!((id "\t" names[k]) in covered)) problems = problems "; missing test " names[k]
+      np = split(substr(proofs[id], 2), p, "\t")
+      for (k = 1; k + 1 <= np; k += 2)
+        if (p[k + 1] != "ok") problems = problems "; proof " p[k] " does not hold (" p[k + 1] ")"
+      if (nn == 0 && np == 0 && count[id] == 0) problems = problems "; no test carries Covers: " id
+      if (id in validator) {
+        if (!(id in accepts)) problems = problems "; NFR-TST-02 needs an Accepts test"
+        if (!(id in rejects)) problems = problems "; NFR-TST-02 needs a Rejects test"
+      }
+      if (problems == "") {
+        proven++
+        if (id in notdone) stale[++nstale] = id
+        else if (verbose) print "ok      " id
+      } else if (id in notdone) {
+        open++
+        if (verbose) print "open    " id substr(problems, 2)
+      } else {
+        errors[++nerr] = id ":" substr(problems, 2)
+      }
+    }
+
+    for (k = 1; k <= nstale; k++)
+      print "info: " stale[k] " is listed in \"Not done\" but every check holds; remove it when its slice closes"
+    for (k = 1; k <= nerr; k++) print "error: " errors[k]
+    printf "trace-check: %d IDs, %d proven, %d listed as not done, %d tests scanned, %d errors\n", nids, proven, open + nstale, ntests, nerr
+    exit (nerr > 0)
+  }
+' "$work/spec.tsv" "$work/notdone.tsv" "$work/tests.tsv" "$work/proofs.tsv"

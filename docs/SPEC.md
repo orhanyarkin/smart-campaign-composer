@@ -23,19 +23,31 @@ disagree, fix one of them in the same change.
   marker text (a Make target, a CI job name, a lint rule, a README heading). A file that
   merely exists proves nothing.
 - Test names state the requirement (CLAUDE.md). Each test carries a `Covers:` comment
-  (`// Covers: FR-AUD-02` in Go and TS, `# Covers: TOOL-02` in shell). One test may
-  cover several IDs.
+  (`// Covers: FR-AUD-02` in Go and TS, `# Covers: TOOL-02` in shell) on the comment
+  lines directly above its declaration. One test may cover several IDs.
+- How **Tests** names a test: Go `TestX_Y` and shell `test_x_y` in backticks; a vitest
+  or e2e test as its full name in backticks after the word `vitest` or `e2e`. A vitest
+  or e2e test carries that full name in its `it()` or `test()` call, with no `describe`
+  prefix.
 - **External claims:**
   - Every statement about the outside world needs a source link and a checked date.
     This covers providers, regulation, operators, the Claude API, prices and scale
     thresholds, in this spec and in the README (§13 shows the format).
   - A statement without a source is written "(assumption)".
   - Design choices are not claims and need no source.
-- `scripts/trace-check` runs in CI and in `make verify`. It fails when:
-  - an ID in this spec has neither a `Covers:` test nor a Proof that holds, unless the
-    README "Not done" section names that ID;
-  - a NFR-TST-02 validator ID lacks an `Accepts…` or a `Rejects…` test;
-  - a test cites an ID that is not in this spec.
+- `scripts/trace-check` runs in CI and in `make verify`. Unless the README "Not done"
+  section names the ID, it fails when:
+  - a test named under the ID's **Tests** is missing, or does not carry `Covers:` for
+    that ID (every named test is required, not just one);
+  - a Proof of the ID does not hold;
+  - an ID that names no test and no Proof has no `Covers:` test;
+  - a NFR-TST-02 validator ID lacks an `Accepts…` or a `Rejects…` test.
+- It also fails, for every ID, when:
+  - a test has no `Covers:` comment, or cites an ID that is not in this spec;
+  - "Not done" names an ID that is not in this spec.
+- An ID that "Not done" still names but that already passes every check is reported,
+  not failed. A Proof marker can hold before its slice closes, so the slice decides when
+  the ID leaves the list.
 - Test layers:
   - **unit:** no DB;
   - **integration:** real Postgres from the compose `test` profile, mock LLM, mock
@@ -1034,7 +1046,21 @@ attempts.**
 - Proof: `backend/.golangci.yml#forbidigo`
 
 **NFR-TST-04 Naming and `Covers:` comments.**
+- Accept: trace-check enforces the §1 rules.
+- Tests: `test_trace_check_passes_when_every_id_is_proven`,
+  `test_trace_check_fails_on_id_without_test_or_proof`,
+  `test_trace_check_requires_every_named_test`,
+  `test_trace_check_requires_covers_for_the_named_id`,
+  `test_trace_check_accepts_id_listed_in_not_done`,
+  `test_trace_check_checks_proof_marker_not_just_file`,
+  `test_trace_check_fails_on_unknown_id_in_covers`,
+  `test_trace_check_fails_on_test_without_covers`,
+  `test_trace_check_fails_on_unknown_id_in_not_done`,
+  `test_trace_check_reports_listed_id_that_already_passes`,
+  `test_trace_check_requires_accepts_and_rejects_for_validator_ids`,
+  `test_trace_check_passes_on_this_repo`
 - Proof: `scripts/trace-check#Covers:`
+- Code: `scripts/trace-check`, `scripts/test/trace_check_test.sh`
 
 ### 7.5 Setup and docs (NFR-OPS)
 **NFR-OPS-01 A clean clone comes up with one command.**

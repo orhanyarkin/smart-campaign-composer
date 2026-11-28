@@ -1,0 +1,139 @@
+# Smart Campaign Composer
+
+A marketer writes a campaign brief in plain language. Claude turns it into an audience
+rule and SMS/email copy, a human approves it, and the messages go through a queue to a
+mock provider while a dashboard shows live status. Vue frontend, Go backend; everything
+runs in Docker.
+
+> **Status:** slice 0 (walking skeleton) is in progress. "Not done" below lists every
+> requirement that is still open.
+
+- Requirements: [`docs/SPEC.md`](docs/SPEC.md) (the case brief is
+  [`docs/CASE.md`](docs/CASE.md))
+- Decisions: [`DECISIONS.md`](DECISIONS.md)
+- Delivery order: [`docs/PLAN.md`](docs/PLAN.md)
+
+## Setup
+You need Docker (with compose v2), make and git. Nothing else is installed on the host:
+every build, test and script runs in containers.
+
+## AI tooling
+Everything under `.claude/` that shapes how Claude Code works on this repo, what it is
+for, and how it is checked (NFR-OPS-05).
+
+| Item | What it does | Verified by |
+|---|---|---|
+| `.claude/settings.json` `permissions.deny` | Blocks Claude's file tools from `.env`, `.env.*`, `*.pem` and `*.key`, but not `.env.example`. Blocks force pushes. | `test_claude_settings_keeps_secret_deny_rules` (TOOL-01) |
+| `.claude/hooks/block-env-bash.sh` (PreToolUse, Bash) | Blocks Bash commands that name `.env` or `.env.*`, and `docker compose config`, which prints the interpolated environment. It fails closed when jq is missing. It is a guardrail, not a sandbox: a command written to hide the file name gets past it, and a harmless command that only mentions the name (an inline commit message, for example) is blocked too. | `scripts/test/hooks_test.sh` (TOOL-02) |
+| `.claude/hooks/format.sh` (PostToolUse, Edit and Write) | Runs gofmt on `.go` files and the pinned prettier (`web/node_modules/.bin/prettier`) on `.ts` and `.vue` files. Other files are untouched. A missing tool is reported with an install hint, never skipped silently. CI lint stays the gate. | `scripts/test/hooks_test.sh` (TOOL-03) |
+| `.claude/claude-security-guidance.md` | The threat model and security rules, read by the `security-guidance` plugin. Kept in sync with SPEC §7.3 and under 8 KB. | `test_security_guidance_under_8kb` (TOOL-07) |
+| `CLAUDE.md` | Project instructions: source documents, invariants, commands. | Proof `CLAUDE.md#make verify` (TOOL-06) |
+| Plugin `gopls-lsp` | Go language server: definitions, references and diagnostics in `backend/`. | Row kept only while used (TOOL-04) |
+| Plugin `go` (go-skills) | Go guidance for writing and reviewing the backend. | Row kept only while used (TOOL-04) |
+| Plugin `vue-best-practices` | Vue 3 Composition API and TypeScript guidance for `web/`. | Row kept only while used (TOOL-04) |
+| Plugin `frontend-design` | Visual design guidance, planned for the UI foundation in slice 1. | Row kept only while used (TOOL-04) |
+| Plugin `context7` | Current library documentation while writing code against a pinned version. | Row kept only while used (TOOL-04) |
+| Plugin `security-guidance` | Reviews edits against `.claude/claude-security-guidance.md`. | Row kept only while used (TOOL-04) |
+
+The hooks run on the contributor's machine, so they need host tools that the app itself
+does not (NFR-OPS-03): bash, jq, Go (for gofmt) and `npm ci` in `web/` (for prettier).
+
+## Not done
+Every requirement that is still open, with the slice planned to close it
+(`docs/PLAN.md`). `scripts/trace-check` fails when an open requirement is missing from
+this list, and each slice removes its own IDs when it closes them.
+
+- DEL-01 (planned: S0)
+- DEL-02 (planned: S0)
+- DEL-05 (planned: S0)
+- DEL-06 (planned: S0)
+- DEL-07 (planned: S0)
+- FR-OBS-03 (planned: S0)
+- NFR-CON-01 (planned: S0)
+- NFR-OPS-01 (planned: S0)
+- NFR-OPS-02 (planned: S0)
+- NFR-OPS-03 (planned: S0)
+- NFR-REL-01 (planned: S0)
+- NFR-SEC-02 (planned: S0)
+- NFR-SEC-04 (planned: S0)
+- NFR-TST-01 (planned: S0)
+- NFR-TST-03 (planned: S0)
+- TOOL-06 (planned: S0)
+- FR-AUD-01 (planned: S1)
+- FR-AUD-02 (planned: S1)
+- FR-AUD-03 (planned: S1)
+- FR-AUD-04 (planned: S1)
+- FR-AUD-05 (planned: S1)
+- FR-AUD-06 (planned: S1)
+- FR-AUD-07 (planned: S1)
+- FR-AUD-08 (planned: S1)
+- FR-AUD-09 (planned: S1)
+- FR-AUD-11 (planned: S1)
+- FR-BRF-01 (planned: S1)
+- FR-CNT-08 (planned: S1)
+- FR-LLM-03 (planned: S1)
+- FR-SEED-01 (planned: S1)
+- FR-UI-01 (planned: S1)
+- FR-UI-02 (planned: S1)
+- NFR-REL-04 (planned: S1)
+- TOOL-08 (planned: S1)
+- FR-CNT-01 (planned: S2)
+- FR-CNT-02 (planned: S2)
+- FR-CNT-04 (planned: S2)
+- FR-CNT-05 (planned: S2)
+- FR-CNT-07 (planned: S2)
+- FR-CNT-09 (planned: S2)
+- FR-CNT-10 (planned: S2)
+- FR-CNT-12 (planned: S2)
+- FR-CNT-13 (planned: S2)
+- FR-CNT-14 (planned: S2)
+- FR-LLM-01 (planned: S2)
+- FR-LLM-02 (planned: S2)
+- NFR-SEC-01 (planned: S2)
+- EVAL-01 (planned: S3)
+- EVAL-02 (planned: S3)
+- EVAL-03 (planned: S3)
+- FR-APR-01 (planned: S4)
+- FR-APR-03 (planned: S4)
+- FR-APR-05 (planned: S4)
+- FR-AUD-10 (planned: S4)
+- FR-BRF-02 (planned: S4)
+- FR-CNT-03 (planned: S4)
+- FR-CNT-06 (planned: S4)
+- FR-CNT-11 (planned: S4)
+- FR-CNT-16 (planned: S4)
+- NFR-SEC-05 (planned: S4)
+- NFR-TST-02 (planned: S4)
+- FR-APR-02 (planned: S5)
+- FR-APR-04 (planned: S5)
+- FR-CNT-15 (planned: S5)
+- FR-MCK-02 (planned: S5)
+- FR-MCK-03 (planned: S5)
+- FR-MCK-05 (planned: S5)
+- FR-SND-01 (planned: S5)
+- FR-SND-02 (planned: S5)
+- FR-SND-05 (planned: S5)
+- FR-SND-09 (planned: S5)
+- NFR-CON-02 (planned: S5)
+- FR-MCK-01 (planned: S6)
+- FR-MCK-04 (planned: S6)
+- FR-SND-03 (planned: S6)
+- FR-SND-04 (planned: S6)
+- FR-SND-06 (planned: S6)
+- FR-SND-07 (planned: S6)
+- FR-SND-08 (planned: S6)
+- NFR-REL-02 (planned: S6)
+- NFR-REL-03 (planned: S6)
+- NFR-REL-05 (planned: S6)
+- NFR-SEC-03 (planned: S6)
+- FR-OBS-01 (planned: S7)
+- FR-OBS-02 (planned: S7)
+- NFR-A11Y-01 (planned: S7)
+- NFR-OPS-04 (planned: S7)
+- TOOL-05 (planned: S7)
+- DEL-03 (planned: S8)
+- NFR-OPS-05 (planned: S8)
+- TOOL-04 (planned: S8)
+- B-1 (planned: bonus, only after the core gate)
+- B-2 (planned: bonus, only after the core gate)
+- B-3 (planned: bonus, only after the core gate)
