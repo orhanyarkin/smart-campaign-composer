@@ -1,0 +1,169 @@
+# Tests for the Claude Code hooks in .claude/hooks/ and their wiring.
+# shellcheck shell=bash
+
+block_hook="$REPO_ROOT/.claude/hooks/block-env-bash.sh"
+format_hook="$REPO_ROOT/.claude/hooks/format.sh"
+
+# bash_input prints the PreToolUse input for a Bash command.
+bash_input() {
+  jq -n --arg c "$1" '{tool_name: "Bash", tool_input: {command: $c}}'
+}
+
+# edit_input prints the PostToolUse input for an edited file.
+edit_input() {
+  jq -n --arg f "$1" '{tool_name: "Edit", tool_input: {file_path: $f}}'
+}
+
+# run_block_hook runs the Bash hook on a command. Exit code in $CODE, stderr in $OUTPUT.
+run_block_hook() {
+  CODE=0
+  OUTPUT="$(bash_input "$1" | "$block_hook" 2>&1)" || CODE=$?
+}
+
+assert_blocked() {
+  local c
+  for c in "$@"; do
+    run_block_hook "$c"
+    assert_eq 2 "$CODE" "expected the hook to block: $c"
+    assert_contains "$OUTPUT" "Blocked by .claude/hooks/block-env-bash.sh"
+  done
+}
+
+assert_allowed() {
+  local c
+  for c in "$@"; do
+    run_block_hook "$c"
+    assert_eq 0 "$CODE" "expected the hook to allow: $c (output: $OUTPUT)"
+  done
+}
+
+# path_without dir tool... fills dir with links to every tool on PATH that the
+# hooks may need, except the named ones.
+path_without() {
+  local dir="$1" tool
+  shift
+  mkdir -p "$dir"
+  for tool in bash env cat dirname gofmt jq; do
+    if [[ " $* " == *" $tool "* ]]; then
+      continue
+    fi
+    if command -v "$tool" >/dev/null 2>&1; then
+      ln -sf "$(command -v "$tool")" "$dir/$tool"
+    fi
+  done
+}
+
+# Covers: TOOL-02
+test_hook_blocks_cat_env() {
+  # The commands are data for the hook, so $HOME stays unexpanded on purpose.
+  # shellcheck disable=SC2016
+  assert_blocked 'cat .env' 'cat ./.env' 'head -n 3 .env.local' 'grep KEY .env' \
+    'cp .env /tmp/backup' 'less "$HOME/project/.env.production"' 'ls -la .env*' \
+    'cat .env.example .env' 'cp .env.example .env' 'wc -l<.env'
+  assert_contains "$OUTPUT" ".env.example is allowed"
+}
+
+# Covers: TOOL-02
+test_hook_blocks_source_env() {
+  assert_blocked 'source .env' '. ./.env' 'set -a; . .env; set +a' 'source .env.local && make up'
+}
+
+# Covers: TOOL-02
+test_hook_blocks_docker_compose_config() {
+  assert_blocked 'docker compose config' 'docker compose --profile test config' \
+    'docker-compose config --services' 'cd x && docker compose -f compose.yaml config'
+  assert_contains "$OUTPUT" "docker compose config"
+}
+
+# Covers: TOOL-02
+test_hook_allows_env_example() {
+  assert_allowed 'cat .env.example' 'git diff -- .env.example' \
+    'grep -c = .env.example' 'git add .env.example Makefile'
+}
+
+# Covers: TOOL-02
+test_hook_allows_unrelated_command() {
+  assert_allowed 'ls -la' 'make test' 'git status --short' 'docker compose up -d --wait' \
+    'node -e "console.log(process.env.HOME)"' 'cat .envrc.md' 'grep -r environment docs/'
+}
+
+# Covers: TOOL-02
+test_hook_fails_closed_without_jq() {
+  new_temp_dir
+  local code=0 out
+  path_without "$TEST_TMP/bin" jq
+  # The input is built before PATH is narrowed, then piped in by bash itself.
+  local input
+  input="$(bash_input 'ls -la')"
+  out="$(PATH="$TEST_TMP/bin" bash "$block_hook" <<<"$input" 2>&1)" || code=$?
+  assert_eq 2 "$code" "the hook must block when jq is missing"
+  assert_contains "$out" "jq is needed"
+}
+
+# Covers: TOOL-03
+test_format_hook_formats_go_file() {
+  new_temp_dir
+  local file="$TEST_TMP/main.go" code=0 out
+  printf 'package main\nfunc  main( ) {\nx:=1\n_ = x\n}\n' >"$file"
+  out="$(edit_input "$file" | "$format_hook" 2>&1)" || code=$?
+  assert_eq 0 "$code" "the hook failed: $out"
+  assert_eq "" "$(gofmt -l "$file")" "the file is not gofmt'ed after the hook"
+}
+
+# Covers: TOOL-03
+test_format_hook_ignores_other_files() {
+  new_temp_dir
+  local file before code=0
+  for file in "$TEST_TMP/notes.md" "$TEST_TMP/data.json" "$TEST_TMP/run.sh"; do
+    printf 'a   messy\tfile  {"x":1}\n\n\n' >"$file"
+    before="$(sha256sum "$file")"
+    edit_input "$file" | CLAUDE_PROJECT_DIR="$TEST_TMP" "$format_hook" || code=$?
+    assert_eq 0 "$code" "the hook must succeed on $file"
+    assert_eq "$before" "$(sha256sum "$file")" "the hook changed $file"
+  done
+}
+
+# Covers: TOOL-03
+test_format_hook_reports_missing_tool() {
+  new_temp_dir
+  local code out input
+
+  # No web/node_modules under the project dir: prettier is missing.
+  printf 'const a = 1\n' >"$TEST_TMP/app.ts"
+  printf '<template><p>x</p></template>\n' >"$TEST_TMP/App.vue"
+  for file in "$TEST_TMP/app.ts" "$TEST_TMP/App.vue"; do
+    code=0
+    out="$(edit_input "$file" | CLAUDE_PROJECT_DIR="$TEST_TMP" "$format_hook" 2>&1)" || code=$?
+    assert_eq 2 "$code" "a missing prettier must fail the hook"
+    assert_contains "$out" "prettier was not found"
+    assert_contains "$out" "npm ci"
+  done
+
+  # gofmt missing.
+  printf 'package main\n' >"$TEST_TMP/main.go"
+  path_without "$TEST_TMP/no-gofmt" gofmt
+  input="$(edit_input "$TEST_TMP/main.go")"
+  code=0
+  out="$(PATH="$TEST_TMP/no-gofmt" bash "$format_hook" <<<"$input" 2>&1)" || code=$?
+  assert_eq 2 "$code" "a missing gofmt must fail the hook"
+  assert_contains "$out" "gofmt was not found"
+
+  # jq missing.
+  path_without "$TEST_TMP/no-jq" jq
+  code=0
+  out="$(PATH="$TEST_TMP/no-jq" bash "$format_hook" <<<"$input" 2>&1)" || code=$?
+  assert_eq 2 "$code" "a missing jq must fail the hook"
+  assert_contains "$out" "jq is needed"
+}
+
+# Covers: TOOL-02, TOOL-03
+test_claude_settings_wires_both_hooks() {
+  local settings="$REPO_ROOT/.claude/settings.json"
+  jq -e '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[]
+    | select(.command | endswith("/.claude/hooks/block-env-bash.sh"))' "$settings" >/dev/null ||
+    fail "settings.json does not run block-env-bash.sh before Bash"
+  jq -e '.hooks.PostToolUse[] | select(.matcher == "Edit|Write") | .hooks[]
+    | select(.command | endswith("/.claude/hooks/format.sh"))' "$settings" >/dev/null ||
+    fail "settings.json does not run format.sh after Edit and Write"
+  [[ -x "$block_hook" && -x "$format_hook" ]] || fail "the hooks must be executable"
+}

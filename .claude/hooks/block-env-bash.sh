@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# PreToolUse hook for Bash (TOOL-02). Blocks commands that touch .env or .env.*
+# (reading, copying, sourcing or writing it), and `docker compose config`, which
+# prints the interpolated environment. .env.example is allowed.
+#
+# Exit 2 blocks the command and shows the reason to Claude. The hook fails closed:
+# if jq is missing or the input cannot be parsed, the command is blocked.
+#
+# This is a guardrail against accidents, not a sandbox: a command built to hide the
+# file name (variables, quoting tricks, another interpreter) gets past it.
+#
+# It uses only bash builtins plus jq, so it still runs with a minimal PATH.
+set -uo pipefail
+
+block() {
+  printf 'Blocked by .claude/hooks/block-env-bash.sh: %s\n' "$1" >&2
+  exit 2
+}
+
+if ! command -v jq >/dev/null 2>&1; then
+  block "jq is needed to inspect Bash commands and was not found. Install jq (for example 'apt install jq' or 'brew install jq'). Until then every Bash command is blocked."
+fi
+
+IFS= read -r -d '' input || true
+if ! command="$(jq -er '.tool_input.command' <<<"$input" 2>/dev/null)"; then
+  block "could not read tool_input.command from the hook input."
+fi
+
+compose_config='(^|[^A-Za-z0-9_-])docker(-| +)compose([[:space:]]+[^|;&[:space:]]+)*[[:space:]]+config([[:space:]]|$)'
+if [[ "$command" =~ $compose_config ]]; then
+  block "'docker compose config' prints the interpolated environment, which can include values from .env."
+fi
+
+# Drop the allowed template first, then look for any remaining .env path token:
+# .env, .env.local, ./.env, dir/.env, .env* and so on. process.env or .envrc do not match.
+without_example="${command//.env.example/}"
+env_path='(^|[^A-Za-z0-9_.-])\.env(\.[A-Za-z0-9_-]+)?([^A-Za-z0-9_-]|$)'
+if [[ "$without_example" =~ $env_path ]]; then
+  block "the command touches .env or .env.*, which hold secrets and stay out of the session. .env.example is allowed; config changes go there."
+fi
+
+exit 0
