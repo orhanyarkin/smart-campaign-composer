@@ -1,0 +1,40 @@
+# Dependabot version updates (NFR-SEC-08, D-15). Each update is a pull request that runs
+# the same CI as any change: lint, tests, the security scans and the README smoke run.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /backend
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    ignore:
+      # D-11 chose vue-router 4 (one dependency) over 5 (sixteen, for file-based routing
+      # we do not use).
+      - dependency-name: vue-router
+        update-types: ["version-update:semver-major"]
+      # D-11: vue-tsc and typescript-eslint fail at run time on TypeScript 7. Look again
+      # when typescript-eslint supports TS 7.1.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  # Every base image is in a Dockerfile; compose.yaml only names images we build.
+  - package-ecosystem: docker
+    directories:
+      - /backend
+      - /db
+      - /tools
+      - /tools/trivy
+      - /web
+    schedule:
+      interval: weekly

@@ -122,6 +122,13 @@ expire on 2027-02-26: none of the affected packages is linked into that binary (
 with `go tool nm`). Trivy gets the images as saved tar files and never the Docker
 socket.
 
+**Dependency updates** (NFR-SEC-08). Dependabot proposes weekly updates for the Go
+modules, the npm packages, the GitHub Actions and the base image of every Dockerfile
+(`.github/dependabot.yml`). Each one is a pull request that runs the full CI, scans
+included. It skips the majors that D-11 rules out: vue-router 5 and TypeScript 7.
+Dependabot *security alerts* are a separate repository setting (Settings → Code
+security); this file does not turn them on.
+
 **The db image is for local development only.** It is the upstream postgres image with
 its Alpine packages upgraded. A real deployment uses a managed Postgres service, so
 neither its `gosu` nor the local password reaches production.

@@ -44,7 +44,8 @@ Everything runs in containers; `make help` lists the targets.
 - `make test` (Go with `-race` against the test Postgres, vitest, shell tests),
   `make test-go`, `make test-web`, `make test-shell`; `make test-down` removes the test
   containers.
-- `make lint`, `make typecheck`, `make trace`, `make security`.
+- `make lint`, `make typecheck`, `make trace`, `make security` (gitleaks, govulncheck,
+  npm audit, and `make trivy` for the images).
 - One shell test file: `scripts/test/run.sh scripts/test/<name>_test.sh` (`-k` filters).
 - Go module changes run on the host (`cd backend && go get … && go mod tidy`), since
   the toolbox mounts the repo read-only.
@@ -71,9 +72,13 @@ Everything runs in containers; `make help` lists the targets.
   `nginx.conf`, `eslint.config.js`.
 - `scripts/`: `trace-check`, `readme-commands`, `scrub-sessions` and the allowlist;
   `scripts/test/` holds the shell tests and their runner.
-- `tools/Dockerfile`: the toolbox image for tests, lint and scripts.
+- `tools/Dockerfile`: the toolbox image for tests, lint and scripts;
+  `tools/trivy/Dockerfile`: the pinned image scanner.
+- `db/Dockerfile`: the local-development Postgres (upstream plus `apk upgrade`).
+- `.trivyignore.yaml`: image-scan exceptions, each with a path, a reason and an expiry.
 - `compose.yaml`: the app services, plus the `test` profile (`tools`, `test-db`,
-  `web-dev`, `e2e`).
+  `web-dev`, `e2e`, `trivy`).
 - `.github/workflows/ci.yml`: the jobs `lint`, `test`, `security`, `trace` and
-  `readme-smoke`.
-- `.claude/`: `settings.json`, `hooks/`, `claude-security-guidance.md`.
+  `readme-smoke`. `.github/dependabot.yml`: weekly dependency updates.
+- `.claude/`: `settings.json`, `hooks/`, `agents/slice-reviewer.md` (run it at the end of
+  each slice, before asking to push), `claude-security-guidance.md`.

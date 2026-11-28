@@ -850,13 +850,13 @@ comes from slice 0 (`ai-sessions/03-skeleton`).
   - Scan only the images we build, and leave postgres out. *(raised, not chosen)*
   - Scan postgres, and accept the gosu findings in an ignore file, each with a reason
     and an expiry. **(chosen)**
-- **Decision:**
+- **Decision on image scanning (Trivy):**
   - `make trivy` (and the `security` job) scans every image compose runs outside the
     test profile: backend, web and db. HIGH and CRITICAL fail. The test profile's
     toolchain images are not shipped and are not scanned.
-  - Trivy runs from `aquasec/trivy:0.76.2`, pinned by digest, on images saved as tar
-    files and mounted read-only. It never gets the Docker socket, which would give it
-    control of the host's Docker.
+  - Trivy runs from `aquasec/trivy:0.76.2`, pinned by digest in
+    `tools/trivy/Dockerfile`, on images saved as tar files and mounted read-only. It
+    never gets the Docker socket, which would give it control of the host's Docker.
   - The web image and the new db image (`db/Dockerfile`) run `apk upgrade`. The
     upstream postgres entrypoint is left as it is.
   - `.trivyignore.yaml` holds the exceptions. Every entry is limited to a path and has
@@ -869,12 +869,24 @@ comes from slice 0 (`ai-sessions/03-skeleton`).
     reported all 26 again and exited 1.
   - The db image is for local development and the tests only. A real deployment uses a
     managed Postgres service (README "Security").
+- **Decision on dependency updates (Dependabot):**
+  - `.github/dependabot.yml` proposes weekly version updates for the Go modules, the
+    npm packages, the GitHub Actions and the base image of every Dockerfile. The Trivy
+    image moved into `tools/trivy/Dockerfile` so that it is one of them.
+  - compose.yaml names only images we build, so the `docker-compose` ecosystem would
+    find nothing to update and is not configured.
+  - It ignores the majors that D-11 rules out (vue-router 5, TypeScript 7).
+  - Dependabot security alerts are a repository setting, not part of this file. On
+    2026-11-28 they were off for this repository; turning them on is the owner's call.
 - **Why:** every runtime image is scanned on every push, an exception is visible and
-  explained, and it cannot outlive its expiry date silently.
+  explained, and it cannot outlive its expiry date silently. Dependency updates arrive
+  as reviewed pull requests instead of waiting for someone to notice.
 - **Cost:**
   - `apk upgrade` makes the images change over time: two builds from the same commit
     can differ in their Alpine package versions.
   - A new Trivy database can fail a commit that changed nothing. That is the point of
     the scan, and the fix is a rebuild, an upgrade or a new, dated exception.
   - The exceptions need a look before 2027-02-26, or CI fails then.
-- **Spec:** NFR-SEC-07, DEL-07.
+  - Dependabot pull requests change exact pins. D-11 records the versions as checked
+    on 2026-11-28; after that, the lockfiles and Dockerfiles are the record.
+- **Spec:** NFR-SEC-07, NFR-SEC-08, DEL-07.

@@ -8,9 +8,6 @@ COMPOSE ?= docker compose
 TOOLS := $(COMPOSE) --profile test run --rm tools
 GO := $(COMPOSE) --profile test run --rm -w /src/backend tools
 WEB := $(COMPOSE) --profile test run --rm web-dev
-# Trivy, pinned by digest. It gets the images as saved tar files mounted read-only, never
-# the Docker socket (NFR-SEC-07).
-TRIVY_IMAGE := aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
 # Every image compose runs outside the test profile.
 SCAN_IMAGES := scc-backend:local scc-web:local scc-db:local
 
@@ -94,15 +91,17 @@ smoke: tools-image ## Compose up, API happy path, e2e, down
 
 # HIGH and CRITICAL findings fail, unless .trivyignore.yaml limits one to a path with a
 # reason and an expiry date; after that date the finding counts again.
+# Trivy (tools/trivy/Dockerfile, pinned by digest) gets the images as saved tar files
+# mounted read-only, never the Docker socket.
 trivy: ## Scan every image compose runs for known vulnerabilities (Trivy)
 	$(COMPOSE) build --quiet api web db
+	$(COMPOSE) --profile test build --quiet trivy
 	dir="$$(mktemp -d)"; trap 'rm -rf "$$dir"' EXIT; \
 	for image in $(SCAN_IMAGES); do \
 	  name="$${image%%:*}"; \
 	  docker image save -o "$$dir/$$name.tar" "$$image"; \
 	  echo "trivy: $$image"; \
-	  docker run --rm -v "$$dir:/scan:ro" -v "$(CURDIR)/.trivyignore.yaml:/config/.trivyignore.yaml:ro" \
-	    -v scc-trivy-cache:/root/.cache/trivy $(TRIVY_IMAGE) image --quiet --input "/scan/$$name.tar" \
+	  $(COMPOSE) --profile test run --rm -v "$$dir:/scan:ro" trivy image --quiet --input "/scan/$$name.tar" \
 	    --severity HIGH,CRITICAL --exit-code 1 --ignorefile /config/.trivyignore.yaml --show-suppressed \
 	    || exit 1; \
 	done

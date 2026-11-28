@@ -35,7 +35,7 @@ trivy_recipe() {
 }
 
 # check_scan_setup compose_file makefile: fails unless every runtime image is scanned,
-# strictly, by a pinned Trivy that gets no Docker socket.
+# strictly, by the pinned Trivy, which gets no Docker socket.
 check_scan_setup() {
   local compose="$1" mk="$2" scan recipe svc image
   scan=" $(make_value SCAN_IMAGES "$mk") "
@@ -43,13 +43,14 @@ check_scan_setup() {
     [[ -n "$image" ]] || fail "service $svc has no image: name, so it cannot be scanned by name"
     [[ "$scan" == *" $image "* ]] || fail "service $svc runs $image, which make trivy does not scan"
   done < <(runtime_images "$compose")
-  [[ "$(make_value TRIVY_IMAGE "$mk")" =~ ^aquasec/trivy:[0-9.]+@sha256:[0-9a-f]{64}$ ]] ||
-    fail "TRIVY_IMAGE must be pinned by digest"
+  grep -qE "^FROM aquasec/trivy:[0-9.]+@sha256:[0-9a-f]{64}$" "$REPO_ROOT/tools/trivy/Dockerfile" ||
+    fail "tools/trivy/Dockerfile must pin Trivy by digest"
   recipe="$(trivy_recipe "$mk")"
   assert_contains "$recipe" "--severity HIGH,CRITICAL"
   assert_contains "$recipe" "--exit-code 1"
   assert_contains "$recipe" "--ignorefile /config/.trivyignore.yaml"
   assert_not_contains "$recipe" "docker.sock" "the scanner must not get the Docker socket"
+  assert_not_contains "$(<"$compose")" "docker.sock" "no compose service may mount the Docker socket"
 }
 
 # Covers: NFR-SEC-07

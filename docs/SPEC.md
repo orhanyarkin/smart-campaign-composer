@@ -1083,7 +1083,23 @@ attempts.**
   `test_trivy_ignores_have_a_path_a_reason_and_an_expiry`. Proof:
   `.github/workflows/ci.yml#make trivy`
 - Code: `Makefile` (`trivy`), `.trivyignore.yaml`, `db/Dockerfile`, `web/Dockerfile`,
-  `scripts/test/security_scan_test.sh`
+  `tools/trivy/Dockerfile`, `scripts/test/security_scan_test.sh`
+
+**NFR-SEC-08 Dependency updates are proposed automatically (D-15).**
+- Accept:
+  - `.github/dependabot.yml` asks for weekly version updates of the Go modules
+    (`backend/`), the npm packages (`web/`), the GitHub Actions, and the base image of
+    every Dockerfile in the repo, the Trivy image included.
+  - A test fails when a `go.mod`, `package.json` or Dockerfile directory is added
+    without an update entry.
+  - The major updates that D-11 rules out (vue-router 5, TypeScript 7) are ignored,
+    with the reason next to each rule.
+  - Each update is a pull request that runs the full CI.
+  - Dependabot security alerts are a repository setting, not part of this file; README
+    "Security" says so.
+- Tests: `test_dependabot_covers_every_ecosystem_and_dockerfile`,
+  `test_dependabot_ignores_the_majors_d11_rules_out`
+- Code: `.github/dependabot.yml`, `scripts/test/dependabot_test.sh`
 
 ### 7.4 Testability (NFR-TST)
 **NFR-TST-01 Tests need no API key.**

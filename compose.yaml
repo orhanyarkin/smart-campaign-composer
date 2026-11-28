@@ -157,6 +157,16 @@ services:
     # Chromium needs more shared memory than Docker's 64 MB default.
     shm_size: 1gb
 
+  # The image scanner: `make trivy` mounts the saved image tar files next to it.
+  trivy:
+    profiles: [test]
+    image: scc-trivy:local
+    build:
+      context: tools/trivy
+    volumes:
+      - ./.trivyignore.yaml:/config/.trivyignore.yaml:ro
+      - trivy-cache:/root/.cache/trivy
+
   tools:
     profiles: [test]
     build:
@@ -203,3 +213,4 @@ volumes:
   go-mod:
   go-build:
   golangci-cache:
+  trivy-cache:
