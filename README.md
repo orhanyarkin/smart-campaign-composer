@@ -233,6 +233,7 @@ this list, and each slice removes its own IDs when it closes them.
 - FR-SND-05 (planned: S5)
 - FR-SND-09 (planned: S5)
 - NFR-CON-02 (planned: S5)
+- NFR-REL-01 (planned: S5)
 - FR-MCK-01 (planned: S6)
 - FR-MCK-04 (planned: S6)
 - FR-SND-03 (planned: S6)

@@ -939,12 +939,13 @@ attempts.**
   - API errors are JSON `{code,message,details}` with no stack traces, SQL or PII.
   - A panic is recovered and returns a generic 500.
 - Tests: `TestAPI_ErrorsAreJSONWithoutInternals`, `TestAPI_RecoversFromPanicWithGenericError`,
-  `TestStore_EverySessionHasAStatementTimeout`. The LLM and provider timeouts are
-  proven by their own requirements (FR-LLM-03, FR-SND-06 with A-19).
-- Note (slice 0): the provider timeout has no test yet, because the provider adapter
-  does not exist yet. It comes in slice 5 with the adapter, as the stalled-server test
-  that FR-SND-06 names (PLAN S5). FR-SND-06 itself closes in slice 6.
-- Code: `internal/httpapi`, `internal/store`
+  `TestStore_EverySessionHasAStatementTimeout`, `TestProvider_CallToStalledServerTimesOut`
+  (it also covers FR-SND-06). The LLM timeouts are proven by FR-LLM-03.
+- Note (slice 0): the provider call does not exist yet, so "every provider call has a
+  timeout" is not met. This ID stays open until slice 5 brings the provider adapter and
+  the stalled-server test above (PLAN S5), as NFR-OPS-01 and DEL-01 stay open until
+  the seed. FR-SND-06 itself closes in slice 6.
+- Code: `internal/httpapi`, `internal/store`, `internal/provider` (planned, slice 5)
 
 **NFR-REL-02 No duplicates under chaos.**
 - Accept: under a high failure profile (20% 5xx, 10% 429, 5% accept-then-drop, 2% 400)

@@ -22,9 +22,6 @@ order the work is done, what each slice closes, and when a slice counts as done.
 - **Closing slice = where the last proving test can run.** Some IDs are mostly built in
   one slice but close in a later one, because one of their tests needs later code. For
   example, FR-BRF-02's "edit after approval -> 409" needs the approval from S4.
-  - One exception, the user's decision in `03b-skeleton`: NFR-REL-01 stays closed in
-    S0, and a SPEC note names the part still open (the provider timeout) and the
-    requirement and slice that bring its test (FR-SND-06, written in S5).
 - **One visual foundation.** Slice 1 sets up the design tokens for the light and dark
   themes, the shared components and the project ui-taste skill (FR-UI-01, FR-UI-02,
   TOOL-08). From then on:
@@ -59,12 +56,12 @@ order the work is done, what each slice closes, and when a slice counts as done.
 | # | Slice | Session | Closes |
 |---|---|---|---|
 | — | Plan, decisions, SPEC v2 | `02-plan` | DEL-04 |
-| S0 | Walking skeleton | `03-skeleton` | 22 IDs |
+| S0 | Walking skeleton | `03-skeleton` | 21 IDs |
 | S1 | Audience and UI foundation | `04-audience` | 21 IDs |
 | S2 | Streamed, validated content | `05-content` | 13 IDs |
 | S3 | Eval and model choice | `06-eval` | 3 IDs |
 | S4 | Review, edit, approve | `07-approval` | 11 IDs |
-| S5 | Send, happy path | `08-send` | 11 IDs |
+| S5 | Send, happy path | `08-send` | 12 IDs |
 | S6 | Failures and recovery | `09-failures` | 11 IDs |
 | S7 | Live dashboard | `10-dashboard` | 5 IDs |
 | S8 | Delivery check | `11-delivery` | 3 IDs |
@@ -110,13 +107,17 @@ order the work is done, what each slice closes, and when a slice counts as done.
   - `.env.example` lists every key known so far.
   - Slice 0 also scrubs the existing exports 00-02.
 - **Closes:** DEL-02, DEL-05, DEL-06, DEL-07, NFR-CON-01, NFR-TST-01, NFR-TST-03,
-  NFR-TST-04, NFR-OPS-02, NFR-OPS-03, NFR-SEC-02, NFR-SEC-04, NFR-REL-01, FR-OBS-03,
-  TOOL-01, TOOL-02, TOOL-03, TOOL-06, TOOL-07, TOOL-09 (added at the S0 checkpoint),
-  NFR-SEC-07 and NFR-SEC-08 (added before S0 closed).
+  NFR-TST-04, NFR-OPS-02, NFR-OPS-03, NFR-SEC-02, NFR-SEC-04, FR-OBS-03, TOOL-01,
+  TOOL-02, TOOL-03, TOOL-06, TOOL-07, TOOL-09 (added at the S0 checkpoint), NFR-SEC-07
+  and NFR-SEC-08 (added before S0 closed).
 - **Starts:** NFR-REL-04 (migration tests), FR-OBS-02 (HTTP series), TOOL-05 (the
-  `verify` target), DEL-03, TOOL-04 and NFR-OPS-05 (the README tables). NFR-OPS-01 and
-  DEL-01: the stack comes up from a clean clone with the mock provider, but the seed is
-  a job skeleton, so both close in S1 with the seed data (reopened in `03b-skeleton`).
+  `verify` target), DEL-03, TOOL-04 and NFR-OPS-05 (the README tables). Reopened in
+  `03b-skeleton`, because a part of each is not met yet:
+  - NFR-OPS-01 and DEL-01: the stack comes up from a clean clone with the mock
+    provider, but the seed is a job skeleton, so both close in S1 with the seed data;
+  - NFR-REL-01: the API errors, the panic recovery and the DB statement timeout are
+    in, but there is no provider call yet, so it closes in S5 with the provider
+    adapter's timeout test.
 - **Done when:**
   - On a clean clone, `docker compose up` brings every service healthy within 5
     minutes.
@@ -304,7 +305,7 @@ order the work is done, what each slice closes, and when a slice counts as done.
   - The campaign moves from `sending` to `completed`, and the campaign view shows the
     final counts.
 - **Closes:** FR-SND-01, FR-SND-02, FR-SND-05, FR-SND-09, FR-MCK-02, FR-MCK-03,
-  FR-MCK-05, FR-APR-02, FR-APR-04, FR-CNT-15, NFR-CON-02.
+  FR-MCK-05, FR-APR-02, FR-APR-04, FR-CNT-15, NFR-CON-02, NFR-REL-01.
 - **Starts:** FR-SND-03 (key and payload), FR-SND-04 (consent at send), FR-SND-06 (the
   provider call timeout and its test; the rest of the retry policy comes in S6).
 - **Done when:**
