@@ -26,17 +26,19 @@ cd smart-campaign-composer
 
 ### Run
 One command starts everything: Postgres, the migrations, the seed job, the api, the
-worker and the mock provider. No `.env` is needed; every setting has a local default
-(`.env.example` lists them all). The first start builds the images and takes a few
-minutes.
+worker, the mock provider and the web UI. No `.env` is needed; every setting has a
+local default (`.env.example` lists them all). The first start builds the images and
+takes a few minutes.
 
 <!-- ci: background -->
 ```sh
 docker compose up
 ```
 
-In a second terminal, ask the api whether it reaches the database and whether the
-migrations are current:
+Open http://localhost:8080: the status page shows whether the UI reaches the api
+through nginx, whether the api reaches the database, whether the migrations are
+current, and which LLM provider is active (the mock, unless you configured Claude).
+The same check from a terminal:
 
 ```sh
 make status
@@ -48,9 +50,9 @@ Stop it with Ctrl+C, or from another terminal:
 docker compose down
 ```
 
-The api listens on `127.0.0.1:8081`, the worker on `8082` and the mock provider on
-`8090`; each serves `/healthz`, `/readyz` and `/metrics`. Postgres is not published to
-the host.
+The UI is on `127.0.0.1:8080`, the api on `8081`, the worker on `8082` and the mock
+provider on `8090`; the last three serve `/healthz`, `/readyz` and `/metrics`. Postgres
+is not published to the host.
 
 **The database password is for local development only** (D-12). Compose defaults
 `POSTGRES_PASSWORD` to `scc-local-dev-only`, and the app refuses to start with that
@@ -60,8 +62,8 @@ the local data.
 
 ### Tests
 Every test runs in containers, on the mock LLM and with no API key: Go with the race
-detector against a throwaway Postgres, plus the shell tests for the scripts, hooks and
-CI.
+detector against a throwaway Postgres, vitest for the web app, and the shell tests for
+the scripts, hooks and CI.
 
 ```sh
 make test

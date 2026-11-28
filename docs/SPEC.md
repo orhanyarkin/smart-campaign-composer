@@ -1088,9 +1088,10 @@ attempts.**
     a CI runner.
   - Seed data is loaded, the mock LLM is active, and the UI is at
     `http://localhost:8080`.
-- Tests: `TestStatusAPI_ReportsDatabaseAndMigrationState`. Proof:
+- Tests: `TestStatusAPI_ReportsDatabaseAndMigrationState`, vitest
+  `StatusView shows API and database status`. Proof:
   `.github/workflows/ci.yml#readme-smoke`
-- Code: `compose.yaml`, `internal/httpapi/status.go`
+- Code: `compose.yaml`, `internal/httpapi/status.go`, `web/src/views/StatusView.vue`
 
 **NFR-OPS-02 Every README command runs.**
 - Accept:

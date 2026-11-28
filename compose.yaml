@@ -118,6 +118,30 @@ services:
       <<: *healthcheck
       test: ["CMD", "/app/mockprovider", "healthcheck"]
 
+  # The UI at http://localhost:8080. nginx serves the built app and proxies /api and /r/
+  # to the api with buffering off, so Server-Sent Events stream through.
+  web:
+    image: scc-web:local
+    build:
+      context: web
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # The web toolchain (vitest, ESLint, Prettier, vue-tsc) with the sources built in.
+  web-dev:
+    profiles: [test]
+    image: scc-web-dev:local
+    build:
+      context: web
+      target: dev
+
   tools:
     profiles: [test]
     build:

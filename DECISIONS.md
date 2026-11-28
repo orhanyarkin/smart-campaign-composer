@@ -656,6 +656,28 @@ comes from slice 0 (`ai-sessions/03-skeleton`).
     vue-tsc 3.3.14.
     - TypeScript 7.0.2 is the latest release. Slice 0 checks whether vue-tsc supports
       it; if not, it pins the newest TypeScript that vue-tsc does support.
+    - **Checked in slice 0: pinned to TypeScript 6.0.3**, the newest 6.x. With 7.0.2
+      installed, npm only warns about peer ranges, but both tools fail at run time:
+      - vue-tsc 3.3.14 needs the compiler's JS API (`typescript/lib/tsc`), and the
+        TypeScript 7 package (the native compiler) does not export it:
+        `ERR_PACKAGE_PATH_NOT_EXPORTED`;
+      - typescript-eslint 8.74.0 refuses it on purpose ("typescript-eslint does not
+        support TS 7.0"; tracked in typescript-eslint issue #10940 for TS >= 7.1), and
+        its peer range is `>=4.8.4 <6.1.0`.
+      - Look again when typescript-eslint supports TS 7.1.
+  - Added in slice 0, each pinned exactly in `web/package-lock.json`:
+    - jsdom 31.0.1, the DOM environment for vitest;
+    - @vue/eslint-config-typescript 14.9.0, which brings typescript-eslint 8.74.0;
+    - eslint-config-prettier 10.1.9, so ESLint leaves formatting to Prettier;
+    - @vue/tsconfig 0.9.1 and @types/node 26.6.11.
+  - `npm audit --audit-level=high` is the gate (DEL-07). It passes. Five moderate
+    findings remain, all from one dev-only chain (@vue/test-utils -> js-beautify ->
+    glob/minimatch/editorconfig); the only fix npm offers is an older @vue/test-utils.
+  - Serving: nginx 1.30.8 (the stable line) serves the build and proxies `/api` and
+    `/r/` to the api, resolving the api at request time through Docker's DNS. It sends
+    a strict Content-Security-Policy (`script-src 'self'`, `img-src 'self'`, no
+    inline scripts). Slice 1 must therefore apply the theme before the first paint
+    from an external script file, not an inline one (FR-UI-02).
   - Font: chosen in slice 1 with the ui-taste skill. It must cover the Turkish letters
     ğ, ş, ı and İ.
   - Repo tooling (slice 0): one toolbox image, `tools/Dockerfile` on

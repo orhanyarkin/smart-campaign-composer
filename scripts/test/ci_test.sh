@@ -19,8 +19,10 @@ test_ci_has_the_five_required_jobs() {
   for job in lint test security trace readme-smoke; do
     [[ -n "$(job_block "$job")" ]] || fail "ci.yml has no '$job' job"
   done
+  assert_contains "$(job_block lint)" "run: make lint typecheck"
   assert_contains "$(job_block test)" "run: make test"
   assert_contains "$(job_block security)" "make gitleaks"
+  assert_contains "$(job_block security)" "make npm-audit"
   assert_contains "$(job_block security)" "scripts/scrub-sessions --check ai-sessions/"
   assert_contains "$(job_block trace)" "run: make trace"
   assert_contains "$(job_block readme-smoke)" "scripts/readme-commands --run README.md"
