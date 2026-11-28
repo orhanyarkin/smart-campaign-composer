@@ -125,9 +125,13 @@ socket.
 **Dependency updates** (NFR-SEC-08). Dependabot proposes weekly updates for the Go
 modules, the npm packages, the GitHub Actions and the base image of every Dockerfile
 (`.github/dependabot.yml`). Each one is a pull request that runs the full CI, scans
-included. It skips the majors that D-11 rules out: vue-router 5 and TypeScript 7.
-Dependabot *security alerts* are a separate repository setting (Settings → Code
-security); this file does not turn them on.
+included. It skips the majors that D-11 rules out (vue-router 5 and TypeScript 7), and
+proposes only patch releases of nginx, which stays on its stable line (1.30.x; 1.31 is
+mainline). Moving to the next stable line is done by hand. Dependabot *security
+alerts* are a separate repository setting (Settings → Advanced Security, under
+"Security and quality", per GitHub's "Configuring Dependabot alerts",
+https://docs.github.com/en/code-security/dependabot/dependabot-alerts/configuring-dependabot-alerts,
+checked 2026-11-29); this file does not turn them on. They are on for this repository.
 
 **The db image is for local development only.** It is the upstream postgres image with
 its Alpine packages upgraded. A real deployment uses a managed Postgres service, so

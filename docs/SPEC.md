@@ -1113,11 +1113,15 @@ attempts.**
     without an update entry.
   - The major updates that D-11 rules out (vue-router 5, TypeScript 7) are ignored,
     with the reason next to each rule.
+  - nginx gets patch updates only, so it stays on the stable line that D-11 chose
+    (1.30.x, not the 1.31 mainline). The rule ignores its minor and major updates, with
+    the reason next to it.
   - Each update is a pull request that runs the full CI.
   - Dependabot security alerts are a repository setting, not part of this file; README
     "Security" says so.
 - Tests: `test_dependabot_covers_every_ecosystem_and_dockerfile`,
-  `test_dependabot_ignores_the_majors_d11_rules_out`
+  `test_dependabot_ignores_the_majors_d11_rules_out`,
+  `test_dependabot_proposes_only_patch_updates_for_nginx`
 - Code: `.github/dependabot.yml`, `scripts/test/dependabot_test.sh`
 
 ### 7.4 Testability (NFR-TST)
@@ -1319,7 +1323,9 @@ is verified.
 - Accept:
   - `.claude/agents/slice-reviewer.md` lists only Read, Grep and Glob, so it can neither
     change a file nor run a command. Without a `tools` line it would inherit every tool,
-    so the line is required.
+    so the line is required. (The Claude Code subagent docs say of `tools`: "Inherits
+    every tool available to subagents if omitted",
+    https://code.claude.com/docs/en/sub-agents, checked 2026-11-29.)
   - It checks the slice against its SPEC IDs, the CLAUDE.md rules and the security
     guidance, checks that the docs are in sync, and checks that each test proves what it
     claims. It reports findings by severity and fixes nothing.

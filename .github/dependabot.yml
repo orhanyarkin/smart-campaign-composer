@@ -38,3 +38,9 @@ updates:
       - /web
     schedule:
       interval: weekly
+    ignore:
+      # D-11: nginx stays on the stable line (1.30.x); 1.31 is mainline. Only patch
+      # releases are proposed. A move to the next stable line is a minor update, so it
+      # is done by hand (D-15).
+      - dependency-name: nginx
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]

@@ -43,11 +43,11 @@ test_dependabot_covers_every_ecosystem_and_dockerfile() {
   [[ -f "$dependabot" ]] || fail "missing $dependabot"
   assert_contains "$(<"$dependabot")" "version: 2"
   check_coverage "$dependabot"
-  # Every update has a schedule.
+  # Every update runs weekly, as NFR-SEC-08 asks.
   local entries schedules
   entries="$(grep -c '^  - package-ecosystem:' "$dependabot")"
-  schedules="$(grep -c '^      interval: \(daily\|weekly\|monthly\)$' "$dependabot")"
-  assert_eq "$entries" "$schedules" "every update needs a daily, weekly or monthly schedule"
+  schedules="$(grep -c '^      interval: weekly$' "$dependabot")"
+  assert_eq "$entries" "$schedules" "every update needs a weekly schedule"
 
   # The check itself catches a Dockerfile directory that is left out.
   new_temp_dir
@@ -56,14 +56,43 @@ test_dependabot_covers_every_ecosystem_and_dockerfile() {
   assert_contains "$OUTPUT" "no docker update for the Dockerfile in /db"
 }
 
+# ecosystem_block name file: prints the update entry of one package ecosystem.
+ecosystem_block() {
+  awk -v eco="$1" '$0 == "  - package-ecosystem: " eco { on = 1; print; next } /^  - / { on = 0 } on' "$2"
+}
+
+# nginx_patch_only file: fails unless the docker updates ignore nginx minor and major
+# versions, and only those.
+nginx_patch_only() {
+  local rule
+  rule="$(ecosystem_block docker "$1" | grep -A1 -E '^      - dependency-name: nginx$' | tail -n +2)" ||
+    fail "the docker updates must have an ignore rule for nginx (D-11)"
+  assert_eq '        update-types: ["version-update:semver-major", "version-update:semver-minor"]' \
+    "$rule" "nginx must get patch updates only, so it stays on the stable line (D-11)"
+}
+
 # Covers: NFR-SEC-08
 test_dependabot_ignores_the_majors_d11_rules_out() {
   local npm_block
-  npm_block="$(awk '/^  - package-ecosystem: npm$/ { on = 1; print; next } /^  - / { on = 0 } on' "$dependabot")"
+  npm_block="$(ecosystem_block npm "$dependabot")"
   local dep
   for dep in vue-router typescript; do
     grep -A1 -E "^      - dependency-name: $dep$" <<<"$npm_block" |
       grep -qF 'update-types: ["version-update:semver-major"]' ||
       fail "the npm updates must ignore $dep major versions (D-11)"
   done
+}
+
+# Covers: NFR-SEC-08
+test_dependabot_proposes_only_patch_updates_for_nginx() {
+  nginx_patch_only "$dependabot"
+
+  # The check itself fails when the rule is missing or also ignores patches.
+  new_temp_dir
+  grep -v 'dependency-name: nginx' "$dependabot" >"$TEST_TMP/no-rule.yml"
+  assert_status 1 nginx_patch_only "$TEST_TMP/no-rule.yml"
+  sed 's/"version-update:semver-minor"\]/"version-update:semver-minor", "version-update:semver-patch"]/' \
+    "$dependabot" >"$TEST_TMP/no-patch.yml"
+  assert_status 1 nginx_patch_only "$TEST_TMP/no-patch.yml"
+  assert_contains "$OUTPUT" "patch updates only"
 }

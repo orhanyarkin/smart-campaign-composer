@@ -673,10 +673,32 @@ comes from slice 0 (`ai-sessions/03-skeleton`).
     - @vue/eslint-config-typescript 14.9.0, which brings typescript-eslint 8.74.0;
     - eslint-config-prettier 10.1.9, so ESLint leaves formatting to Prettier;
     - @vue/tsconfig 0.9.1 and @types/node 26.6.11.
-  - `npm audit --audit-level=high` is the gate (DEL-07). It passes. Five moderate
-    findings remain, all from one dev-only chain (@vue/test-utils -> js-beautify ->
-    glob/minimatch/editorconfig); the only fix npm offers is an older @vue/test-utils.
-  - Serving: nginx 1.30.8 (the stable line) serves the build and proxies `/api` and
+  - `npm audit --audit-level=high` is the gate (DEL-07). Since 2026-11-29 it reports
+    no finding at any level, through two overrides in `web/package.json`:
+    - The findings: two moderate advisories, also raised as Dependabot alerts, in one
+      dev-only chain, @vue/test-utils 2.6.0 -> js-beautify 2.0.3 -> glob 13.0.7 and
+      editorconfig 3.0.2 -> minimatch 10.2.6. They are GHSA-3g3m-2fjr-6pw4 (glob
+      9.0.0-14.0.1, fixed in 14.0.2) and GHSA-g3hv-75wg-m249 (minimatch below 11.0.1).
+    - Why an override: js-beautify 2.0.3 is the latest release and still asks for
+      glob ^13.0.6 and editorconfig ^3.0.2; no glob 13.x is outside the advisory range.
+      The only fix `npm audit fix` offers is @vue/test-utils 2.4.11, a downgrade.
+    - What: `"overrides": {"js-beautify": {"glob": "14.0.6", "editorconfig": "4.0.1"}}`,
+      scoped to js-beautify and pinned exactly like the other dependencies. Both new
+      versions take minimatch ~11.0.5, which resolves to 11.0.9, the version ESLint
+      already used.
+    - Why it is safe: only js-beautify's command-line scripts (`js/bin/*`, through
+      `js/lib/cli.js`) load glob and editorconfig; its library entry (`js/index.js`)
+      does not. @vue/test-utils bundles the beautifier code into its own `dist`. The
+      web tests pass, and the js-beautify CLI still formats a file with the new
+      versions.
+    - Cost and removal: these two versions are outside js-beautify's declared ranges.
+      Remove the overrides when a js-beautify release asks for glob >= 14.0.2 and
+      editorconfig >= 4, or when @vue/test-utils stops depending on it.
+  - Serving: nginx 1.30.8 (the stable line; nginx.org lists "Stable version"
+    nginx-1.30.8 and "Mainline version" nginx-1.31.10, and its 1.30.0 changelog entry
+    of 14 Apr 2026 reads "1.30.x stable branch": https://nginx.org/en/download.html and
+    https://nginx.org/en/CHANGES-1.30, checked 2026-11-29). Dependabot proposes only
+    its patch releases (D-15). It serves the build and proxies `/api` and
     `/r/` to the api, resolving the api at request time through Docker's DNS. It sends
     a strict Content-Security-Policy (`script-src 'self'`, `img-src 'self'`, no
     inline scripts). Slice 1 must therefore apply the theme before the first paint
@@ -708,8 +730,10 @@ comes from slice 0 (`ai-sessions/03-skeleton`).
     - string concatenation into a pgx query is not caught by lint. The segment
       compiler's tests (FR-AUD-03) are what prove that no value reaches the SQL text.
     - The user decided to close the gap with a test in slice 1: D-13, NFR-SEC-06.
-  - Postgres: `postgres:19.0-alpine`, the current major on Docker Hub (A-01). It is a
-    .0 release; if pgx v5.13.0 or a later slice hits a problem with it, the fallback is
+  - Postgres: `postgres:19.0-alpine`, the newest major (A-01). PostgreSQL's versioning
+    page lists 19 (19.0) as supported, first released November 19, 2026
+    (https://www.postgresql.org/support/versioning/, checked 2026-11-29). It is a .0
+    release; if pgx v5.13.0 or a later slice hits a problem with it, the fallback is
     18.7. The test server runs on tmpfs with fsync off. Each integration test gets its
     own empty database for now; the per-package template clone of A-28 comes with the
     first real schema in slice 1.
@@ -721,7 +745,8 @@ comes from slice 0 (`ai-sessions/03-skeleton`).
     ports to 127.0.0.1 only.
   - Browser tests: `mcr.microsoft.com/playwright:v1.65.1-noble` with
     `@playwright/test` 1.65.1, the versions matched so the bundled browsers fit. The
-    image ships Node 26.13.1, the same as the web build. It runs against the compose
+    image ships Node 26.13.1, the same as the web build (`node --version` in both
+    images, checked 2026-11-29). It runs against the compose
     stack on its network (`make e2e`), with `shm_size` raised for Chromium instead of
     sharing the host's IPC namespace.
   - Go vulnerabilities: govulncheck from golang.org/x/vuln v1.10.0 (2026-11-17), built
@@ -899,11 +924,29 @@ comes from slice 0 (`ai-sessions/03-skeleton`).
   - `.github/dependabot.yml` proposes weekly version updates for the Go modules, the
     npm packages, the GitHub Actions and the base image of every Dockerfile. The Trivy
     image moved into `tools/trivy/Dockerfile` so that it is one of them.
-  - compose.yaml names only images we build, so the `docker-compose` ecosystem would
-    find nothing to update and is not configured.
+  - compose.yaml names only images we build (`scc-*:local`, each with a `build:`), so
+    the `docker-compose` ecosystem would find nothing to update and is not configured.
+    GitHub says Dependabot "supports Docker Compose in a similar way to Docker", which
+    updates image tags from a registry (the supported-ecosystems page,
+    https://docs.github.com/en/code-security/reference/supply-chain-security/supported-ecosystems-and-repositories#docker-compose,
+    checked 2026-11-29). That nothing is found for local tags is an assumption.
+  - nginx stays on the stable line (D-11): the docker updates ignore its minor and major
+    versions, so only its patch releases come as pull requests. Dependabot "parses
+    Docker image tags for Semantic Versioning" (the same page, "Docker"), and the
+    `ignore` option's `update-types` ignores "one or more semantic versioning levels"
+    (https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#ignore,
+    checked 2026-11-29). It classified the first nginx pull request, 1.30.8-alpine to
+    1.31.0-alpine (mainline), as `version-update:semver-minor`. That pull request was
+    closed with this reason on 2026-11-29 (`ai-sessions/03b-skeleton`, the user's
+    decision on reviewer finding M4).
   - It ignores the majors that D-11 rules out (vue-router 5, TypeScript 7).
-  - Dependabot security alerts are a repository setting, not part of this file. On
-    2026-11-28 they were off for this repository; turning them on is the owner's call.
+  - Dependabot security alerts are a repository setting, not part of this file
+    (Settings, then Advanced Security under "Security and quality": GitHub's
+    "Configuring Dependabot alerts",
+    https://docs.github.com/en/code-security/dependabot/dependabot-alerts/configuring-dependabot-alerts,
+    checked 2026-11-29). The owner turned them on on 2026-11-28. Their first two alerts
+    were moderate, in dev-only npm packages (glob and minimatch, under
+    `@vue/test-utils`); slice 0's follow-up fixed them (D-11).
 - **Why:** every runtime image is scanned on every push, an exception is visible and
   explained, and it cannot outlive its expiry date silently. Dependency updates arrive
   as reviewed pull requests instead of waiting for someone to notice.
@@ -913,6 +956,8 @@ comes from slice 0 (`ai-sessions/03-skeleton`).
   - A new Trivy database can fail a commit that changed nothing. That is the point of
     the scan, and the fix is a rebuild, an upgrade or a new, dated exception.
   - The exceptions need a look before 2027-02-26, or CI fails then.
+  - nginx's move to its next stable line is a minor update, which Dependabot will not
+    propose. Someone has to check nginx.org and change `web/Dockerfile` by hand.
   - Dependabot pull requests change exact pins. D-11 records the versions as checked
     on 2026-11-28; after that, the lockfiles and Dockerfiles are the record.
 - **Spec:** NFR-SEC-07, NFR-SEC-08, DEL-07.
