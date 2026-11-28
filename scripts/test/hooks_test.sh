@@ -83,7 +83,8 @@ test_hook_blocks_commands_that_print_container_environment() {
     'docker compose --profile test run --rm tools env' 'docker exec -it x /usr/bin/env' \
     'docker compose exec api cat /proc/1/environ' 'docker exec scc-db-1 env|grep POSTGRES' \
     'docker compose exec db printenv;' 'docker exec x env>out' 'docker compose exec db sh -c "env"' \
-    "docker compose exec db sh -c 'printenv'" 'docker exec x cat /proc/self/environ'
+    "docker compose exec db sh -c 'printenv'" 'docker exec x cat /proc/self/environ' \
+    'docker exec x cat /proc/1/task/1/environ'
   assert_contains "$OUTPUT" "environment"
   # Commands that only look like it stay allowed.
   assert_allowed 'docker compose ps' 'docker image inspect scc-backend:local' \

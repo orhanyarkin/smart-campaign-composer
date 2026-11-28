@@ -43,7 +43,7 @@ fi
 # env or printenv as a word after exec/run: followed by a space, a pipe, a separator, a
 # redirection or a quote (`env|grep X`, `printenv;`, `env>out`, `sh -c "env"`).
 container_env='(^|[^A-Za-z0-9_-])docker((-| +)compose)?([[:space:]]+[^|;&]*)?[[:space:]](exec|run)[[:space:]]([^|;&]*[[:space:]/"'\''])?(env|printenv)([[:space:]|;&<>)"'\'']|$)'
-proc_environ='/proc/[^[:space:]/]+/environ'
+proc_environ='/proc/[^[:space:]]*/environ'
 if [[ "$command" =~ $container_env || "$command" =~ $proc_environ ]]; then
   block "the command prints a container's environment, which can include values from .env."
 fi

@@ -73,11 +73,11 @@ nginx_patch_only() {
   assert_contains "$reason" "stable line" "the nginx rule needs its reason in a comment above it"
 }
 
-# Covers: NFR-SEC-08
-test_dependabot_ignores_the_majors_d11_rules_out() {
-  local npm_block
-  npm_block="$(ecosystem_block npm "$dependabot")"
-  local dep
+# npm_majors_ignored file: fails unless the npm updates ignore the D-11 majors, each with
+# its reason in a comment directly above the rule.
+npm_majors_ignored() {
+  local npm_block dep
+  npm_block="$(ecosystem_block npm "$1")"
   for dep in vue-router typescript; do
     grep -A1 -E "^      - dependency-name: $dep$" <<<"$npm_block" |
       grep -qF 'update-types: ["version-update:semver-major"]' ||
@@ -85,6 +85,17 @@ test_dependabot_ignores_the_majors_d11_rules_out() {
     grep -B1 -E "^      - dependency-name: $dep$" <<<"$npm_block" | head -1 | grep -qE '^      #' ||
       fail "the $dep ignore rule needs its reason in a comment directly above it"
   done
+}
+
+# Covers: NFR-SEC-08
+test_dependabot_ignores_the_majors_d11_rules_out() {
+  npm_majors_ignored "$dependabot"
+
+  # The check itself fails when the reason comments are gone.
+  new_temp_dir
+  grep -v '^      #' "$dependabot" >"$TEST_TMP/no-reason.yml"
+  assert_status 1 npm_majors_ignored "$TEST_TMP/no-reason.yml"
+  assert_contains "$OUTPUT" "ignore rule needs its reason"
 }
 
 # Covers: NFR-SEC-08
@@ -99,4 +110,8 @@ test_dependabot_proposes_only_patch_updates_for_nginx() {
     "$dependabot" >"$TEST_TMP/no-patch.yml"
   assert_status 1 nginx_patch_only "$TEST_TMP/no-patch.yml"
   assert_contains "$OUTPUT" "patch updates only"
+  # ... and when the reason comments above the rules are gone.
+  grep -v '^      #' "$dependabot" >"$TEST_TMP/no-reason.yml"
+  assert_status 1 nginx_patch_only "$TEST_TMP/no-reason.yml"
+  assert_contains "$OUTPUT" "needs its reason"
 }
