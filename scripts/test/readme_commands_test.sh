@@ -1,0 +1,497 @@
+# Tests for scripts/readme-commands, which runs every `sh` block of the README in CI.
+# Fixture READMEs, marker files and logs live in $TEST_TMP, never in the repo. Blocks
+# prove that they ran (or did not) by creating a marker file.
+# shellcheck shell=bash
+
+readme_commands="$REPO_ROOT/scripts/readme-commands"
+
+# write_readme: stores stdin as $TEST_TMP/README.md, with @TMP@ replaced by $TEST_TMP.
+write_readme() {
+  sed "s|@TMP@|$TEST_TMP|g" >"$TEST_TMP/README.md"
+}
+
+# run_readme_commands MODE: runs the script on the fixture. A stand-in `docker` comes
+# first on PATH, so the tests behave the same where Docker is installed and where it is
+# not (the toolbox image has none). The fixtures under $FAKE_DOCKER_DIR drive it. The
+# timeout turns a hang (a block that was not detached) into a failure.
+run_readme_commands() {
+  local dir="$TEST_TMP/bin"
+  mkdir -p "$dir" "$TEST_TMP/docker"
+  if [[ ! -x "$dir/docker" ]]; then
+    cat >"$dir/docker" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  'compose ps -a --format json') cat "$FAKE_DOCKER_DIR/ps.json" ;;
+  'compose config --services') cat "$FAKE_DOCKER_DIR/services" ;;
+  'compose ps -a') echo "FAKE-COMPOSE-PS-TABLE" ;;
+  *)
+    echo "fake docker: unexpected arguments: $*" >&2
+    exit 1
+    ;;
+esac
+EOF
+    chmod +x "$dir/docker"
+  fi
+  export FAKE_DOCKER_DIR="$TEST_TMP/docker"
+  [[ -e "$FAKE_DOCKER_DIR/ps.json" ]] || : >"$FAKE_DOCKER_DIR/ps.json"
+  [[ -e "$FAKE_DOCKER_DIR/services" ]] || : >"$FAKE_DOCKER_DIR/services"
+  README_LOG_DIR="$TEST_TMP/logs" PATH="$dir:$PATH" \
+    timeout 30 "$readme_commands" "$1" "$TEST_TMP/README.md"
+}
+
+# Covers: NFR-OPS-02
+test_readme_commands_rejects_unknown_annotation() {
+  new_temp_dir
+  local annotation
+  for annotation in \
+    '<!-- ci: foreground -->' \
+    '<!-- ci-skip -->' \
+    '<!-- ci-skip: -->' \
+    '<!-- ci-skip:  -->' \
+    '<!-- ci-skp: network -->' \
+    '<!-- ci: background --> and more' \
+    '<!-- CI: background -->' \
+    '<!-- todo -->'; do
+    rm -f "$TEST_TMP"/ran-*
+    # The marker block comes first, so a script that ran blocks while it parsed would
+    # leave the marker behind. The bad annotation is on line 7.
+    write_readme <<EOF
+# Setup
+
+\`\`\`sh
+touch @TMP@/ran-first
+\`\`\`
+
+$annotation
+\`\`\`sh
+touch @TMP@/ran-second
+\`\`\`
+EOF
+    assert_status 1 run_readme_commands --run
+    assert_contains "$OUTPUT" "README.md:7:" "no line number for: $annotation"
+    assert_contains "$OUTPUT" "$annotation" "the annotation is not quoted for: $annotation"
+    [[ ! -e "$TEST_TMP/ran-first" ]] || fail "a block ran before validation finished: $annotation"
+    [[ ! -e "$TEST_TMP/ran-second" ]] || fail "the block ran: $annotation"
+    assert_status 1 run_readme_commands --check
+  done
+}
+
+# Covers: NFR-OPS-02
+test_readme_commands_rejects_annotation_not_before_a_sh_block() {
+  new_temp_dir
+  local annotation
+  for annotation in '<!-- ci: background -->' '<!-- ci-skip: needs a real key -->'; do
+    # Prose between the annotation and the block, and a block in another language.
+    write_readme <<EOF
+$annotation
+Run this first:
+
+\`\`\`sh
+touch @TMP@/ran-prose
+\`\`\`
+
+$annotation
+\`\`\`bash
+touch @TMP@/ran-bash
+\`\`\`
+EOF
+    assert_status 1 run_readme_commands --run
+    assert_contains "$OUTPUT" "README.md:1:" "the annotation before prose is not named"
+    assert_contains "$OUTPUT" "README.md:8:" "the annotation before a bash block is not named"
+    assert_contains "$OUTPUT" "not directly before a sh block"
+    [[ ! -e "$TEST_TMP/ran-prose" ]] || fail "a block ran in a README with a stray annotation"
+  done
+}
+
+# Covers: NFR-OPS-02
+test_readme_commands_skips_only_allowed_blocks() {
+  new_temp_dir
+  local body i=0 blocks=""
+
+  # A clone block is skipped. It would fail if it ran: the source does not exist.
+  local clone_blocks=(
+    "git clone $TEST_TMP/missing $TEST_TMP/dest
+cd $TEST_TMP/dest"
+    "git clone $TEST_TMP/missing && cd missing"
+    "git clone \\
+  $TEST_TMP/missing"
+  )
+  # A block that needs a real key is skipped. Each starts with a marker, so a run shows.
+  local key_blocks=(
+    'make eval'
+    'make -s eval'
+    'export ANTHROPIC_API_KEY=placeholder'
+    'read -rs ANTHROPIC_API_KEY'
+    'LLM_PROVIDER=anthropic docker compose up'
+    'cp .env.example .env'
+    'nano .env'
+    "sed -i 's/a/b/' .env"
+  )
+  for body in "${clone_blocks[@]}"; do
+    blocks+=$'<!-- ci-skip: CI is already a checkout -->\n```sh\n'"$body"$'\n```\n\n'
+  done
+  for body in "${key_blocks[@]}"; do
+    i=$((i + 1))
+    blocks+=$'<!-- ci-skip: needs a real API key -->\n```sh\ntouch @TMP@/ran-'"$i"$'\n'"$body"$'\n```\n\n'
+  done
+  blocks+=$'```sh\ntouch @TMP@/ran-ordinary\n```\n'
+  printf '%s' "$blocks" | write_readme
+
+  assert_status 0 run_readme_commands --run
+  assert_contains "$OUTPUT" "skip (CI is already a checkout)"
+  assert_contains "$OUTPUT" "skip (needs a real API key)"
+  [[ -e "$TEST_TMP/ran-ordinary" ]] || fail "the unannotated block did not run"
+  for ((i = 1; i <= ${#key_blocks[@]}; i++)); do
+    [[ ! -e "$TEST_TMP/ran-$i" ]] || fail "a skipped block ran: ${key_blocks[$((i - 1))]}"
+  done
+
+  # A ci-skip on any other block is an error that names the block's line (6 here), and
+  # nothing runs. `cat .env.example` only reads the example file, so it is not a key block.
+  # shellcheck disable=SC2016 # the "$(" in the fixture must stay literal
+  local rejected=(
+    'make test'
+    'docker compose up'
+    'cat .env.example'
+    'cd x'
+    'git clone https://example.invalid/x.git && make test'
+    'git clone https://example.invalid/x.git; rm -rf x'
+    'git clone https://example.invalid/x.git | sh'
+    'git clone $(make test)'
+    'make evaluate'
+    $'# set ANTHROPIC_API_KEY first\nmake test'
+  )
+  for body in "${rejected[@]}"; do
+    rm -f "$TEST_TMP"/ran-*
+    write_readme <<EOF
+\`\`\`sh
+touch @TMP@/ran-first
+\`\`\`
+
+<!-- ci-skip: because I said so -->
+\`\`\`sh
+$body
+\`\`\`
+EOF
+    assert_status 1 run_readme_commands --run
+    assert_contains "$OUTPUT" "README.md:6:" "no line number for: $body"
+    assert_contains "$OUTPUT" "ci-skip is allowed only" "no reason given for: $body"
+    [[ ! -e "$TEST_TMP/ran-first" ]] || fail "a block ran although ci-skip on '$body' is invalid"
+  done
+}
+
+# Covers: NFR-OPS-02
+test_readme_commands_runs_blocks_in_order_and_stops_at_the_first_failure() {
+  new_temp_dir
+  write_readme <<'EOF'
+```sh
+cd /
+echo one >>@TMP@/order
+```
+
+```sh
+pwd >@TMP@/cwd
+echo two >>@TMP@/order
+```
+
+```sh
+echo three >>@TMP@/order
+false
+echo not-reached >>@TMP@/order
+```
+
+```sh
+echo four >>@TMP@/order
+```
+EOF
+  assert_status 1 run_readme_commands --run
+  assert_contains "$OUTPUT" "README.md:11:" "the failing block is not named"
+  assert_contains "$OUTPUT" "exit code 1"
+  assert_eq $'one\ntwo\nthree' "$(<"$TEST_TMP/order")" "blocks ran out of order or past the failure"
+  # Every block starts in the README's directory; a `cd` in one block does not leak.
+  assert_eq "$(cd "$TEST_TMP" && pwd)" "$(<"$TEST_TMP/cwd")" "blocks do not run from the README directory"
+
+  write_readme <<'EOF'
+```sh
+exit 3
+```
+EOF
+  assert_status 1 run_readme_commands --run
+  assert_contains "$OUTPUT" "exit code 3"
+}
+
+# Covers: NFR-OPS-02
+test_readme_commands_ignores_blocks_that_are_not_sh() {
+  new_temp_dir
+  # Only the last block is a `sh` block: the others use another language, carry more in
+  # the info string, or sit inside a longer or a tilde fence.
+  write_readme <<'EOF'
+```text
+touch @TMP@/ran-text
+```
+
+```bash
+touch @TMP@/ran-bash
+```
+
+```yaml
+run: touch @TMP@/ran-yaml
+```
+
+```sh title="x"
+touch @TMP@/ran-info
+```
+
+````markdown
+```sh
+touch @TMP@/ran-nested
+```
+````
+
+~~~sh
+touch @TMP@/ran-tilde
+~~~
+
+```sh
+touch @TMP@/ran-sh
+```
+EOF
+  assert_status 0 run_readme_commands --check
+  assert_contains "$OUTPUT" "README.md:27: run: touch"
+  assert_eq "1" "$(printf '%s\n' "$OUTPUT" | grep -c ': run: ')" "the plan lists more than one block"
+  assert_status 0 run_readme_commands --run
+  [[ -e "$TEST_TMP/ran-sh" ]] || fail "the sh block did not run"
+  local marker
+  for marker in text bash yaml info nested tilde; do
+    [[ ! -e "$TEST_TMP/ran-$marker" ]] || fail "a $marker block ran"
+  done
+}
+
+# Covers: NFR-OPS-02
+test_readme_commands_check_prints_the_plan_and_runs_nothing() {
+  new_temp_dir
+  write_readme <<'EOF'
+# Setup
+
+<!-- ci-skip: CI is already a checkout -->
+```sh
+git clone https://example.invalid/x.git
+```
+
+```sh
+touch @TMP@/ran-ordinary
+```
+
+<!-- ci: background -->
+```sh
+touch @TMP@/ran-background
+```
+EOF
+  assert_status 0 run_readme_commands --check
+  assert_contains "$OUTPUT" "README.md:4: skip (CI is already a checkout): git clone https://example.invalid/x.git"
+  assert_contains "$OUTPUT" "README.md:8: run: touch"
+  assert_contains "$OUTPUT" "README.md:13: background: touch"
+  [[ ! -e "$TEST_TMP/ran-ordinary" && ! -e "$TEST_TMP/ran-background" ]] ||
+    fail "--check ran a block"
+}
+
+# Covers: NFR-OPS-02
+test_readme_commands_runs_a_background_block_detached_and_calls_the_wait_command() {
+  new_temp_dir
+  # The block starts, then waits for a release file that only the test creates, after the
+  # script has returned. A block that were not detached would stop the script from ever
+  # reaching the wait command, and one that kept the script's stdout open would stop the
+  # capture below from returning before the block ends.
+  write_readme <<'EOF'
+<!-- ci: background -->
+```sh
+set -e
+echo from-background
+touch @TMP@/started
+for i in $(seq 1 100); do [ -e @TMP@/release ] && break; sleep 0.1; done
+touch @TMP@/finished
+```
+
+```sh
+test -e @TMP@/started
+touch @TMP@/after-background
+```
+EOF
+  export README_WAIT_CMD="for i in \$(seq 1 100); do [ -e '$TEST_TMP/started' ] && break; sleep 0.1; done; [ -e '$TEST_TMP/started' ] || exit 1; echo called >>'$TEST_TMP/wait-calls'"
+  assert_status 0 run_readme_commands --run
+  assert_eq "called" "$(<"$TEST_TMP/wait-calls")" "the wait command was not called exactly once"
+  [[ -e "$TEST_TMP/after-background" ]] || fail "the block after the background block did not run"
+  [[ ! -e "$TEST_TMP/finished" ]] || fail "the script returned only after the background block ended"
+  assert_not_contains "$OUTPUT" "from-background" "the block's output went to the script's output"
+  assert_contains "$(<"$TEST_TMP/logs/block-2.log")" "from-background" "the block's output is not in its log"
+
+  touch "$TEST_TMP/release"
+  local i
+  for ((i = 0; i < 50; i++)); do
+    [[ -e "$TEST_TMP/finished" ]] && break
+    sleep 0.1
+  done
+  [[ -e "$TEST_TMP/finished" ]] || fail "the background block did not keep running after the script exited"
+}
+
+# Covers: NFR-OPS-02
+test_readme_commands_fails_when_the_wait_command_fails() {
+  new_temp_dir
+  write_readme <<'EOF'
+<!-- ci: background -->
+```sh
+set -e
+echo background-says-hello
+touch @TMP@/said
+```
+
+```sh
+touch @TMP@/ran-after
+```
+EOF
+  # The wait command fails only once the block has written its log line, so the log
+  # tail is complete when the script reads it.
+  export README_WAIT_CMD="for i in \$(seq 1 100); do [ -e '$TEST_TMP/said' ] && break; sleep 0.1; done; [ -e '$TEST_TMP/said' ] && exit 1; exit 2"
+  assert_status 1 run_readme_commands --run
+  assert_contains "$OUTPUT" "README.md:2: background block: the wait command exited with code 1"
+  assert_contains "$OUTPUT" "FAKE-COMPOSE-PS-TABLE" "the compose table is not printed"
+  assert_contains "$OUTPUT" "background-says-hello" "the log tail is not printed"
+  [[ ! -e "$TEST_TMP/ran-after" ]] || fail "a block ran after the failed wait"
+}
+
+# Covers: NFR-OPS-02
+test_readme_commands_fails_on_an_unterminated_fence() {
+  new_temp_dir
+  local fence
+  for fence in '```sh' '```text'; do
+    rm -f "$TEST_TMP"/ran-*
+    write_readme <<EOF
+\`\`\`sh
+touch @TMP@/ran-first
+\`\`\`
+
+$fence
+touch @TMP@/ran-second
+EOF
+    assert_status 1 run_readme_commands --run
+    assert_contains "$OUTPUT" "README.md:5: unterminated code fence"
+    [[ ! -e "$TEST_TMP/ran-first" ]] || fail "a block ran in a README with an unterminated fence"
+  done
+}
+
+# Covers: NFR-OPS-02
+test_readme_commands_rejects_bad_usage_with_exit_2() {
+  new_temp_dir
+  write_readme <<'EOF'
+```sh
+true
+```
+EOF
+  assert_status 2 "$readme_commands"
+  assert_contains "$OUTPUT" "Usage:"
+  assert_status 2 "$readme_commands" --bogus "$TEST_TMP/README.md"
+  assert_contains "$OUTPUT" "Usage:"
+  assert_status 2 "$readme_commands" --check --run "$TEST_TMP/README.md"
+  assert_status 2 "$readme_commands" --check "$TEST_TMP/README.md" "$TEST_TMP/README.md"
+  assert_status 2 "$readme_commands" --check "$TEST_TMP/missing.md"
+  assert_contains "$OUTPUT" "cannot read"
+  assert_status 0 "$readme_commands" --check "$TEST_TMP/README.md"
+}
+
+# write_background_readme: a README whose only block is a background `true`.
+write_background_readme() {
+  write_readme <<'EOF'
+<!-- ci: background -->
+```sh
+true
+```
+EOF
+}
+
+# Covers: NFR-OPS-02
+test_readme_commands_default_wait_reads_both_compose_json_formats() {
+  new_temp_dir
+  write_background_readme
+  mkdir -p "$TEST_TMP/docker"
+  printf '%s\n' db api seed >"$TEST_TMP/docker/services"
+  local format
+  for format in lines array; do
+    if [[ "$format" == lines ]]; then
+      cat >"$TEST_TMP/docker/ps.json" <<'EOF'
+{"Service":"db","State":"running","Health":"healthy","ExitCode":0}
+{"Service":"api","State":"running","Health":"","ExitCode":0}
+{"Service":"seed","State":"exited","Health":"","ExitCode":0}
+EOF
+    else
+      cat >"$TEST_TMP/docker/ps.json" <<'EOF'
+[{"Service":"db","State":"running","Health":"healthy","ExitCode":0},
+ {"Service":"api","State":"running","Health":"","ExitCode":0},
+ {"Service":"seed","State":"exited","Health":"","ExitCode":0}]
+EOF
+    fi
+    assert_status 0 run_readme_commands --run
+    assert_contains "$OUTPUT" "every service is up" "compose ps output in the $format format"
+  done
+}
+
+# Covers: NFR-OPS-02
+test_readme_commands_default_wait_fails_at_once_on_an_unhealthy_or_failed_service() {
+  new_temp_dir
+  write_background_readme
+  mkdir -p "$TEST_TMP/docker"
+  printf '%s\n' db api >"$TEST_TMP/docker/services"
+  export README_WAIT_TIMEOUT=30
+  export README_WAIT_INTERVAL=0.2
+
+  # The api is still starting, so the verdict is "pending", but the db is unhealthy.
+  cat >"$TEST_TMP/docker/ps.json" <<'EOF'
+{"Service":"api","State":"running","Health":"starting","ExitCode":0}
+{"Service":"db","State":"running","Health":"unhealthy","ExitCode":0}
+EOF
+  assert_status 1 run_readme_commands --run
+  assert_contains "$OUTPUT" "service db is unhealthy"
+  assert_not_contains "$OUTPUT" "timed out"
+
+  cat >"$TEST_TMP/docker/ps.json" <<'EOF'
+{"Service":"db","State":"running","Health":"healthy","ExitCode":0}
+{"Service":"api","State":"exited","Health":"","ExitCode":3}
+EOF
+  assert_status 1 run_readme_commands --run
+  assert_contains "$OUTPUT" "service api exited with code 3"
+  assert_not_contains "$OUTPUT" "timed out"
+}
+
+# Covers: NFR-OPS-02
+test_readme_commands_default_wait_times_out_while_a_service_has_no_container() {
+  new_temp_dir
+  write_background_readme
+  mkdir -p "$TEST_TMP/docker"
+  printf '%s\n' db api >"$TEST_TMP/docker/services"
+  # The db is healthy, the api container is not created yet: that is not "all healthy".
+  cat >"$TEST_TMP/docker/ps.json" <<'EOF'
+{"Service":"db","State":"running","Health":"healthy","ExitCode":0}
+EOF
+  export README_WAIT_TIMEOUT=1
+  export README_WAIT_INTERVAL=0.2
+  assert_status 1 run_readme_commands --run
+  assert_contains "$OUTPUT" "timed out after 1s"
+  assert_contains "$OUTPUT" "api (no container yet)"
+  assert_contains "$OUTPUT" "FAKE-COMPOSE-PS-TABLE"
+}
+
+# Covers: NFR-OPS-02
+test_readme_commands_default_wait_fails_when_the_background_block_dies() {
+  new_temp_dir
+  write_readme <<'EOF'
+<!-- ci: background -->
+```sh
+echo boom-from-the-block
+exit 4
+```
+EOF
+  export README_WAIT_TIMEOUT=30
+  export README_WAIT_INTERVAL=0.2
+  assert_status 1 run_readme_commands --run
+  assert_contains "$OUTPUT" "the block exited with code 4 before the services were up"
+  assert_contains "$OUTPUT" "boom-from-the-block" "the log tail is not printed"
+  assert_not_contains "$OUTPUT" "timed out"
+}
