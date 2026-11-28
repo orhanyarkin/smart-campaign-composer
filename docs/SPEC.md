@@ -1,9 +1,17 @@
 # Smart Campaign Composer: Specification
 
-Version 1, 2026-11-28. Requirements source: `docs/CASE.md`. Security rules:
+Version 2, 2026-11-28. Requirements source: `docs/CASE.md`. Security rules:
 `.claude/claude-security-guidance.md`. The decisions here come from the spec interview
-(`ai-sessions/01-spec`). If this spec and the code disagree, fix one of them in the same
-change.
+(`ai-sessions/01-spec`). Version 2 comes from the planning session
+(`ai-sessions/02-plan`) and adds:
+- the stack (D-11);
+- the UI foundation with light and dark themes (FR-UI-01, FR-UI-02);
+- accessibility (NFR-A11Y-01) and the ui-taste skill (TOOL-08);
+- bounds on LLM requests and time, with a visible elapsed time and cancel (FR-AUD-11,
+  FR-CNT-09, FR-LLM-03).
+ Decisions with their alternatives are in
+`DECISIONS.md`; the delivery order is in `docs/PLAN.md`. If this spec and the code
+disagree, fix one of them in the same change.
 
 ## 1. Traceability rules
 - IDs: `FR-<AREA>-NN` functional, `NFR-<AREA>-NN` non-functional, `TOOL-NN` Claude Code
@@ -85,7 +93,9 @@ gives the reason. trace-check enforces this, as described in §1.
 ### 4.1 Steps (UI in Turkish)
 1. **Brief:** the marketer writes 1-2000 runes. The campaign is `draft`.
 2. **Audience:** "Kitleyi çıkar" makes Claude return a rule, which the backend validates.
-   The screen shows:
+   While Claude works, the elapsed time shows, and "İptal" stops the request. The screen
+   then shows (plus a small note with the attempt count, such as "2. denemede
+   doğrulandı"):
    - the rule as plain Turkish;
    - the window start and end in the display zone;
    - the count per channel (consent applied) and the "as of" time.
@@ -95,6 +105,8 @@ gives the reason. trace-check enforces this, as described in §1.
    - Fields fill live, each with a counter (worst-case render) and SMS segment info.
    - A "Doğrulanıyor" badge shows, and approval is locked.
    - On failure, field errors show in red and "Yeniden deneniyor 2/3" restarts the stream.
+   - The panel always shows the attempt number and the elapsed time against the stage
+     limit (for example "Deneme 2/3 · 1:12 / 3:00"). "İptal" stops the generation.
    - On success the campaign is `content_ready`.
 4. **Review:** a preview renders with the longest name and the fallback name. The
    marketer may edit, and every save is validated again by the backend.
@@ -165,8 +177,10 @@ by one newline.
 - **Layout:**
   - `backend/cmd/{api,worker,mockprovider,seed,eval}`
   - `backend/internal/{config,clock,store,campaign,segment,content,llm,approval,queue,sender,provider,mockprovider,obs,httpapi,seed}`
-  - `web/src/{views,components,composables,api}` and `web/e2e`
-  - `eval/{cases,results}`, `scripts/`, `.github/workflows/ci.yml`, `.claude/hooks/`
+  - `web/src/{views,components,components/ui,composables,api,styles}` and `web/e2e`
+  - `eval/{cases,results}`, `scripts/`, `.github/workflows/ci.yml`, `.claude/hooks/`,
+    `.claude/skills/`
+- **Stack:** see D-11 in `DECISIONS.md`.
 - **Tables:** `users`, `user_events`, `cities`, `campaigns`, `generations` (with
   attempts), `approvals`, `deliveries` (also the queue), `worker_heartbeat`,
   `channel_state`.
@@ -303,6 +317,23 @@ by one newline.
   `ApprovalPanel preselects requested channels`
 - Code: `internal/campaign`, `web/src/components/ApprovalPanel.vue`
 
+**FR-AUD-11 The audience request shows elapsed time, can be cancelled, and reports its
+attempts.**
+- Accept:
+  - While the audience call runs, the panel shows the elapsed time against the stage
+    limit (FR-LLM-03).
+  - "İptal" aborts the request. The backend cancels the LLM call, and the campaign
+    stays in `draft` with no rule.
+  - The audience call does not stream, so the attempt number is not shown while it
+    runs.
+  - The response carries the number of attempts the rule needed (`attempts`, 1-3). The
+    panel shows it as a small note, for example "2. denemede doğrulandı".
+- Tests: `TestAudience_CancelStopsLLMCallAndKeepsCampaignDraft`,
+  `TestAudienceAPI_ReturnsAttemptsUsed`, vitest
+  `AudiencePanel shows elapsed time and cancels the request`, vitest
+  `AudiencePanel shows the attempt count as a note`
+- Code: `internal/campaign`, `web/src/components/AudiencePanel.vue`
+
 ### 6.3 Content (FR-CNT)
 **FR-CNT-01 Content is structured JSON, decoded strictly.**
 - Accept:
@@ -420,9 +451,17 @@ by one newline.
     without a link.
   - Approval stays locked until `validated`.
   - A client disconnect cancels the LLM call.
+  - Progress and cancel:
+    - The `attempt` event also carries the stage time limit (FR-LLM-03).
+    - The panel shows the attempt number and the elapsed time against that limit.
+    - "İptal" closes the stream, so the backend cancels the LLM call. The campaign goes
+      back to `audience_ready` with no content.
 - Tests: `TestContentStream_EmitsFieldDeltasThenValidated`,
   `TestContentStream_EmitsInvalidThenNextAttempt`,
   `TestContentStream_ClientDisconnectCancelsLLMCall`,
+  `TestGeneration_CancelLeavesCampaignWithoutContent`, vitest
+  `ContentEditor shows attempt number and elapsed time`, vitest
+  `ContentEditor cancel stops the stream`,
   `TestIncrementalJSON_ExtractsDeltasAcrossChunkBoundaries` (escaped quotes and
   `\u` escapes split across chunks), vitest
   `ContentEditor keeps approve disabled until validated`
@@ -744,12 +783,23 @@ by one newline.
   - The fixed prompt prefix carries `cache_control`. The app and the eval share this
     adapter, so the app gets caching too. The brief and other per-campaign data come
     after the cached prefix.
+  - The adapter uses the official Go SDK (`anthropic-sdk-go/v2`, D-11). Its retry count
+    and request timeout are always set from config, never left at the SDK defaults:
+    `LLM_MAX_RETRIES` (default 2), and the request timeout is the call's FR-LLM-03
+    deadline.
+  - Request bound: SDK retries happen inside one attempt and never start a repair
+    attempt (FR-CNT-08). So one stage makes at most `3 × (1 + LLM_MAX_RETRIES)` HTTP
+    requests (9 by default) and gets at most 3 billed responses. Requests that fail
+    with 429, 5xx or a connection error are assumed not to be billed (assumption).
+    README states the bound, and the eval estimate prints it (EVAL-01).
 - Tests: `TestConfig_DefaultsToMockLLMWithoutKey`,
   `TestConfig_AnthropicProviderWithoutKeyFailsFast`,
   `TestConfig_EachCallUsesItsOwnModelAndEffort`,
   `TestConfig_RejectsUnsupportedModelOrEffort`,
   `TestAnthropicAdapter_SendsStructuredOutputSchemaModelAndEffort`,
   `TestAnthropicAdapter_RecordsUsageAndLatencyPerAttempt`,
+  `TestAnthropicAdapter_UsesConfiguredRetriesAndTimeout`,
+  `TestGeneration_HTTPRequestsPerStageAreBounded`,
   `TestMockLLM_DemoModeHandlesSampleBrief`
 - Code: `internal/llm/{anthropic,mock}`
 
@@ -763,9 +813,16 @@ by one newline.
 - Code: `internal/llm/prompts`
 
 **FR-LLM-03 LLM timeouts.**
-- Accept: audience 60 s, content 120 s (configurable). A timeout -> controlled error
-  `llm_timeout`.
-- Tests: `TestGeneration_TimeoutReturnsControlledError`
+- Accept:
+  - Per attempt: audience 60 s, content 120 s (configurable). The deadline covers one
+    attempt, including its SDK retries.
+  - Per stage: `LLM_STAGE_TIMEOUT` (default 180 s) caps the total time of a stage,
+    across all attempts. An attempt gets whichever is shorter: its own deadline or the
+    time left in the stage.
+  - Either timeout -> controlled error `llm_timeout`.
+- Tests: `TestGeneration_TimeoutReturnsControlledError`,
+  `TestGeneration_SDKRetriesShareTheAttemptDeadline`,
+  `TestGeneration_StageTimeoutCapsTotalTimeAcrossAttempts`
 - Code: `internal/llm`
 
 ### 6.8 Tracking (FR-OBS)
@@ -814,6 +871,42 @@ by one newline.
   `TestSeed_RerunDoesNotDuplicate`
 - Code: `internal/seed`
 
+### 6.10 UI foundation (FR-UI)
+**FR-UI-01 One visual foundation for every view.**
+- Why: each slice adds screens. Without a shared base, each one would invent its own
+  colours, spacing and buttons.
+- Accept:
+  - Slice 1 sets up the foundation from the project ui-taste skill (TOOL-08), and every
+    later slice uses it.
+  - Design tokens live in one file, `web/src/styles/tokens.css`, as CSS custom
+    properties: colour (OKLCH), type scale, spacing, radius, elevation, and motion
+    durations and easing.
+  - The colour tokens are designed for both a light and a dark theme from the start
+    (FR-UI-02). Components use semantic tokens (surface, text, accent, status), never a
+    theme-specific value.
+  - Shared components live in `web/src/components/ui/`, for example Button, Field,
+    Badge, Panel, Tile, Counter, Banner, and Dialog on the native `<dialog>`. Views
+    compose them and do not restyle them.
+  - No UI component library (D-11).
+  - A colour, font, spacing or duration literal outside `tokens.css` fails the check.
+- Tests: vitest `styles use only design tokens outside tokens.css`
+- Code: `web/src/styles/`, `web/src/components/ui/`
+
+**FR-UI-02 Light and dark themes, following the system with a manual toggle.**
+- Accept:
+  - With no stored choice, the theme follows `prefers-color-scheme`. It also follows
+    the system setting when that changes while the page is open.
+  - A toggle button in the header switches between light and dark.
+    - The choice is stored in the browser and wins over the system setting.
+    - It is keyboard-operable and has an accessible name and `aria-pressed`.
+  - The theme is applied before the first paint, so no flash of the wrong theme.
+  - The contrast checks run for both themes (NFR-A11Y-01).
+  - README screenshots use the light theme only (A-33).
+- Tests: vitest `theme follows system preference until the user picks one`, vitest
+  `ThemeToggle switches theme and remembers the choice`
+- Code: `web/src/styles/tokens.css`, `web/src/composables/useTheme.ts`,
+  `web/src/components/ui/ThemeToggle.vue`, `web/index.html`
+
 ## 7. Non-functional requirements
 ### 7.1 Reliability (NFR-REL)
 **NFR-REL-01 Controlled errors.**
@@ -842,10 +935,17 @@ by one newline.
 - Code: `cmd/worker`, `internal/sender`
 
 **NFR-REL-04 Startup is idempotent.**
-- Accept: migrations and the seed can be re-run safely, and `docker compose up` twice
-  works.
-- Tests: `TestMigrations_ApplyTwiceIsNoop`, `TestSeed_RerunDoesNotDuplicate`
-- Code: `internal/store`, `internal/seed`
+- Accept:
+  - Migrations and the seed can be re-run safely, and `docker compose up` twice works.
+  - Migrations use our own small runner (D-11):
+    - each migration runs in its own transaction, so a failed one leaves nothing
+      behind;
+    - every applied migration is recorded with a checksum, and an applied file that
+      changed later fails startup;
+    - forward only, with no down migrations.
+- Tests: `TestMigrations_ApplyTwiceIsNoop`, `TestMigrations_FailedMigrationLeavesNoChanges`,
+  `TestMigrations_ChangedAppliedFileFailsStartup`, `TestSeed_RerunDoesNotDuplicate`
+- Code: `internal/store/migrate`, `internal/seed`
 
 **NFR-REL-05 Dependency outages.**
 - Accept:
@@ -978,10 +1078,35 @@ by one newline.
 
 **NFR-OPS-05 Every `.claude` setting earns its place.**
 - Accept:
-  - Each setting under `.claude/` has a stated purpose, a test or proof (TOOL-01..07),
+  - Each setting under `.claude/` has a stated purpose, a test or proof (TOOL-01..08),
     and a row in the README "AI tooling" table.
   - A setting with no use is removed, not kept for show.
 - Proof: `README.md#AI tooling`
+
+### 7.6 Accessibility (NFR-A11Y)
+**NFR-A11Y-01 Keyboard, focus, live regions, contrast and motion.**
+- Accept:
+  - Every step of the happy path works with the keyboard alone. Focus order follows
+    the visual order.
+  - Keyboard focus is always visible, through a `:focus-visible` ring defined in the
+    tokens.
+  - Screen-reader announcements use `aria-live="polite"`:
+    - Streamed fields announce state changes (attempt started, field complete, errors,
+      validated), not every delta.
+    - The dashboard announces totals at most once every 5 s.
+  - Contrast meets WCAG 2.2 level AA (§13):
+    - at least 4.5:1 for text, and 3:1 for large text;
+    - at least 3:1 for UI components and the focus ring.
+    - A test computes the contrast of every foreground/background token pair in use, in
+      both themes.
+  - Transitions explain a change and stay short. Under
+    `prefers-reduced-motion: reduce`, every motion duration token is 0.
+- Tests: vitest `token colour pairs meet WCAG AA contrast in both themes`, vitest
+  `motion durations are zero under reduced motion`, vitest
+  `ContentEditor announces attempt and validation through aria-live`, vitest
+  `Dashboard announces totals through a throttled live region`, e2e
+  `marketer completes sample brief with keyboard only`
+- Code: `web/src/styles/tokens.css`, `web/src/components/ui/`, `web/e2e`
 
 ## 8. Claude Code setup (TOOL)
 Every item here is listed in the README "AI tooling" table, with what it does and how it
@@ -1040,6 +1165,21 @@ is verified.
 **TOOL-07 The security guidance stays in sync.**
 - Accept: `.claude/claude-security-guidance.md` matches §7.3 and stays under 8 KB.
 - Tests: `test_security_guidance_under_8kb`
+
+**TOOL-08 Project skill `ui-taste`, adapted to Vue.**
+- Accept:
+  - `.claude/skills/ui-taste/SKILL.md` is the user's ui-taste skill, adapted to this
+    project:
+    - the React library map is replaced by Vue built-ins (`<Transition>`) and plain CSS;
+    - the landing-page and signature-effect parts are dropped, since this app has only
+      data screens;
+    - the NFR-A11Y-01 rules are added.
+  - The reference screenshots of third-party sites in the original skill are not copied
+    into the repo.
+  - Token names and values in the skill, for both themes, match
+    `web/src/styles/tokens.css`. A test fails when they drift.
+- Tests: `test_ui_taste_skill_tokens_match_web_tokens` (runs in `make test`)
+- Code: `.claude/skills/ui-taste/`, `scripts/test/`
 
 ## 9. Deliverables and evaluation
 **DEL-01 `docker compose up` with seed data and the mock provider.** Proof:
@@ -1101,18 +1241,25 @@ is verified.
 **EVAL-01 `make eval` compares models, then effort levels, within a budget.**
 - Accept:
   - **Phase 1 (model), the default run:** `make eval`, which equals
-    `MODELS="claude-opus-5-5 claude-sonnet-5-5 claude-haiku-5-5" EFFORTS=default
+    `MODELS="claude-haiku-5-5 claude-sonnet-5-5 claude-opus-5-5" EFFORTS=default
     REPEAT=1`.
     - Each model runs at its own default effort (§13).
+    - Models run from the cheapest to the most expensive, so a cap stop loses only the
+      rest of the most expensive model.
     - `make` takes variables, not `--flags`.
   - **Phase 2 (effort):** only for each call's phase-1 winner, run
     `make eval MODELS=<winner> EFFORTS="low medium high"`, skipping the level phase 1
     already ran.
   - **Cost cap:**
-    - Before any call, the tool prints the planned call count and a cost estimate.
-    - It does not start if the estimate exceeds `EVAL_MAX_USD` (default 5).
-    - It stops mid-run as soon as actual spend reaches the cap, and writes a partial
-      result marked as such.
+    - Before any call, the tool prints the planned call count and two estimates:
+      - the expected cost, with one attempt per call;
+      - the worst-case bound, with every call using all 3 repair attempts and the
+        FR-LLM-01 request bound. Failed transport requests are assumed not to be billed
+        (assumption).
+    - It does not start if the expected estimate exceeds `EVAL_MAX_USD` (default 5).
+      The worst-case bound is printed, not gated, because it would block phase 1.
+    - It stops mid-run as soon as actual spend reaches the cap. Every result finished up
+      to that point is written to the results file, marked partial, so no spend is lost.
     - It also needs `YES=1` to start.
   - **Prompt caching:** the fixed prefix (system prompt plus field catalog) carries
     `cache_control`. It is above the 512-token minimum on all three models (§13). The
@@ -1142,8 +1289,10 @@ is verified.
   - It is not in CI, and the README says why.
 - Tests: `TestEval_ExitsWithClearErrorWithoutAPIKey`,
   `TestEval_StopsWithoutConfirmationAfterPrintingEstimate`,
+  `TestEval_EstimatePrintsExpectedCostAndWorstCaseBound`,
   `TestEval_DoesNotStartWhenEstimateExceedsMaxCost`,
   `TestEval_StopsMidRunWhenSpendReachesCapAndMarksPartial`,
+  `TestEval_RunsModelsFromCheapestToMostExpensive`,
   `TestEval_DefaultRunUsesEachModelsDefaultEffort`,
   `TestEvalCost_UsesPriceTableAndRealUsageIncludingCache`,
   `TestEvalReport_HasAccuracyLatencyTokensAndCostPerConfig`,
@@ -1202,9 +1351,12 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
 ## 11. Assumptions (for approval)
 - **A-01 Database:** Postgres (current stable) is both the database and the queue.
 - **A-02 Backend layout:** Go 1.27, one module in `backend/`. api and worker are
-  separate processes; one worker instance.
+  separate processes; one worker instance. Libraries: stdlib `net/http`, pgx v5, our own
+  migration runner and queue, `anthropic-sdk-go/v2`, Prometheus `client_golang`
+  (D-11).
 - **A-03 Frontend:** Vue 3 + Vite + TypeScript, `<script setup>`. No chart library:
-  tiles and progress bars only.
+  tiles and progress bars only. No UI component library and no Pinia; vue-router 4
+  (D-11).
 - **A-04 Language:** the UI text is Turkish; everything in the repo is English.
 - **A-05 LLM calls:**
   - Two calls, both with structured outputs (`output_config.format`) and no tools:
@@ -1301,6 +1453,9 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
   - Phase 2: 2 more efforts for the winner, 104 calls. About $4.2 if Opus wins, $2 for
     Sonnet, $0.1 for Haiku.
   - Worst case is about $8 in total. `EVAL_MAX_USD=5` caps each run.
+  - These figures assume one attempt per call. If every call used all 3 repair
+    attempts, phase 1 alone would cost about $10.5. That is why the start check uses
+    the expected estimate and the mid-run cap is the hard limit (EVAL-01).
   - `REPEAT=1` throughout. With 26 samples, p95 latency is noisy, and the report says so.
     `REPEAT=3` stays possible only if the budget allows.
 - **A-31 Ports:** web 8080 (UI plus the `/api` and `/r/` proxy), api 8081, worker 8082
@@ -1308,6 +1463,8 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
 - **A-32 Spec location:** the spec lives at `docs/SPEC.md`.
 - **A-33 Screenshots:**
   - Playwright `toHaveScreenshot` runs in the pinned Playwright image.
+  - Screenshots use the light theme only (`colorScheme: 'light'`), so the README images
+    show a single theme.
   - Dynamic elements (times, ids) carry `data-dynamic` and are hidden through
     `stylePath` CSS. Playwright's `mask` is not used, because it paints boxes into the
     baseline and the README would show them.
@@ -1395,6 +1552,7 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
   skill that runs the eval when prompts change. Added only when needed.
 - **S-17 More browser E2E** beyond the single happy path.
 - **S-18 Prompt caching:** accepted into core (FR-LLM-01, EVAL-01).
+- **S-19 Dark theme:** accepted into core as FR-UI-02.
 
 ## 13. Research notes (for README; checked 2026-11-28)
 **Idempotency on send APIs**
@@ -1474,6 +1632,13 @@ https://mevzuat.gov.tr/anasayfa/MevzuatFihristDetayIframe?MevzuatNo=20914&Mevzua
 - CASE: Insider One customers send SMS and email to "milyonlarca kişiye" every day
   (`docs/CASE.md`).
 
+**Accessibility (checked 2026-11-28)**
+- WCAG 2.2, level AA (https://www.w3.org/TR/WCAG22/):
+  - 1.4.3 Contrast (Minimum): text at least 4.5:1, large text at least 3:1.
+  - 1.4.11 Non-text Contrast: UI components and their states at least 3:1 against
+    adjacent colours.
+  - 2.4.7 Focus Visible: keyboard-operable UI has a visible focus indicator.
+
 ## 14. CASE coverage
 | CASE item | IDs |
 |---|---|
@@ -1487,6 +1652,8 @@ https://mevzuat.gov.tr/anasayfa/MevzuatFihristDetayIframe?MevzuatNo=20914&Mevzua
 | SMS 160 / subject 80 | FR-CNT-03 |
 | `{{first_name}}` | FR-CNT-02, FR-CNT-04, FR-CNT-05 |
 | (Beyond CASE) legal footer, unsubscribe, SMS short link | FR-CNT-14, FR-CNT-15, FR-CNT-16 |
+| (Beyond CASE) shared UI foundation, themes, accessibility | FR-UI-01, FR-UI-02, NFR-A11Y-01, TOOL-08 |
+| (Beyond CASE) elapsed time and cancel during LLM calls | FR-AUD-11, FR-CNT-09, FR-LLM-03 |
 | Claude API key from `.env`, model choice | FR-LLM-01, EVAL-01..03 |
 | Async queue, 100/s per channel | FR-SND-01, FR-SND-02 |
 | No duplicate message, retry strategy | FR-SND-03, FR-SND-06..08, NFR-REL-02 |

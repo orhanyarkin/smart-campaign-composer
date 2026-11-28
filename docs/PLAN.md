@@ -1,0 +1,394 @@
+# Delivery plan
+
+Version 1, 2026-11-28, from the planning session (`ai-sessions/02-plan`). Requirements
+are in `docs/SPEC.md` and decisions in `DECISIONS.md`. This file only says in which
+order the work is done, what each slice closes, and when a slice counts as done.
+
+## 1. Rules
+- **Vertical slices.** Each slice ends with something that works end to end, from the
+  UI or API down to the database and back. Slice 0 is the walking skeleton.
+- **Order.** CASE's evaluation weights were removed from `docs/CASE.md`, so the order
+  does not guess at points. It follows what CASE does say, then risk and dependency:
+  - the AI requirements are "the most important part" of the case;
+  - the core flow must be solid before anything else;
+  - within that, the riskiest work goes first.
+- **One closing slice per ID.** Every SPEC ID closes in exactly one slice ("Closes").
+  Earlier slices may lay groundwork for it ("Starts"). A script check found no ID
+  missing, duplicated or unknown.
+- **README "Not done" is a burn-down list.**
+  - Slice 0 lists every open ID with "planned: S<n>", and each slice removes its own.
+  - So trace-check runs in CI from slice 0, and README is accurate at every commit.
+  - Whatever is still listed at delivery is the honest "Not done" list (SPEC §2.3).
+- **Closing slice = where the last proving test can run.** Some IDs are mostly built in
+  one slice but close in a later one, because one of their tests needs later code. For
+  example, FR-BRF-02's "edit after approval -> 409" needs the approval from S4.
+- **One visual foundation.** Slice 1 sets up the design tokens for the light and dark
+  themes, the shared components and the project ui-taste skill (FR-UI-01, FR-UI-02,
+  TOOL-08). From then on:
+  - every view uses them, and no slice invents its own style;
+  - every UI change goes through the ui-taste skill;
+  - accessibility (NFR-A11Y-01) is part of every UI slice, not a final pass.
+- **Sessions.** One Claude Code session per slice, exported as `ai-sessions/NN-<name>`.
+  This session is `02-plan`. A slice that spills over continues in `NNb-<name>`.
+- **Bonuses** start only after the core gate (SPEC §10): every §6-§9 ID passes
+  trace-check or is in README "Not done" with a reason, and CI is green on `main`.
+- **Keep the documents in sync.** A changed decision is edited in `DECISIONS.md` in the
+  same change, and SPEC "Code" paths are updated when the code lands.
+
+## 2. Definition of done (every slice)
+1. `make verify` is green: lint, typecheck, `make test` with `-race`, trace-check, and
+   the smoke run (compose up, API happy path, e2e, down).
+2. CI is green on `main`.
+3. Every test named under the slice's IDs exists, carries `Covers:`, and passes.
+   Validators have both `Accepts…` and `Rejects…` tests (NFR-TST-02).
+4. README "Not done" no longer names the slice's IDs. README sections for the slice are
+   updated, and outside-world claims carry a source and checked date, or "(assumption)".
+5. From slice 1 on, the e2e happy path is extended to the slice's new end point.
+6. The slice's demo works from a clean `docker compose up`.
+7. The session is exported, `scripts/scrub-sessions --fix` then `--check` is clean, and
+   the export is committed.
+
+## 3. Slices
+
+| # | Slice | Session | Closes |
+|---|---|---|---|
+| — | Plan, decisions, SPEC v2 | `02-plan` | DEL-04 |
+| S0 | Walking skeleton | `03-skeleton` | 21 IDs |
+| S1 | Audience and UI foundation | `04-audience` | 18 IDs |
+| S2 | Streamed, validated content | `05-content` | 13 IDs |
+| S3 | Eval and model choice | `06-eval` | 3 IDs |
+| S4 | Review, edit, approve | `07-approval` | 11 IDs |
+| S5 | Send, happy path | `08-send` | 11 IDs |
+| S6 | Failures and recovery | `09-failures` | 11 IDs |
+| S7 | Live dashboard | `10-dashboard` | 5 IDs |
+| S8 | Delivery check | `11-delivery` | 3 IDs |
+| B-1 | Scheduled send | `12-bonus-schedule` | B-1 |
+| B-2 | Content in the user's language | `13-bonus-language` | B-2 |
+| B-3 | A/B variants | `14-bonus-ab` | B-3 |
+
+### S0 Walking skeleton (`03-skeleton`)
+- **Builds:**
+  - Compose services: `db`, `migrate`, `seed` (job skeleton), `api`, `worker`,
+    `mock-provider` (health only for now), and `web` (nginx proxying `/api` and `/r/`
+    with buffering off). Plus the `test` profile and healthchecks. Defaults use
+    `${VAR:-default}`, so no `.env` is needed.
+  - Backend:
+    - config (env, validation, no secret defaults), `clock`, and `obs` (slog JSON,
+      `/healthz`, `/readyz`, `/metrics` with the HTTP series);
+    - the API error envelope and panic recovery;
+    - the pgx pool;
+    - our own migration runner: checksum, one transaction per file, advisory lock,
+      forward only (D-11).
+  - Web: Vite + Vue + TypeScript with vue-router 4.
+    - A plain status page reaches the API through nginx; slice 1 restyles it.
+    - vitest, ESLint (`vue/no-v-html` at error), vue-tsc and Prettier.
+    - A first Playwright test.
+  - Makefile targets: `test` (everything in containers), `lint`, `typecheck`, `trace`,
+    `smoke`, `verify`.
+  - Scripts:
+    - `scripts/trace-check`, with the README "Not done" burn-down;
+    - `scripts/readme-commands`;
+    - `scripts/scrub-sessions` with `scrub-allowlist.txt`;
+    - shell tests.
+  - CI jobs: `lint`, `test`, `security`, `trace` and `readme-smoke` (with e2e).
+    - `security` runs gitleaks (including `ai-sessions/`), govulncheck and npm audit.
+    - Every action is pinned by SHA, and permissions are `contents: read`.
+    - There are no secrets, and `scrub-sessions --check` runs.
+  - `.claude` hooks: `block-env-bash.sh` and `format.sh`, with their tests, wired into
+    `settings.json`.
+  - CLAUDE.md gets Commands, Layout, and "run `make verify` before saying a task is
+    done".
+  - README skeleton: setup, the "AI tooling" table, and the "Not done" burn-down.
+  - `.env.example` lists every key known so far.
+  - Slice 0 also scrubs the existing exports 00-02.
+- **Closes:** DEL-01, DEL-02, DEL-05, DEL-06, DEL-07, NFR-CON-01, NFR-TST-01, NFR-TST-03,
+  NFR-TST-04, NFR-OPS-01, NFR-OPS-02, NFR-OPS-03, NFR-SEC-02, NFR-SEC-04, NFR-REL-01,
+  FR-OBS-03, TOOL-01, TOOL-02, TOOL-03, TOOL-06, TOOL-07.
+- **Starts:** NFR-REL-04 (migration tests), FR-OBS-02 (HTTP series), TOOL-05 (the
+  `verify` target), DEL-03, TOOL-04 and NFR-OPS-05 (the README tables).
+- **Done when:**
+  - On a clean clone, `docker compose up` brings every service healthy within 5
+    minutes.
+  - `http://localhost:8080` shows the status page, which reaches the database through
+    nginx and the API.
+  - All five CI jobs are green.
+  - `scrub-sessions --check` is clean on exports 00-02.
+  - The hook tests and the `TestMigrations_*` tests pass.
+- **Retires:** setup, CI and hook problems that would otherwise block every later
+  slice.
+- **Checkpoint:** after S0, decide whether the independent reviewer agent (S-16) is
+  needed. It is added only on a real need.
+
+### S1 Audience and UI foundation (`04-audience`)
+- **Builds:**
+  - UI foundation, first:
+    - `.claude/skills/ui-taste/` adapted to Vue (TOOL-08), with `tokens.css` (FR-UI-01);
+    - colour tokens designed for light and dark from the start, following the system
+      preference, with a header toggle (FR-UI-02);
+    - the shared components in `web/src/components/ui/`;
+    - the focus ring, the reduced-motion tokens, the contrast test for both themes and
+      the token-literal check.
+    - The S0 status page moves onto the tokens.
+  - Brief: create (`Idempotency-Key`, 1-2000 runes), and edit back to `draft`.
+  - Seed: 5,000 deterministic users, users A-D and the other edge cases, and re-anchoring
+    on every start.
+  - LLM:
+    - the provider interface and the mock (scripted and demo modes);
+    - the Anthropic adapter on SDK v2: non-streaming, structured outputs, effort,
+      `cache_control`, usage, and explicit retries and timeout;
+    - the prompts, the generic repair loop, and the timeouts: per attempt, plus the
+      180 s stage cap.
+  - Segment:
+    - strict decode, whitelist validation, and compilation to bound SQL;
+    - the consent filter added by code;
+    - the plain-Turkish description and the catalog endpoint;
+    - the unsupported-criteria block;
+    - preview counts per channel, with the window shown in `DISPLAY_TZ`.
+  - UI:
+    - the brief form;
+    - `AudiencePanel`, with the elapsed time and "İptal" while Claude works, and a
+      small note with the attempt count once the rule is validated;
+    - requested channels are stored.
+- **Closes:** FR-BRF-01, FR-AUD-01, FR-AUD-02, FR-AUD-03, FR-AUD-04, FR-AUD-05,
+  FR-AUD-06, FR-AUD-07, FR-AUD-08, FR-AUD-09, FR-AUD-11, FR-SEED-01, FR-LLM-03,
+  FR-CNT-08, NFR-REL-04, FR-UI-01, FR-UI-02, TOOL-08.
+- **Starts:**
+  - FR-BRF-02 (edit back to `draft`), FR-AUD-10 (requested channels stored), and
+    FR-LLM-01 and FR-LLM-02 (adapter and prompt for the audience call);
+  - NFR-SEC-01 (the audience attack rows) and NFR-REL-05 (LLM down);
+  - NFR-CON-02 (parallel create);
+  - NFR-A11Y-01 (contrast, reduced motion, keyboard on the brief and audience);
+  - NFR-OPS-04 (the e2e test).
+- **Done when:**
+  - The sample brief shows the rule in plain Turkish, the window in Europe/Istanbul,
+    and the count per channel.
+  - A brief with an unsupported criterion is blocked, and the screen shows the catalog.
+  - The A-D tests pass, and a hostile value is bound, never executed.
+  - "İptal" stops a running audience call, and the campaign stays in `draft`.
+  - A scripted mock that fails once shows the note "2. denemede doğrulandı".
+  - The e2e test reaches the counts.
+  - Every colour and duration comes from the tokens, and the contrast test passes in
+    both themes.
+  - The theme follows the system until the marketer picks one, and the toggle remembers
+    the choice.
+- **Retires:** the SQL and consent boundary (the main security surface), and the
+  shared UI base before more screens exist.
+
+### S2 Streamed, validated content (`05-content`)
+- **Builds:**
+  - The content schema, the template variables and the no-suffix rule.
+  - The link and number checks.
+  - The worst-case render limits, with footer and link lengths.
+  - Name normalisation, and SMS segment info from the shared vector file.
+  - The streaming adapter, and the incremental JSON parser feeding the SSE events.
+  - Repair on the stream: `invalid`, then the next attempt.
+  - A client disconnect cancels the call, and a newer generation supersedes the running
+    one.
+  - The SMS budget goes into the prompt, and generation stops early with
+    `sms_budget_too_small`.
+  - UI:
+    - `ContentEditor`: live counters, a "Doğrulanıyor" badge, approval locked until
+      validated, and `aria-live` state announcements;
+    - the attempt number and the elapsed time against the 3-minute stage limit, with
+      "İptal";
+    - `ContentPreview` as plain text.
+- **Closes:** FR-CNT-01, FR-CNT-02, FR-CNT-04, FR-CNT-05, FR-CNT-07, FR-CNT-09, FR-CNT-10,
+  FR-CNT-12, FR-CNT-13, FR-CNT-14, FR-LLM-01, FR-LLM-02, NFR-SEC-01.
+- **Starts:**
+  - FR-CNT-03 (limits; the re-check on the frozen snapshot comes in S4);
+  - FR-CNT-06 (links; the manual-edit path comes in S4);
+  - FR-CNT-15 and FR-CNT-16 (their link lengths are counted);
+  - NFR-CON-02 (parallel generate), NFR-A11Y-01 (the `ContentEditor` live region).
+- **Done when:**
+  - "Mesajları üret" fills the fields live, with counters.
+  - The scripted mock shows invalid -> "Yeniden deneniyor 2/3" -> validated, with the
+    attempt number and the elapsed time on screen.
+  - "İptal" and a disconnect both cancel the LLM call. After a cancel, the campaign is
+    `audience_ready` with no content.
+  - The stage cap ends a slow generation at 3 minutes with `llm_timeout`.
+  - Every NFR-SEC-01 attack row is rejected.
+  - The shared vector file passes in both Go and vitest.
+- **Retires:** the most complex AI part: the incremental parser and the validators.
+
+### S3 Eval and model choice (`06-eval`)
+- **Builds:**
+  - `cmd/eval` and `internal/eval`: deterministic graders and the 26 cases.
+  - `eval/prices.yaml`, with a source and checked date on each entry.
+  - The pre-run estimate (expected cost plus the worst-case bound) and the `YES=1`
+    gate.
+  - Models run cheapest first, and a cap stop saves partial results.
+  - The report.
+- **The user runs** (this spends the user's money and needs the key, so Claude does
+  not run it):
+  - the key goes into `.env`;
+  - then `! make eval YES=1` (phase 1);
+  - then phase 2 for each call's winner.
+  - The total budget is $10, with a $5 cap per run.
+- **Closes:** EVAL-01, EVAL-02, EVAL-03.
+- **Done when:**
+  - `eval/results/<date>.md` is committed.
+  - D-09 is updated: the table, the numbers, a link to the results file, and the status
+    set to accepted.
+  - `.env.example` and the config defaults match, and
+    `TestConfig_DefaultModelsMatchDecisionsRecord` passes.
+  - If no model passes the gates:
+    - prompt fixes go in with their tests;
+    - a re-run happens only within the remaining budget;
+    - otherwise the trade-off is recorded, as A-41 says.
+- **Retires:** the first contact with the real API (does it accept our schemas?), prompt
+  quality against the gates, and a one-shot budget. This is done right after content,
+  while the prompts and validators are fresh.
+
+### S4 Review, edit, approve (`07-approval`)
+- **Builds:**
+  - `PUT content` with `base_content_hash`, through the same validator.
+  - The preview with the longest name and the fallback name.
+  - The approve endpoint:
+    - it takes the content hash and changes state conditionally;
+    - snapshot and deliveries are written in one transaction;
+    - `audience_changed` when a count grew, 422 for an empty frozen audience;
+    - the approval record;
+    - limits are validated again on the frozen snapshot.
+  - The short-link code and the `/r/` redirect, to the stored target only.
+  - Unsubscribe tokens and the unsubscribe endpoint.
+  - `ApprovalPanel` and `ApprovalSummary`: a 409 shows the current content, and both
+    counts are shown.
+- **Closes:** FR-BRF-02, FR-AUD-10, FR-CNT-03, FR-CNT-06, FR-CNT-11, FR-CNT-16,
+  FR-APR-01, FR-APR-03, FR-APR-05, NFR-SEC-05, NFR-TST-02.
+- **Starts:** FR-APR-02 (freeze and atomicity), FR-APR-04 (the routes test), FR-CNT-15
+  (tokens and the endpoint), NFR-CON-02 (parallel edit and approve).
+- **Done when:**
+  - 20 parallel approvals write one snapshot and all return the same approval.
+  - A stale hash gets a 409, and the UI shows the current content.
+  - `/r/{code}?url=https://evil.com` goes only to the stored link.
+  - The unsubscribe page revokes consent idempotently.
+  - The e2e test reaches "approved".
+- **Retires:** concurrency at the irreversible step.
+
+### S5 Send, happy path (`08-send`)
+- **Builds:**
+  - The worker process.
+  - The queue behind the `Queue` interface: claim with SKIP LOCKED, lease, reclaim,
+    `next_attempt_at`.
+  - The per-channel rate limiter.
+  - Per attempt:
+    - consent is checked again inside the claim transaction;
+    - the message is render-checked;
+    - the payload is stored at the first attempt;
+    - the idempotency key is sent through the provider adapter.
+  - Mock provider:
+    - its own per-channel token bucket, answering 429 above it;
+    - dedupe by key, with 422 for a different payload;
+    - the delivery count endpoint.
+  - The campaign moves from `sending` to `completed`, and the campaign view shows the
+    final counts.
+- **Closes:** FR-SND-01, FR-SND-02, FR-SND-05, FR-SND-09, FR-MCK-02, FR-MCK-03,
+  FR-MCK-05, FR-APR-02, FR-APR-04, FR-CNT-15, NFR-CON-02.
+- **Starts:** FR-SND-03 (key and payload), FR-SND-04 (consent at send).
+- **Done when:**
+  - With failures off, 1,000 messages per channel give zero rate-limit 429s and at
+    least 90/s per channel, with at most 100 in any sliding second.
+  - The campaign completes, and the counts equal the frozen total.
+  - An unsubscribe during the send skips the user's remaining email deliveries.
+  - The e2e test reaches "completed".
+- **Retires:** the rate limit and claim concurrency.
+
+### S6 Failures and recovery (`09-failures`)
+- **Builds:**
+  - The mock's seeded failure profile and its control endpoint (behind a flag).
+  - Retry: classification, backoff and both caps.
+  - A 429 pauses the whole channel.
+  - Recovery from accept-then-drop, and from a crash through lease expiry.
+  - Graceful shutdown, and behaviour during DB and provider outages.
+  - The chaos test, and the log PII test across api, worker and mock provider.
+- **Closes:** FR-SND-03, FR-SND-04, FR-SND-06, FR-SND-07, FR-SND-08, FR-MCK-01,
+  FR-MCK-04, NFR-REL-02, NFR-REL-03, NFR-REL-05, NFR-SEC-03.
+- **Done when:**
+  - The chaos test passes: 20% 5xx, 10% 429, 5% drop and 2% 400, with a worker restart.
+    Every delivery ends terminal, each key is delivered at most once, and the counts
+    add up.
+  - Killing the worker in compose during a send still ends with no duplicates.
+  - No seed name, email or phone appears in any log.
+- **Retires:** duplicate sends under failure, the highest technical risk on the send
+  path.
+
+### S7 Live dashboard (`10-dashboard`)
+- **Builds:**
+  - The SSE events endpoint: a snapshot on connect, then updates within 1 s.
+  - Per-channel stats, including retrying, throughput, the 429 count and the pause
+    state.
+  - The worker heartbeat, and a banner when it is stale.
+  - The full metrics series, with the label test.
+  - The dashboard view, built from the shared tiles, with a throttled live region.
+  - The full e2e test, plus a keyboard-only run.
+  - Screenshot baselines in the light theme only (A-33), and `make screenshots`.
+- **Closes:** FR-OBS-01, FR-OBS-02, NFR-OPS-04, TOOL-05, NFR-A11Y-01.
+- **Done when:**
+  - The dashboard updates live, and a reconnect gets a full snapshot.
+  - The stale-heartbeat banner shows.
+  - `/metrics` exposes every required series.
+  - The e2e test passes from brief to completed dashboard, and again with the keyboard
+    only.
+  - Screenshots are deterministic, and CI fails when they are stale.
+  - The `make verify` smoke run covers the full API happy path.
+- **Retires:** a CASE flow step with lower technical risk, so it comes after the risky
+  send work.
+
+### S8 Delivery check (`11-delivery`)
+- **Builds:**
+  - The full README:
+    - setup from a clean clone and a short architecture summary;
+    - "Known limitations" and the final "Not done";
+    - scale notes on RabbitMQ/Kafka and a distributed limiter, each claim with a source
+      or "(assumption)";
+    - notes on auth/SSO/four-eyes, the link shortener, İYS and provider idempotency;
+    - the final "AI tooling" table, the eval instructions, the screenshots and
+      "Sources".
+  - The plugin audit: unused plugins are removed.
+  - The `.claude` audit.
+  - SPEC "Code" paths are updated, and a dry run is made from a fresh clone.
+- **Closes:** DEL-03, TOOL-04, NFR-OPS-05.
+- **Done when:** the core gate (SPEC §10) is met, and the README steps pass
+  `readme-smoke` from a clean clone.
+
+### Bonuses (after the core gate only)
+- B-1 scheduled send (`12-bonus-schedule`), B-2 content in the user's language
+  (`13-bonus-language`), B-3 A/B variants (`14-bonus-ab`).
+- Each is its own slice, with the same definition of done.
+- A bonus that is not done stays in README "Not done".
+
+## 4. Cut order (if time runs short)
+A cut removes a requirement, or a named part of one, together with its tests.
+- SPEC is updated, and README "Not done" names the ID and the reason.
+- If a slice overruns, its item on this list moves out of the slice to the end of the
+  core work. It is cut only if there is still no time.
+- Nothing that is already done gets cut.
+
+Cut first at the top:
+1. B-3 A/B variants.
+2. B-2 content in the user's language.
+3. B-1 scheduled send.
+4. FR-UI-02 dark theme and toggle. The tokens stay semantic and ready for two themes;
+   only the dark values, the toggle and their tests go.
+5. FR-SND-07 whole-channel pause on 429. Fallback: only the affected delivery waits for
+   Retry-After, and the separate cap of 20 stays.
+6. Part of FR-OBS-01: the 10 s throughput tile and the 429 count tile. The status tiles,
+   SSE and the heartbeat banner stay.
+7. Part of FR-CNT-10: the SMS encoding and segment info. The live counters stay.
+8. FR-AUD-10 channel pre-selection. Both channels then come pre-selected.
+9. FR-CNT-16 SMS short link. Fallback: `{{campaign_url}}` only in email, and the SMS copy
+   budget becomes 90 runes.
+
+**Never cut:**
+- the tests of every remaining feature;
+- the backend validators;
+- both consent checks, idempotency and the approval gate;
+- accessibility (NFR-A11Y-01);
+- CI, `make verify`, trace-check and `scrub-sessions`;
+- an honest README "Not done".
+
+## 5. What the user does
+- Export each session to `ai-sessions/NN-<name>`. Claude cannot export a session.
+- Before S3, put the API key in `.env` and run `make eval YES=1` (phase 1, then phase 2).
+- Decide each checkpoint: S-16 after S0, and any cut from §4.
+- Claude commits only when asked.

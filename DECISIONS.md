@@ -1,0 +1,660 @@
+# Decisions
+
+Each entry records one architectural decision: the context, the options considered, the
+choice, why it was made, what it costs, and the spec IDs it shapes. Entries D-01..D-10
+come from the spec interview (`ai-sessions/01-spec`, interview log rounds 1-9). D-11 and
+the budget rules in D-09 come from the planning session (`ai-sessions/02-plan`).
+
+- `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
+  spec differ, the spec is the later decision and wins.
+- A decision changes only through an edit here, in the same change as the code and the
+  spec.
+- The session export keeps the interview answers but not every option text. An option
+  marked *(reconstructed)* is the obvious alternative to the recorded answer, not a
+  quote. An option marked *(not raised)* was not discussed in the interview.
+- Facts about the outside world (API behaviour, prices, regulation, providers) are not
+  repeated here. They are cited in `docs/SPEC.md` §13, checked 2026-11-28. The one
+  exception is D-11: its library versions and maintenance facts name their sources in
+  the entry.
+
+| ID | Decision | Status |
+|---|---|---|
+| D-01 | Queue: a Postgres table, one sender process | accepted |
+| D-02 | Segment rule: a flat, versioned AND list, compiled to bound SQL | accepted |
+| D-03 | LLM output: strict backend validation, bounded repair, streamed but locked | accepted |
+| D-04 | Copy rules: no links, no invented numbers, no suffixed names | accepted |
+| D-05 | Duplicate sends: one idempotency key per recipient and channel | accepted |
+| D-06 | Double approval: approve by content hash, once, in one transaction | accepted |
+| D-07 | Audience frozen at approval: it may narrow, never widen | accepted |
+| D-08 | SMS budget and legal footer | accepted |
+| D-09 | Model selection (provisional) | provisional |
+| D-10 | Tests run in containers, on real Postgres and mocks | accepted |
+| D-11 | Stack: few dependencies, versions checked 2026-11-28 | accepted |
+
+---
+
+## D-01 Queue: a Postgres table, one sender process
+- **Status:** accepted, 2026-11-28. Interview round 4.
+- **Context:**
+  - CASE asks for an asynchronous queue with at most 100 messages per second per
+    channel, and leaves the technology open.
+  - Approval freezes the audience and enqueues its deliveries. A crash between the two
+    must not leave a frozen audience without queue jobs, or jobs without an approval.
+- **Options considered:**
+  1. RabbitMQ or Kafka as a separate broker. The snapshot lives in Postgres and the jobs
+     in the broker, so an atomic approve needs a transactional outbox and a relay
+     process.
+  2. The `deliveries` table as the queue, claimed with `FOR UPDATE SKIP LOCKED` and a
+     lease. **(chosen)**
+  - For the rate limit:
+    - a token bucket per channel inside the one sender process, shared by its
+      goroutines; **(chosen)**
+    - a distributed limiter shared by several sender instances (S-13).
+- **Decision:**
+  - Approval writes the snapshot rows and the queued deliveries in one transaction.
+  - Workers claim with SKIP LOCKED and a 30 s lease. An expired lease is reclaimed and
+    counts as an attempt.
+  - A retry returns the row with `next_attempt_at`; the worker never sleeps on it.
+  - The queue sits behind a small `Queue` interface.
+  - One worker process runs the sender. Its per-channel token bucket enforces 100/s for
+    all its goroutines.
+- **Why:**
+  - Approve plus enqueue is atomic for free, inside one transaction. There is no extra
+    service and no outbox relay in `docker compose up`.
+  - The user has run RabbitMQ and Kafka at work and on their own project. At this
+    scale they judged atomicity at approval to matter more than broker throughput.
+  - The interface keeps a later move to a broker possible.
+- **Cost:**
+  - Postgres carries the queue traffic: polling, and one row update per attempt. One
+    database caps the throughput.
+  - The limiter holds only while there is one sender process. A second instance would
+    double the rate, so scaling out needs a distributed limiter first (S-13).
+  - README must say when and why to move to RabbitMQ or Kafka. Each threshold needs a
+    source or is marked "(assumption)" (DEL-03).
+- **Spec:** FR-SND-01, FR-SND-02, FR-APR-02, NFR-REL-03, DEL-03, A-01, A-02, A-19, A-20,
+  S-13.
+
+## D-02 Segment rule: a flat, versioned AND list, compiled to bound SQL
+- **Status:** accepted, 2026-11-28. Interview rounds 1, 2 and 6.
+- **Context:**
+  - Claude turns the brief into an audience rule. CASE says the rule is validated in the
+    backend and LLM output never runs as SQL.
+  - The brief and every LLM response are attacker-controlled
+    (`.claude/claude-security-guidance.md`).
+  - Structured outputs cannot express a recursive schema (§13), so the API cannot
+    enforce a tree of any depth.
+- **Options considered:**
+  1. The model writes SQL or a WHERE fragment. Ruled out by CASE.
+  2. A recursive AND/OR tree. The API cannot enforce it, and it is harder to validate and
+     to describe in plain Turkish.
+  3. Two-level AND/OR (DNF) with a fixed depth. Deferred (S-02).
+  4. A flat AND list of conditions, where `in` gives OR inside one field. **(chosen)**
+  - Sub-decisions:
+    - Consent: part of the model's rule, or added by code to every query. **Code.**
+    - A criterion the whitelist cannot express: drop it and continue (the audience is
+      then wider than the brief asked), or block the flow and list it. **Block.**
+    - "Did not purchase": the literal reading (no purchase in the window), or the
+      abandoned-cart reading (no purchase after the last cart add). **Literal**; the
+      other becomes S-01. §4.4 has the worked example.
+    - "Last 30 days": calendar days, or a rolling N×24h window. **Rolling**, on an
+      injected clock. The display zone comes from config.
+    - Hand editing of the rule: no. The rule is only regenerated from the brief; a form
+      editor is S-03.
+- **Decision:**
+  - The rule carries a `version`, its conditions, `requested_channels` and
+    `unsupported_criteria`. It is decoded strictly: unknown fields, unknown enums and
+    wrong types are rejected, never coerced.
+  - Whitelist v1 is `city`, `age` and the events `cart_add`, `purchase`, `product_view`,
+    with the bounds of A-38.
+  - The compiler maps each (field, operator) to SQL from a table in code. Every value is
+    a bound parameter, so two rules that differ only in values give identical SQL text.
+  - Code appends the channel consent and contact-present filter to every audience query,
+    preview and freeze alike. A consent-like field in the rule is rejected.
+  - A non-empty `unsupported_criteria` blocks the flow. The UI lists what was not
+    understood and the supported fields.
+  - Code, not the model, writes the plain-Turkish description of the validated rule.
+- **Why:**
+  - It is the smallest rule language that covers the sample brief and that the schema
+    plus the validator can enforce completely.
+  - With a whitelist and bound values, SQL injection has no path, and lint enforces it
+    (gosec G201/G202, forbidigo).
+  - With consent in code, no prompt injection can widen the audience.
+  - Blocking is safer than a silently wider audience.
+  - The marketer approves a description of what will actually run, not the model's
+    account of it.
+- **Cost:**
+  - No OR across fields, no nesting, no event order. Such briefs are blocked instead of
+    approximated.
+  - Each new field needs a spec change (A-35), plus code and tests in compile, validate,
+    describe and the catalog.
+  - The validator cannot see a criterion the model drops without listing it. Only the
+    eval measures that (EVAL-02).
+- **Spec:** FR-AUD-01..10, NFR-SEC-01, NFR-SEC-02, EVAL-02, A-10, A-35, A-38, S-01,
+  S-02, S-03.
+
+## D-03 LLM output: strict backend validation, bounded repair, streamed but locked
+- **Status:** accepted, 2026-11-28. Interview rounds 2 and 6.
+- **Context:**
+  - CASE calls the AI requirements the most important part. Output must be structured
+    JSON and checked in the backend, and the copy must stream to the screen.
+  - Streaming means the marketer sees text before it is validated.
+  - The structured-output schema cannot express `minLength`, `maxLength`, minimum or
+    maximum (§13).
+- **Options considered:**
+  - Validation:
+    1. Trust the structured-output schema. Rejected: it cannot express limits, bounds or
+       whitelists, and an injected model still answers inside the schema.
+    2. Validate once and fail on the first error. *(reconstructed)*
+    3. Validate, and on failure retry with the field-level errors, at most 3 attempts,
+       then fail in a controlled way. **(chosen)**
+    4. After the attempts run out, use or truncate the output anyway. Rejected: it breaks
+       the invariant that unvalidated output is never used.
+  - Streaming:
+    1. Wait for the full answer, validate, then show it. Rejected: CASE asks for the copy
+       to stream.
+    2. Pass the raw model text to the UI. *(not raised)*
+    3. Parse the JSON stream in the backend and send field-level deltas, with approval
+       locked until validation passes. **(chosen)**
+- **Decision:**
+  - Both calls use structured outputs and no tools. The backend decodes strictly and
+    validates.
+  - Up to 3 attempts. Attempts 2 and 3 get the previous field errors.
+    - A `max_tokens` truncation counts as invalid.
+    - A refusal is not retried; the user sees a clear message.
+    - Transport errors (429, 5xx, timeout) use the SDK backoff and do not use up
+      attempts.
+    - The SDK retry count and timeout are set explicitly, so one stage makes at most
+      `3 × (1 + LLM_MAX_RETRIES)` requests (D-11).
+    - Time is capped twice: each attempt has its own deadline (audience 60 s, content
+      120 s), and a whole stage is capped at `LLM_STAGE_TIMEOUT` (180 s). Without the
+      stage cap, three content attempts could take 6 minutes.
+    - When attempts run out: `generation_failed`, and nothing is saved.
+  - The UI shows the elapsed time against the stage limit, and "İptal" cancels the LLM
+    call.
+    - Content shows the attempt number live.
+    - Audience does not stream. Its response reports how many attempts it needed, shown
+      as a small note.
+  - Every failed attempt is counted by reason. `invalid_json` and `schema_violation` are
+    logged as an anomaly without content.
+  - Content streams as SSE: `attempt`, `delta`, `invalid`, `validated`, `failed`,
+    `superseded`. `render_context` arrives before the first delta, so the live counters
+    have their inputs.
+  - A client disconnect cancels the LLM call. A new generation supersedes the running
+    one, and only the current `generation_id` is stored.
+  - A manual edit goes through the same validator before it can be approved.
+- **Why:**
+  - The backend validator is the only place where every rule can be enforced.
+  - Feeding the errors back fixes most model slips for the price of one more call.
+  - A refusal is the model's decision. The user ruled out prompting around it.
+  - Field deltas let each field fill and count live, without showing raw JSON.
+- **Cost:**
+  - An incremental JSON parser of our own, since the API docs describe none (§13). It
+    must handle escapes split across chunks.
+  - A bad output can cost up to 3× the tokens and latency.
+  - The stage cap can stop a third attempt that might have passed. The marketer then
+    retries by hand.
+  - The marketer sees unvalidated text while it streams. The UI marks it "Doğrulanıyor"
+    and keeps approval locked.
+  - A refusal ends the generation with no automatic recovery.
+- **Spec:** FR-AUD-01, FR-AUD-11, FR-CNT-01, FR-CNT-08, FR-CNT-09, FR-CNT-11, FR-CNT-12,
+  FR-LLM-01, FR-LLM-03, NFR-SEC-01, A-05, S-11.
+
+## D-04 Copy rules: no links, no invented numbers, no suffixed names
+- **Status:** accepted, 2026-11-28. Interview rounds 2 and 3.
+- **Context:**
+  - An injection in the brief can make the model write a phishing link or change the
+    discount. Both fit inside a JSON schema.
+  - The user called an invented discount (brief 30%, copy 35%) the most dangerous
+    content error.
+  - A Turkish suffix on a variable breaks when the value changes: "Murat'nin",
+    "Değerli müşterimiz'nin".
+- **Options considered:**
+  - Links. The interview offered three policies, and the export keeps only the answer
+    (option 3):
+    - the model may write URLs; *(reconstructed)*
+    - URLs only on a configured domain; *(reconstructed)*
+    - no URLs at all, only `{{campaign_url}}`, which the backend builds. **(chosen)**
+  - Numbers:
+    - a deterministic check that every percentage, amount and date in the copy appears
+      in the brief; **(chosen)**
+    - a second LLM call as a judge. *(not raised)* It would be untrusted output judging
+      untrusted output, at the price of another call.
+  - Names:
+    - let the model inflect `{{first_name}}`;
+    - use the variable only as a form of address, and reject an apostrophe or letter
+      right after it. **(chosen)**
+- **Decision:**
+  - Variables are exactly `{{first_name}}` and `{{campaign_url}}` (bodies only), in
+    strict syntax.
+  - A raw URL, domain or email address in the copy is a validation error, whether it
+    comes from the model or from a manual edit.
+  - The backend renders the link per channel, with UTM parameters.
+  - Percentages, amounts and dates must appear in the brief after normalisation (A-14).
+  - Nothing may follow `{{first_name}}` except punctuation or whitespace.
+  - Names are trimmed and title-cased with Turkish rules. An empty name becomes the
+    fallback.
+  - The UI renders all copy as plain text, never `v-html`.
+- **Why:**
+  - Each rule closes an injection outcome that a schema cannot see.
+  - Deterministic checks give the same answer every time and are testable with the mock.
+- **Cost:**
+  - False positives: a brand that looks like a domain, or a number the brief wrote in
+    another form. The marketer fixes them by editing.
+  - Other numbers ("2 gün") are not checked.
+  - The copy cannot link anywhere except the campaign URL.
+  - Address-only naming limits the copy style.
+- **Spec:** FR-CNT-02, FR-CNT-04, FR-CNT-05, FR-CNT-06, FR-CNT-07, FR-CNT-13, NFR-SEC-01,
+  A-12, A-13, A-14, A-15, A-16.
+
+## D-05 Duplicate sends: one idempotency key per recipient and channel
+- **Status:** accepted, 2026-11-28. Interview rounds 4 and 5.
+- **Context:**
+  - CASE: the same message never reaches the same person twice, and the retry strategy
+    is ours to design.
+  - The hard cases:
+    - the provider accepts, but the response is lost (timeout);
+    - the worker dies after the provider accepted and before the DB write.
+  - Most real send APIs have no idempotency key (§13).
+- **Options considered:**
+  1. Retry blindly. At-least-once, so duplicates.
+  2. Mark an ambiguous outcome `unknown` and do not retry it.
+  3. Before retrying, look the message up at the provider by our own reference.
+  4. Send an idempotency key on every attempt and let the provider dedupe. **(chosen for
+     the mock)**
+  - Options 2 and 3 stay available as adapter strategies for providers without a key.
+  - The strategy lives in the provider adapter, so the worker does not change when the
+    provider does.
+- **Decision:**
+  - The key is `sha256(campaign_id|user_id|channel)`, stable per delivery.
+  - The payload is rendered and stored at the first attempt, and every retry reuses it.
+  - The mock dedupes by key:
+    - same key and same payload: the original result, no second delivery;
+    - same key and a different payload: 422;
+    - an endpoint reports the delivery count per key for the duplicate tests.
+  - Retry policy:
+    - 2xx is `accepted`. Any 4xx except 408 and 429 is a permanent `failed`.
+    - 408, 5xx, timeouts and network errors retry, with an exponential backoff from 1 s
+      to a 30 s cap and full jitter, at most 5 attempts.
+    - 429 has its own cap of 20 and pauses the whole channel for Retry-After.
+    - The worker never sleeps on a delivery; the row returns with `next_attempt_at`.
+- **Why:**
+  - The key makes an ambiguous outcome or a crash safe to retry.
+  - A frozen payload means one key never carries two bodies.
+  - A 429 means the provider is under load, not that one message is bad. So the user
+    chose to slow the whole channel.
+- **Cost:**
+  - Exactly-once holds only for a provider that honours the key. Most real providers
+    would need option 2 or 3 in their adapter, which is not built here.
+  - The stored payload holds the rendered first name in the DB. It never goes to logs.
+  - A delivery that uses up its retries stays `failed`; there is no re-queue (S-05).
+  - `accepted` means the provider took the message, not that the handset got it (S-06).
+- **Spec:** FR-SND-03, FR-SND-06, FR-SND-07, FR-SND-08, FR-MCK-01, FR-MCK-03, FR-MCK-05,
+  NFR-REL-02, A-17, A-19, A-21, S-05, S-06.
+
+## D-06 Double approval: approve by content hash, once, in one transaction
+- **Status:** accepted, 2026-11-28. Interview round 4.
+- **Context:**
+  - The approve button may be pressed twice. Two tabs may approve at once, maybe after
+    one of them changed the content.
+  - Approval is the irreversible step: it freezes the audience and enqueues.
+  - There is no login (§2.2). This entry is about repeated and concurrent requests, not
+    four-eyes approval.
+- **Options considered:**
+  1. Disable the button in the UI only. It does not cover two tabs or a network retry.
+     *(reconstructed)*
+  2. Answer every approval after the first with an error. A retry of an approval that
+     succeeded would then look like a failure. *(reconstructed)*
+  3. The request carries the content hash. A conditional state change and the snapshot
+     write share one transaction. **(chosen)**
+- **Decision:**
+  - The same hash again returns 200 with the same approval.
+  - A different hash or a wrong state returns 409 with the current state and content.
+  - Editing the brief or content after approval returns 409. Content edits carry
+    `base_content_hash`, and a stale hash returns 409.
+  - The approval row stores the content hash, rule hash, time, channels, and the preview
+    and frozen counts.
+  - Only the approval transaction creates deliveries, and the worker claims only
+    deliveries whose campaign has an approval row.
+- **Why:**
+  - A repeated approval is harmless, so double clicks and retries need no special
+    handling.
+  - The hash proves that the approved content is the content the marketer saw.
+  - A 409 with the current content lets the UI say "changed in another tab, here is the
+    current version".
+- **Cost:**
+  - The record shows what was approved, not who approved it. There is no author/approver
+    separation; README notes SSO and four-eyes approval for a real system.
+  - The UI needs a 409 path.
+- **Spec:** FR-APR-01, FR-APR-03, FR-APR-04, FR-CNT-11, NFR-CON-02.
+
+## D-07 Audience frozen at approval: it may narrow, never widen
+- **Status:** accepted, 2026-11-28. Interview rounds 1 and 7.
+- **Context:**
+  - The preview count is "as of now", and the rolling window keeps moving. Users enter
+    and leave the rule between preview and send.
+  - Consent can be revoked at any time, including during the send.
+- **Options considered:**
+  - When the audience is fixed:
+    - resolve it at send time, so it can grow after the marketer approved;
+      *(reconstructed)*
+    - freeze it at approval: re-run the rule with `now` = approval time, in the same
+      transaction as the enqueue. **(chosen)**
+  - When the frozen count differs from the preview:
+    - require exact equality. Rejected: the window moves minute by minute, so the
+      marketer would get 409 all the time;
+    - larger for any selected channel: 409 `audience_changed` and a new approval;
+      smaller or equal: approval passes and both counts are stored and shown. **(chosen)**
+  - A recipient whose consent was revoked by send time: `failed`, or a separate
+    `skipped_no_consent`. **Separate.**
+- **Decision:**
+  - Snapshot rows are unique on (campaign, user, channel). That row is the send unit and
+    the basis of the idempotency key (D-05).
+  - Consent is checked twice: in the audience query, and again inside the claim
+    transaction before every provider call.
+  - Revoked consent gives `skipped_no_consent`, a terminal state with its own dashboard
+    tile. An unsubscribe during a send skips the user's remaining email deliveries.
+- **Why:**
+  - The marketer approves a number, and the system never sends to more people than
+    that.
+  - Narrowing is allowed because consent revocations must be honoured.
+  - A separate state lets ops tell consent drops from provider failures.
+- **Cost:**
+  - An approval can bounce with `audience_changed` and need a second click.
+  - A gap of a few milliseconds between the consent read and the provider call is
+    accepted (A-18).
+  - With scheduled send (B-1), the frozen audience ages until send time. The UI must say
+    so.
+  - One snapshot row per user and channel.
+- **Spec:** FR-APR-02, FR-APR-05, FR-AUD-04, FR-SND-04, FR-CNT-15, FR-OBS-01, A-18,
+  A-25, B-1.
+
+## D-08 SMS budget and legal footer
+- **Status:** accepted, 2026-11-28. Interview rounds 3, 7, 8 and 9.
+- **Context:**
+  - Limits: SMS 160 and email subject 80, counted in runes after the variables are
+    rendered.
+  - The regulation requires an opt-out on the same channel in every commercial message,
+    and the sender's identity (MERSİS number) in an SMS. FR-CNT-14 cites the official
+    text.
+  - The first draft had a 66-rune footer, a 143-rune full UTM link and a 30-rune longest
+    name. That left -80 runes for the copy (§4.5).
+- **Options considered:**
+  - How to count:
+    - count the template as written. Wrong: a 30-rune name overflows it;
+    - check only per recipient at send time. Overflows are found after approval;
+    - a worst-case render (the longest name in the audience or the fallback, plus the
+      real link and footer lengths) at preview and approval, and again per message at
+      send; **(chosen)**
+    - truncate at send. Rejected: a message is never truncated.
+  - Footer and link:
+    - the long footer with the full UTM link. It does not fit;
+    - no link in SMS (90 runes left);
+    - a third-party shortener or a branded short domain. Out of scope (S-14);
+    - our own `/r/{code}` redirect (32 runes) with a 39-rune footer. **(chosen)**
+- **Decision:**
+  - The backend appends a configured footer after a newline. SMS: the ret instruction
+    and MERSİS. Email: the sender identity and an unsubscribe link.
+    - The LLM never writes it, and the UI cannot edit it.
+    - The config values are obviously fake (A-39).
+  - In SMS, `{{campaign_url}}` renders as `/r/{code}`. It returns a 302 to the link
+    stored on the campaign row and nowhere else.
+  - The backend computes the copy budget per audience, with and without a link, and puts
+    both numbers in the prompt.
+    - Below 30 runes without a link, generation stops before calling the LLM.
+    - At startup, footer + link + fallback name must leave at least 60 runes, or the
+      process does not start.
+  - A message over the limit at send becomes `failed_validation`: permanent and never
+    retried.
+- **Why:**
+  - 160 runes become workable: 58 runes with a link and the longest name, 90 without.
+    Both legal parts are kept.
+  - The prompt knows the real budget, so the first attempt fits more often. The
+    validator stays the authority.
+- **Cost:**
+  - Two points are unverified assumptions (A-39): that a footer this terse meets the
+    "easy" opt-out, and that a MERSİS number has 16 digits.
+  - The redirect endpoint is new attack surface. FR-CNT-16 and NFR-SEC-05 guard it
+    against open redirects.
+  - One long name shrinks the budget for the whole audience.
+  - Turkish letters force UCS-2 (70/67 per segment). The UI shows the segment count as
+    information only; S-09 and S-10 cover the real Turkish limits.
+- **Spec:** FR-CNT-03, FR-CNT-10, FR-CNT-14, FR-CNT-15, FR-CNT-16, FR-SND-05, NFR-SEC-05,
+  §4.5, A-11, A-13, A-39, A-40, S-09, S-10, S-14.
+
+## D-09 Model selection (provisional)
+- **Status:** provisional, 2026-11-28. Interview rounds 8 and 9. This entry is replaced
+  after the first eval run (EVAL-03).
+- **Context:**
+  - The two calls have different shapes. Audience is a short, non-streaming extraction;
+    content is streamed writing.
+  - LLM cost is per campaign, not per recipient, because the model never sees recipients
+    (A-05).
+  - Candidates: `claude-opus-5-5`, `claude-sonnet-5-5` and `claude-haiku-5-5`, the
+    latest of each family (§13).
+  - Effort defaults and calibration differ per model (§13).
+  - The API budget is $10 in total (A-42).
+- **Options considered:**
+  - Scope of the setting:
+    - one model and effort for both calls;
+    - a model and effort per call, each from its own env vars. **(chosen)**
+  - How to compare:
+    - all models at one shared effort level. Rejected: the levels are calibrated per
+      model (§13);
+    - a full sweep of every model × effort. Over the budget;
+    - two phases: each model at its default effort, then an effort sweep only for each
+      call's winner. **(chosen)**
+  - Spending the budget (planning session, `ai-sessions/02-plan`):
+    - Phase 1 runs from the cheapest model to the most expensive: Haiku, then Sonnet,
+      then Opus. If the cap stops the run, only the rest of Opus is lost.
+    - Every result finished before a cap stop is saved, marked partial.
+    - Before a run, the tool prints the expected cost and the worst-case bound (every
+      call using all repair attempts). The start check uses the expected cost and the
+      mid-run cap is the hard limit, because a worst-case gate would block phase 1
+      (about $10.5 against a $5 cap).
+- **Decision:**
+  - Each call reads `LLM_AUDIENCE_MODEL`, `LLM_AUDIENCE_EFFORT`, `LLM_CONTENT_MODEL` and
+    `LLM_CONTENT_EFFORT`.
+  - `LLM_PROVIDER` defaults to `mock`. Real Claude runs only with
+    `LLM_PROVIDER=anthropic` and a key, so nothing is spent by accident.
+  - Until the first eval run, both calls use these provisional defaults:
+
+    | Call | Model env | Model | Effort env | Effort | Status |
+    |---|---|---|---|---|---|
+    | audience | `LLM_AUDIENCE_MODEL` | `claude-opus-5-5` | `LLM_AUDIENCE_EFFORT` | `medium` | provisional |
+    | content | `LLM_CONTENT_MODEL` | `claude-opus-5-5` | `LLM_CONTENT_EFFORT` | `medium` | provisional |
+
+  - The eval picks the final values by the rule in A-41, per call:
+    - Gates: zero silently dropped criteria, zero changed numbers, and first-attempt
+      validity of at least 90%.
+    - Phase 1: the cheapest model per campaign within the latency bounds (audience p95
+      at most 5 s; content p95 to the first delta at most 3 s).
+    - Phase 2: the lowest effort that still passes the gates and the bounds.
+- **Why (provisional values):**
+  - Nothing has been measured yet. The most capable model, at its default effort
+    (`medium` on Opus 5.5, §13), is the least likely to fail the untested prompts while
+    the rest is built.
+  - Tests never use it; they run on the mock.
+- **Cost:**
+  - Opus 5.5 is the most expensive of the three per token (§13).
+  - The defaults stay unmeasured until the eval runs.
+  - The worst-case eval spend is about $8 of the $10 budget. With `REPEAT=1`, p95
+    latency is noisy (A-42).
+- **How this entry is updated:**
+  - After phase 1 and phase 2, replace the table with the chosen values.
+  - Add each call's numbers (gates, p95 latency, cost per campaign) and a link to
+    `eval/results/<date>.md`.
+  - In the same change, update `.env.example` and the config defaults, and set the status
+    to accepted.
+  - `TestConfig_DefaultModelsMatchDecisionsRecord` parses the table above and fails when
+    the config defaults differ. Keep its columns.
+- **Spec:** FR-LLM-01, EVAL-01, EVAL-02, EVAL-03, A-05, A-06, A-41, A-42.
+
+## D-10 Tests run in containers, on real Postgres and mocks
+- **Status:** accepted, 2026-11-28. Interview rounds 5 and 6, and assumptions A-08,
+  A-28 and A-29.
+- **Context:**
+  - CASE: `make test`, with tests that run on a mock LLM and need no real key.
+  - The user: the README steps must work with no extra intervention.
+  - Much of the risk lives in Postgres behaviour: SKIP LOCKED, unique constraints,
+    transactions, the consent filter.
+- **Options considered:**
+  - Database in tests:
+    - a mocked store layer or SQLite. *(not raised)* Neither tests SKIP LOCKED or the
+      real SQL;
+    - testcontainers started from the Go tests. Rejected in A-28; the test container
+      would need the Docker socket;
+    - the compose `test` profile with a real Postgres, one database per package from a
+      template DB. **(chosen)**
+  - LLM in tests: the real API is ruled out by CASE. A mock has two modes **(chosen)**:
+    - scripted: exact outputs, malformed and adversarial ones included, streamed in
+      chunks;
+    - demo: keyword rules that handle the sample brief.
+- **Decision:**
+  - `make test` runs everything in containers. The host needs only Docker with compose
+    v2, make and git. The CI test and smoke jobs have no setup-go or setup-node steps.
+  - The mock provider has a seeded failure profile, a control endpoint behind a
+    test-only flag, and a delivery count per key.
+  - The clock is injected and the RNG is seeded. forbidigo bans `time.Now` and the
+    global `math/rand` elsewhere.
+  - Go tests run with `-race`.
+- **Why:**
+  - Integration tests run the real SQL.
+  - The same commands run locally and in CI, and the results are deterministic.
+- **Cost:**
+  - `make test` is slower: image builds and a Postgres start.
+  - The mock can drift from real Claude (S-12 suggests record/replay).
+  - Demo mode is not language understanding. Without a key, only briefs close to the
+    sample work, and the README says so.
+  - The contributor hooks still need host tools (jq, gofmt, prettier).
+- **Spec:** NFR-TST-01, NFR-TST-03, NFR-CON-01, NFR-OPS-03, FR-LLM-01, FR-MCK-01,
+  FR-MCK-04, A-08, A-28, A-29, S-12.
+
+## D-11 Stack: few dependencies, versions checked 2026-11-28
+- **Status:** accepted, 2026-11-28. Planning session (`ai-sessions/02-plan`).
+- **Context:**
+  - The spec left the libraries open, and the user prefers few dependencies.
+  - Every candidate's latest release and maintenance were checked on 2026-11-28. The
+    sources:
+    - Go modules: `https://proxy.golang.org/<module>/@latest` for the version and date,
+      and the module's `.mod` file for its dependencies;
+    - npm packages: `https://registry.npmjs.org/<package>`;
+    - maintenance: the GitHub repository API (archived flag, last push);
+    - the Claude SDK's features: its source at tag v2.15.0 (`message.go`,
+      https://github.com/anthropics/anthropic-sdk-go);
+    - River's features: its `CHANGELOG.md` at v0.51.2
+      (https://github.com/riverqueue/river).
+  - Exact pins land with the code in slice 0, and are checked again there.
+- **HTTP router**
+  - Options: stdlib `net/http` ServeMux (Go 1.27.4 is current); chi v5.5.0
+    (2026-10-14, no dependencies); echo v4.16.6 or gin v1.12.0.
+  - **Chosen: `net/http` ServeMux.** It has method and wildcard patterns, middleware is
+    plain wrapping, and SSE works through `http.ResponseController`. Zero dependencies.
+  - Cost: no route groups or ready-made middleware. Recovery, request id, logging and
+    metrics middleware are ours, a few lines each.
+- **Database access**
+  - Options: pgx v5.13.0 (2026-11-11) with hand-written SQL; pgx plus sqlc v1.31.1
+    (2026-04); `database/sql` with the pgx driver; sqlx v1.4.0 (last release 2024-04,
+    little activity since).
+  - **Chosen: pgx v5 with `pgxpool` and hand-written SQL.**
+    - The segment compiler builds SQL from the whitelist at run time anyway (D-02), so
+      the project keeps one SQL style.
+    - Postgres features (COPY for the seed, SKIP LOCKED) are used directly.
+  - Cost: queries are not checked at compile time. The integration tests on real
+    Postgres catch query errors (D-10), and lint keeps `fmt.Sprintf` out of SQL.
+- **Migrations**
+  - Options: our own small runner; goose v3.30.2 (2026-11-25); golang-migrate v4.20.1
+    (2026-09); tern v2.4.3 (2026-08).
+  - **Chosen: our own runner.** Rules from the user:
+    - SQL files are embedded (`embed.FS`) and applied in order, each in its own
+      transaction.
+    - `schema_migrations` records each applied file with a checksum. An applied file
+      that changed later fails startup.
+    - An advisory lock keeps two starts from racing.
+    - Forward only: there are no down migrations, and a fix is a new migration.
+  - Why: the logic is about 100 lines.
+    - goose's `go.mod` lists ClickHouse, MySQL, MSSQL and SQLite drivers.
+    - golang-migrate has 38 direct dependencies.
+    - tern pulls in sprig and cobra.
+  - In a real team we would use a ready tool such as goose. Here the logic is small
+    enough that a dependency is not worth it.
+  - Cost:
+    - The runner is our code and needs its own tests (NFR-REL-04).
+    - Without down migrations, a rollback is a forward fix or a database restore.
+- **Queue**
+  - Options: our own queue on the `deliveries` table (D-01); River v0.51.2
+    (2026-11-09; active, before 1.0, MPL-2.0).
+  - **Chosen: our own.**
+    - River would add its own `river_job` table and migrations next to `deliveries`.
+      The dashboard would then read state from two places.
+    - River's changelog mentions no rate limiting. So the per-channel 100/s limiter and
+      the 429 channel pause would most likely stay ours anyway (assumption).
+    - FR-SND-01 already specifies this queue, and it has zero dependencies.
+  - Cost: about 300 lines of claim, lease and reclaim code of our own. Its correctness
+    rests on the FR-SND-01, FR-SND-08 and NFR-REL-02 tests.
+- **Claude API client**
+  - Options: the official `github.com/anthropics/anthropic-sdk-go/v2` v2.15.0
+    (2026-11-24, Apache-2.0; the older v1 line is at v1.84.0); our own `net/http`
+    client.
+  - **Chosen: the official SDK, v2.** It has typed structured outputs and effort
+    (`OutputConfig.Format`, `OutputConfig.Effort`), streaming with accumulation,
+    `CacheControl`, a base-URL option for httptest, and built-in retries.
+  - Rules from the user, so SDK retries and our repair loop do not multiply into a
+    surprise:
+    - The retry count and request timeout are always set explicitly:
+      `LLM_MAX_RETRIES` (default 2), and the FR-LLM-03 deadline per attempt. SDK
+      retries share that deadline, and `LLM_STAGE_TIMEOUT` (180 s) caps the whole stage.
+    - One stage makes at most `3 × (1 + LLM_MAX_RETRIES)` = 9 HTTP requests and gets
+      at most 3 billed responses. Failed 429, 5xx and connection requests are assumed
+      not to be billed (assumption).
+    - The eval estimate prints this worst-case bound (D-09).
+  - Cost: the module's `go.mod` lists AWS, Google and OpenTelemetry dependencies for its
+    Bedrock, Vertex and telemetry sub-packages. Only imported packages are compiled,
+    but `go.sum` grows.
+- **Frontend components**
+  - Options:
+    - our own components on CSS custom-property tokens;
+    - Reka UI 2.12.0 (headless, 9 dependencies);
+    - PrimeVue 5.0.6 (its license field points to a LICENSE.md, not checked) or
+      Naive UI 2.45.3 (last release 2026-08);
+    - Tailwind 4.3.5 with our own components.
+  - **Chosen: our own components and tokens, with no UI library.**
+    - There are few screens (brief, audience, content, approval, dashboard), mostly
+      text and tiles.
+    - The native `<dialog>` handles modal focus.
+    - Zero dependencies.
+  - Rules from the user:
+    - Everything works from the keyboard, and focus is always visible.
+    - Streamed fields and the live dashboard are announced through `aria-live`.
+    - Colour contrast is checked, in both themes.
+    - Transitions are short and smooth, and honour `prefers-reduced-motion`.
+    - Light and dark themes: the colour tokens are designed for both from the start. The
+      theme follows the system preference, and a toggle switches it by hand (FR-UI-02).
+      README screenshots stay in the light theme.
+    - Slice 1 sets up the tokens and the shared components from the ui-taste skill,
+      adapted to Vue and added to the project (TOOL-08). Later slices reuse them and do
+      not invent their own style (FR-UI-01).
+  - Cost: we own the accessibility of every component, and tests must prove it
+    (NFR-A11Y-01).
+- **Decided without asking (open to change):**
+  - Logging: `log/slog`, JSON.
+  - Metrics: `prometheus/client_golang` v1.25.0 (2026-10-08, 12 direct dependencies).
+    Histograms and the exposition format are not worth writing by hand.
+  - Go tests: the stdlib `testing` package only, with no assertion library.
+  - The full list of Go module dependencies:
+    - pgx;
+    - `anthropic-sdk-go/v2`;
+    - `client_golang`;
+    - `golang.org/x/text` for Turkish casing (A-16);
+    - `golang.org/x/net` for the public suffix list (A-15).
+  - Frontend routing: vue-router 4.6.5 (2026-11-13, the `v4-latest` tag, one
+    dependency), not 5.5.3, which pulls 16 dependencies for file-based routing we do
+    not use. Composables instead of Pinia.
+  - Frontend tooling: Vite 8.4.0, Vitest 5.1.2 with @vue/test-utils 2.6.0,
+    Playwright 1.65.1, ESLint 10.16.0 with eslint-plugin-vue 10.12.1, Prettier 3.10.1,
+    vue-tsc 3.3.14.
+    - TypeScript 7.0.2 is the latest release. Slice 0 checks whether vue-tsc supports
+      it; if not, it pins the newest TypeScript that vue-tsc does support.
+  - Font: chosen in slice 1 with the ui-taste skill. It must cover the Turkish letters
+    ğ, ş, ı and İ.
+- **Spec:** A-02, A-03, FR-LLM-01, FR-LLM-03, NFR-REL-04, FR-SND-01, FR-UI-01,
+  FR-UI-02, NFR-A11Y-01, TOOL-08, EVAL-01.

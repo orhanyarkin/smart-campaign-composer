@@ -10,6 +10,10 @@ runs in Docker.
 - `.claude/claude-security-guidance.md`: threat model and security rules.
 - `docs/SPEC.md`: scope, requirements with acceptance criteria and proving tests,
   assumptions and suggestions. Keep code, tests and spec in sync.
+- `DECISIONS.md`: architectural decisions with the options, reasons and costs. A decision
+  changes only by editing its entry, in the same change as the code and the spec.
+- `docs/PLAN.md`: the delivery order in vertical slices: what each slice closes, the
+  definition of done, the session it runs in, and the cut order.
 
 ## Working agreement
 - If a request has a problem, or research gives a different result than the request
