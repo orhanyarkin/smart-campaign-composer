@@ -50,7 +50,6 @@ this list, and each slice removes its own IDs when it closes them.
 - NFR-OPS-01 (planned: S0)
 - NFR-OPS-02 (planned: S0)
 - NFR-REL-01 (planned: S0)
-- NFR-SEC-04 (planned: S0)
 - TOOL-06 (planned: S0)
 - FR-AUD-01 (planned: S1)
 - FR-AUD-02 (planned: S1)
