@@ -51,6 +51,8 @@ test_readme_commands_rejects_unknown_annotation() {
     '<!-- ci-skp: network -->' \
     '<!-- ci: background --> and more' \
     '<!-- CI: background -->' \
+    '<!-- ci: run-by-job -->' \
+    '<!-- ci: run-by-job test lint -->' \
     '<!-- todo -->'; do
     rm -f "$TEST_TMP"/ran-*
     # The marker block comes first, so a script that ran blocks while it parsed would
@@ -494,4 +496,131 @@ EOF
   assert_contains "$OUTPUT" "the block exited with code 4 before the services were up"
   assert_contains "$OUTPUT" "boom-from-the-block" "the log tail is not printed"
   assert_not_contains "$OUTPUT" "timed out"
+}
+
+# write_workflow: stores stdin as the fixture's .github/workflows/ci.yml, next to the
+# fixture README, where readme-commands looks for it.
+write_workflow() {
+  mkdir -p "$TEST_TMP/.github/workflows"
+  cat >"$TEST_TMP/.github/workflows/ci.yml"
+}
+
+# fake_make: a stand-in `make` first on PATH, which leaves $TEST_TMP/ran-make behind, so
+# a run-by-job block that readme-commands ran by mistake shows.
+fake_make() {
+  mkdir -p "$TEST_TMP/bin"
+  cat >"$TEST_TMP/bin/make" <<'EOF'
+#!/usr/bin/env bash
+touch "$FAKE_MAKE_MARKER"
+EOF
+  chmod +x "$TEST_TMP/bin/make"
+  export FAKE_MAKE_MARKER="$TEST_TMP/ran-make"
+}
+
+# A workflow shaped like ours: the test job runs `make test` as a single-line step, the
+# lint job runs two targets, and one job runs `make test` only inside a `run: |` block.
+write_fixture_workflow() {
+  write_workflow <<'EOF'
+name: CI
+on:
+  pull_request:
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Lint and typecheck
+        run: make lint typecheck
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tests in containers
+        run: make test
+  multi:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          make test
+EOF
+}
+
+# Covers: NFR-OPS-02
+test_readme_commands_leaves_a_run_by_job_block_to_the_job_that_runs_it() {
+  new_temp_dir
+  fake_make
+  write_fixture_workflow
+  write_readme <<'EOF'
+# Tests
+
+<!-- ci: run-by-job test -->
+```sh
+make test
+```
+
+```sh
+touch @TMP@/ran-after
+```
+EOF
+  assert_status 0 run_readme_commands --check
+  assert_contains "$OUTPUT" "README.md:4: run by CI job test: make test"
+  assert_status 0 run_readme_commands --run
+  assert_contains "$OUTPUT" "run by CI job test: make test"
+  assert_contains "$OUTPUT" "1 blocks ran, 0 background, 0 skipped, 1 run by another CI job"
+  [[ ! -e "$TEST_TMP/ran-make" ]] || fail "readme-commands ran the block that the test job runs"
+  [[ -e "$TEST_TMP/ran-after" ]] || fail "the block after the run-by-job block did not run"
+}
+
+# Covers: NFR-OPS-02
+test_readme_commands_rejects_run_by_job_unless_that_job_runs_the_same_make_command() {
+  new_temp_dir
+  fake_make
+  write_fixture_workflow
+  local i jobs bodies expects
+  jobs=(deploy test lint multi test test test)
+  bodies=(
+    'make test'
+    'make lint'
+    'make lint'
+    'make test'
+    $'make test\nmake lint'
+    './scripts/test/run.sh'
+    'make test && echo done'
+  )
+  expects=(
+    'has no job "deploy"'
+    'job "test" in .github/workflows/ci.yml has no step "run: make lint"'
+    'job "lint" in .github/workflows/ci.yml has no step "run: make lint"'
+    'job "multi" in .github/workflows/ci.yml has no step "run: make test"'
+    'allowed only for a block that is a single make command'
+    'allowed only for a block that is a single make command'
+    'allowed only for a block that is a single make command'
+  )
+  for i in "${!jobs[@]}"; do
+    rm -f "$TEST_TMP"/ran-*
+    # A marker block first: validation must fail before anything runs.
+    # shellcheck disable=SC2016 # the backticks are Markdown fences, not expansions
+    printf '```sh\ntouch @TMP@/ran-first\n```\n\n<!-- ci: run-by-job %s -->\n```sh\n%s\n```\n' \
+      "${jobs[$i]}" "${bodies[$i]}" | write_readme
+    assert_status 1 run_readme_commands --run
+    assert_contains "$OUTPUT" "README.md:6:" "no line number for case $i"
+    assert_contains "$OUTPUT" "${expects[$i]}" "wrong error for case $i"
+    [[ ! -e "$TEST_TMP/ran-first" ]] || fail "a block ran before validation failed (case $i)"
+    [[ ! -e "$TEST_TMP/ran-make" ]] || fail "the run-by-job block ran (case $i)"
+    assert_status 1 run_readme_commands --check
+  done
+
+  # Without a workflow file there is no job to hand the block to.
+  rm -rf "$TEST_TMP/.github"
+  # shellcheck disable=SC2016 # the backticks are Markdown fences, not expansions
+  printf '<!-- ci: run-by-job test -->\n```sh\nmake test\n```\n' | write_readme
+  assert_status 1 run_readme_commands --check
+  assert_contains "$OUTPUT" "there is no workflow at .github/workflows/ci.yml"
+}
+
+# Covers: NFR-OPS-02
+test_readme_commands_accepts_this_repos_readme() {
+  # The real README against the real workflow: every annotation is valid, and the block
+  # handed to the test job is one that the test job really runs.
+  assert_status 0 "$readme_commands" --check "$REPO_ROOT/README.md"
+  assert_contains "$OUTPUT" "run by CI job test: make test"
 }

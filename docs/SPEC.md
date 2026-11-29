@@ -1206,9 +1206,17 @@ attempts.**
     command CASE asks for.
   - `<!-- ci-skip: reason -->` is allowed only for `git clone` (CI is already a
     checkout) and for commands that need a real API key (`make eval`, real-LLM setup).
+  - `<!-- ci: run-by-job <job> -->` hands a block to another CI job, so a command runs
+    once per CI run, not twice (D-17). It is allowed only for a block that is a single
+    `make` command, when that job in `.github/workflows/ci.yml` has exactly that command
+    as one of its single-line `run:` steps. That job runs on the same checkout. Today
+    only `make test` uses it, run by the `test` job.
   - Any other annotation fails the script.
 - Tests: `test_readme_commands_rejects_unknown_annotation`,
-  `test_readme_commands_skips_only_allowed_blocks`. Proof:
+  `test_readme_commands_skips_only_allowed_blocks`,
+  `test_readme_commands_leaves_a_run_by_job_block_to_the_job_that_runs_it`,
+  `test_readme_commands_rejects_run_by_job_unless_that_job_runs_the_same_make_command`,
+  `test_readme_commands_accepts_this_repos_readme`. Proof:
   `.github/workflows/ci.yml#readme-smoke`
 - Code: `scripts/readme-commands`, `scripts/test/readme_commands_test.sh` (with the edge-case
   tests: background wait, fail-fast, order, unterminated fence)

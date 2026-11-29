@@ -5,7 +5,8 @@ choice, why it was made, what it costs, and the spec IDs it shapes. Entries D-01
 come from the spec interview (`ai-sessions/01-spec`, interview log rounds 1-9). D-11 and
 the budget rules in D-09 come from the planning session (`ai-sessions/02-plan`). D-12 to
 D-15 come from slice 0 (`ai-sessions/03-skeleton`), and its follow-up session
-(`ai-sessions/03b-skeleton`) changed D-13, added to D-11 and D-15, and added D-16.
+(`ai-sessions/03b-skeleton`) changed D-13, added to D-11 and D-15, and added D-16. D-17
+and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -37,6 +38,7 @@ D-15 come from slice 0 (`ai-sessions/03-skeleton`), and its follow-up session
 | D-14 | An independent, read-only reviewer agent at the end of every slice | accepted |
 | D-15 | Supply chain: image scans with expiring exceptions, and Dependabot | accepted |
 | D-16 | The `.env` Bash hook stays simple: in doubt it blocks | accepted |
+| D-17 | CI: each command runs once, Go caches in lint and test, readme-smoke stays cold | accepted |
 
 ---
 
@@ -1033,3 +1035,61 @@ D-15 come from slice 0 (`ai-sessions/03-skeleton`), and its follow-up session
   - As before, a command built to hide the file name (variables, quoting tricks,
     another interpreter) still gets past the hook.
 - **Spec:** TOOL-02, TOOL-01, NFR-OPS-05.
+
+## D-17 CI: each command runs once, Go caches in lint and test, readme-smoke stays cold
+- **Status:** accepted, 2026-11-29. Before slice 1 (`ai-sessions/04-audience`), the
+  user's decisions.
+- **Context:**
+  - A CI run took 5:04 to 5:18 (the last three runs on `main`: 318 s, 318 s and 304 s,
+    from the run's start to its end). The `readme-smoke` job set that time: 301 to
+    315 s. The other four jobs ran beside it in 80 to 201 s.
+  - The job logs of the run for 76bbecc showed where `readme-smoke` spent its time:
+    - `docker compose up`, which builds the backend, web and db images: 104 s;
+    - `make status`: 64 s, nearly all of it building the 1.5 GB toolbox image only to
+      run curl;
+    - `make e2e`, mostly pulling the Playwright image: 50 s;
+    - `make test`: 90 s. The `test` job runs the same command on the same checkout.
+  - Every job builds the toolbox image from nothing (56 to 82 s), and the Go module,
+    build and golangci-lint caches start empty, because they are Docker volumes on a
+    fresh runner. A cold `go vet` took 47 s and a cold `go test -race` 81 s.
+- **Options considered:**
+  - Each command once:
+    - keep running `make test` twice; *(raised, not chosen)*
+    - drop the `make test` block from README, or fence it as something other than `sh`.
+      Rejected: the README run would then prove less, silently;
+    - a README annotation that hands the block to the CI job that runs it, checked
+      against `ci.yml`. **(chosen)**
+  - `make status` without the toolbox: run the request from inside the web container,
+    with the busybox wget of the nginx image. **(chosen)**
+  - Caches:
+    - Docker layer caches for every job, `readme-smoke` included. Rejected by the user:
+      `readme-smoke` is the clean-clone run that proves NFR-OPS-01's "healthy within 5
+      minutes on a CI runner", and with a layer cache it would no longer build cold;
+    - Docker layer caches for the other jobs only. Not done: `readme-smoke` stays the
+      longest job, so they would save runner minutes but no wall time. They would also
+      need a buildx builder with the docker-container driver (the runner's Docker
+      Engine is 28.0.4, whose default driver cannot export a cache), and that builder
+      loads each image into the daemon again in every job;
+    - a registry cache on GHCR. Rejected: it needs `packages: write`, and CI is
+      `contents: read` only (DEL-07).
+- **Decision:**
+  - `scripts/readme-commands` accepts `<!-- ci: run-by-job <job> -->` before a block
+    that is a single `make` command. The script checks that the named job in
+    `.github/workflows/ci.yml` has exactly that command as a single-line `run:` step,
+    and fails otherwise. README hands `make test` to the `test` job (NFR-OPS-02).
+  - `make status` asks nginx from inside the web container, five tries two seconds
+    apart, and no longer builds the toolbox image. `make smoke` no longer needs it
+    either.
+- **Why:**
+  - The README command is still proven on every run, by the job that runs it anyway,
+    and a stale annotation fails the script instead of hiding a command.
+  - Building a 1.5 GB image to send one HTTP request is pure waste; the web container
+    already sits on the path the check is about (nginx to the api).
+- **Cost:**
+  - `readme-smoke` alone no longer proves every README command; together with the
+    `test` job it does. A block can be handed over only while that job runs it as one
+    plain `run:` line.
+  - `make status` depends on the web container running. When it is not, it fails
+    after about 8 s with "service web is not running", as before it failed on a
+    refused connection.
+- **Spec:** NFR-OPS-02, NFR-OPS-01, DEL-07.

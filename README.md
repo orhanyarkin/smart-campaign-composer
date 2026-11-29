@@ -17,7 +17,9 @@ runs in Docker.
 ## Setup
 You need Docker (with compose v2), make and git. Running and testing the app needs
 nothing else on the host: every build and test runs in containers. CI runs every `sh`
-block below, in order, on a fresh checkout (`scripts/readme-commands`).
+block below, in order, on a fresh checkout (`scripts/readme-commands`). The one
+exception is `make test`: the CI `test` job already runs it on the same checkout, so the
+README run leaves it to that job instead of running it twice (D-17).
 
 Two repo scripts run on the host instead, because they drive Docker or rewrite files in
 the repo: `scripts/readme-commands` needs bash and jq, and `scripts/scrub-sessions`
@@ -79,6 +81,7 @@ Every test runs in containers, on the mock LLM and with no API key: Go with the 
 detector against a throwaway Postgres, vitest for the web app, and the shell tests for
 the scripts, hooks and CI.
 
+<!-- ci: run-by-job test -->
 ```sh
 make test
 ```

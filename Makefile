@@ -59,8 +59,16 @@ lint-shell: tools-image ## shellcheck over every shell script in the repo
 test-down: ## Stop and remove the test containers (the test database lives in memory)
 	$(COMPOSE) --profile test down --remove-orphans
 
-status: tools-image ## Ask the running stack for /api/status through nginx, from a container on the compose network
-	$(TOOLS) curl -fsS --retry 5 --retry-connrefused --retry-delay 2 http://web:8080/api/status
+# The request goes from inside the web container to its own nginx, which proxies it to
+# the api. It uses the busybox wget of the nginx image, so it needs no toolbox image
+# (D-17). wget exits non-zero on a refused connection and on any non-2xx answer.
+status: ## Ask the running stack for /api/status through nginx, from inside the web container
+	@for attempt in 1 2 3 4 5; do \
+	  if $(COMPOSE) exec -T web wget -q -O - http://127.0.0.1:8080/api/status; then exit 0; fi; \
+	  if ((attempt < 5)); then sleep 2; fi; \
+	done; \
+	echo "status: no 2xx answer from /api/status through nginx after 5 attempts" >&2; \
+	exit 1
 
 trace: tools-image ## Every SPEC ID is proven or listed in README "Not done"
 	$(TOOLS) scripts/trace-check
@@ -85,7 +93,7 @@ e2e: ## Playwright against the running stack (start it with `docker compose up`)
 
 # The smoke run: a fresh stack, the API happy path through nginx, the browser test, then
 # down. The stack is stopped even when a check fails; the data volume is kept.
-smoke: tools-image ## Compose up, API happy path, e2e, down
+smoke: ## Compose up, API happy path, e2e, down
 	trap '$(COMPOSE) down' EXIT; \
 	  $(COMPOSE) up --build --detach --wait --wait-timeout 300 && \
 	  $(MAKE) --no-print-directory status && \
