@@ -950,7 +950,9 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
   - It runs in a fresh context, so it is not the agent that wrote the code. It gets
     the slice's IDs and a file with the slice's diff.
   - It checks the SPEC IDs, the CLAUDE.md rules, the security guidance, the docs, and
-    whether each test proves what it claims. It reports findings by severity.
+    whether each test proves what it claims. Since the end of slice 1 (the user's
+    decision) it also looks for unneeded complexity: code the slice's IDs do not need.
+    It reports findings by severity.
   - The main agent fixes the findings. It runs at the end of every slice from slice 1
     on, before the slice's draft pull request is marked ready (PLAN §2, item 8). Every
     finding, with what

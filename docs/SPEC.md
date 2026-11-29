@@ -1411,7 +1411,10 @@ is verified.
     https://code.claude.com/docs/en/sub-agents, checked 2026-11-29.)
   - It checks the slice against its SPEC IDs, the CLAUDE.md rules and the security
     guidance, checks that the docs are in sync, and checks that each test proves what it
-    claims. It reports findings by severity and fixes nothing.
+    claims. It also asks whether the slice holds code its IDs do not need (unneeded
+    complexity, the user's addition after slice 1), and it does not count a check an
+    invariant or the security guidance asks for as unneeded. It reports findings by
+    severity and fixes nothing.
   - From slice 1 on it runs at the end of every slice, before the slice's draft pull
     request is marked ready, in a fresh context that did not write the code. The main agent fixes each
     finding or records why not, and posts every finding with its outcome as a comment on

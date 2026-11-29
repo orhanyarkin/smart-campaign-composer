@@ -42,6 +42,15 @@ Never read `.env` or `.env.*` other than `.env.example`.
 5. **Tests are deterministic**: no wall time or global random outside `internal/clock`
    and seeded generators, no sleeps used as synchronisation, no network outside the
    compose test profile.
+6. **Unneeded complexity**: is there code the slice's IDs do not need? Look for an
+   abstraction, layer, option or parameter with one caller and no second one planned in
+   `docs/PLAN.md`; a helper that the standard library or a package already in the repo
+   provides; the same logic written twice; a setting nobody sets; a check for a state
+   the types or the database already rule out; a test helper more involved than the
+   test. A check that an invariant, the security guidance or a SPEC bullet asks for is
+   not unneeded, even when it looks redundant (consent is checked twice on purpose).
+   Report it as **minor**, or **major** when it hides a bug or makes the code hard to
+   review, and name what can go.
 
 ## How you report
 - Findings first, most severe first, each with:
