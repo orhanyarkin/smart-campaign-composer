@@ -628,6 +628,18 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
   - Cost: the module's `go.mod` lists AWS, Google and OpenTelemetry dependencies for its
     Bedrock, Vertex and telemetry sub-packages. Only imported packages are compiled,
     but `go.sum` grows.
+  - Measured when the adapter landed (slice 1, `04b-audience`): our `go.mod` gained one
+    direct and 17 indirect modules, and all of them are compiled in with the adapter.
+    `go list -m all` grew from 45 to 102 modules; the rest are in the module graph only.
+    - The SDK brought OpenTelemetry v1.33.0. govulncheck reported GO-2026-6975 (memory
+      amplification in W3C baggage parsing) in an imported package; our code does not
+      call it. We raised `go.opentelemetry.io/otel` to v1.47.0, the fixed version, as
+      an indirect requirement, and govulncheck is clean.
+    - The SDK also brings `go.yaml.in/yaml/v4 v4.0.0-rc.2`, a release candidate,
+      through `github.com/pb33f/ordered-map/v2`. It is kept: it is the SDK's own
+      choice, pinning another version could break the SDK, and govulncheck reports
+      nothing for it. Dependabot and govulncheck watch it; revisit it when the SDK
+      moves to a final v4 release.
 - **Frontend components**
   - Options:
     - our own components on CSS custom-property tokens;
