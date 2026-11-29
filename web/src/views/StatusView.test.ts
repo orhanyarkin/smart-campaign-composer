@@ -2,7 +2,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import StatusView from './StatusView.vue'
 
-const okBody = { database: 'ok', migrations: 'current', llm_provider: 'mock' }
+const okBody = { database: 'ok', migrations: 'current', seeded_users: 5000, llm_provider: 'mock' }
 
 let mounted: VueWrapper | undefined
 
@@ -54,19 +54,24 @@ it('StatusView shows API and database status', async () => {
     API: 'erişilebilir',
     Veritabanı: 'bağlı',
     "Migration'lar": 'güncel',
+    'Örnek veri': '5.000 kullanıcı',
     LLM: 'mock',
   })
   mounted?.unmount()
 
   // (b) 503 with the same body shape: the API answers, the database does not.
   stubFetch(
-    jsonResponse({ database: 'unavailable', migrations: 'unknown', llm_provider: 'mock' }, 503),
+    jsonResponse(
+      { database: 'unavailable', migrations: 'unknown', seeded_users: 0, llm_provider: 'mock' },
+      503,
+    ),
   )
   wrapper = await renderView()
   expect(readRows(wrapper)).toEqual({
     API: 'erişilebilir',
     Veritabanı: 'erişilemiyor',
     "Migration'lar": 'bilinmiyor',
+    'Örnek veri': 'bilinmiyor',
     LLM: 'mock',
   })
   mounted?.unmount()
@@ -78,13 +83,19 @@ it('StatusView shows API and database status', async () => {
     API: 'erişilemiyor',
     Veritabanı: 'erişilemiyor',
     "Migration'lar": 'bilinmiyor',
+    'Örnek veri': 'bilinmiyor',
     LLM: 'bilinmiyor',
   })
 })
 
 // Covers: NFR-OPS-01
 it('StatusView shows pending migrations and the anthropic provider', async () => {
-  stubFetch(jsonResponse({ database: 'ok', migrations: 'pending', llm_provider: 'anthropic' }, 503))
+  stubFetch(
+    jsonResponse(
+      { database: 'ok', migrations: 'pending', seeded_users: 0, llm_provider: 'anthropic' },
+      503,
+    ),
+  )
 
   const wrapper = await renderView()
 
@@ -92,6 +103,7 @@ it('StatusView shows pending migrations and the anthropic provider', async () =>
     API: 'erişilebilir',
     Veritabanı: 'bağlı',
     "Migration'lar": 'bekleyen var',
+    'Örnek veri': 'bilinmiyor',
     LLM: 'anthropic',
   })
 })
@@ -131,7 +143,10 @@ it('StatusView shows a loading message and aria-busy until the status arrives', 
 it('StatusView reloads the status when Yenile is pressed', async () => {
   const fetchMock = stubFetch(
     jsonResponse(okBody),
-    jsonResponse({ database: 'unavailable', migrations: 'unknown', llm_provider: 'mock' }, 503),
+    jsonResponse(
+      { database: 'unavailable', migrations: 'unknown', seeded_users: 0, llm_provider: 'mock' },
+      503,
+    ),
   )
   const wrapper = await renderView()
   expect(readRows(wrapper).Veritabanı).toBe('bağlı')
@@ -152,7 +167,10 @@ it('StatusView ignores an older answer that arrives after a newer one', async ()
   const stale = new Promise<Response>((resolve) => (answerOld = resolve))
   stubFetch(
     stale,
-    jsonResponse({ database: 'unavailable', migrations: 'pending', llm_provider: 'mock' }, 503),
+    jsonResponse(
+      { database: 'unavailable', migrations: 'pending', seeded_users: 0, llm_provider: 'mock' },
+      503,
+    ),
   )
 
   mounted = mount(StatusView)

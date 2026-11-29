@@ -23,3 +23,16 @@ test('status page reaches the database through nginx and the API', async ({ page
   await page.keyboard.press('Enter')
   await expect(value('Veritabanı')).toHaveText('bağlı')
 })
+
+// The stack `docker compose up` started has run the seed job before the api, so the
+// status page reports the 5,000 seeded users next to the mock LLM.
+// Covers: NFR-OPS-01, DEL-01
+test('status page shows the seeded users and the mock LLM', async ({ page }) => {
+  await page.goto('/')
+  const status = page.getByRole('region', { name: 'Bağlantılar' })
+  const value = (label: string) =>
+    status.locator('dl > div', { has: page.getByText(label, { exact: true }) }).locator('dd')
+
+  await expect(value('Örnek veri')).toHaveText('5.000 kullanıcı')
+  await expect(value('LLM')).toHaveText('mock')
+})

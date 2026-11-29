@@ -11,11 +11,12 @@ import (
 )
 
 // Status is what GET /api/status reports: whether the API reaches the database, whether
-// the migrations are current, and which LLM provider is active. The status page reads it
-// through nginx (NFR-OPS-01).
+// the migrations are current, how many users the seed loaded, and which LLM provider is
+// active. The status page reads it through nginx (NFR-OPS-01, DEL-01).
 type Status struct {
 	Ping        func(ctx context.Context) error
 	Migrations  func(ctx context.Context) error // nil when current; wraps migrate.ErrPending when pending
+	SeededUsers func(ctx context.Context) (int, error)
 	LLMProvider string
 }
 
@@ -24,8 +25,9 @@ type Status struct {
 // health report, not a failed request, so it keeps these fields instead of the error
 // envelope (NFR-REL-01): the status page shows which dependency is down.
 type StatusBody struct {
-	Database    string `json:"database"`   // ok | unavailable
-	Migrations  string `json:"migrations"` // current | pending | unknown
+	Database    string `json:"database"`     // ok | unavailable
+	Migrations  string `json:"migrations"`   // current | pending | unknown
+	SeededUsers int    `json:"seeded_users"` // 0 until the migrations are current and the seed ran
 	LLMProvider string `json:"llm_provider"`
 }
 
@@ -48,7 +50,15 @@ func RegisterStatus(mux *http.ServeMux, logger *slog.Logger, s Status) {
 					body.Migrations = "pending"
 				}
 				logger.WarnContext(ctx, "status: migrations not current", "request_id", RequestID(ctx), "error", err)
+				break
 			}
+			// The users table exists only once the migrations are current. A failed count
+			// leaves 0 and does not fail the report: the database itself answered.
+			n, err := s.SeededUsers(ctx)
+			if err != nil {
+				logger.WarnContext(ctx, "status: counting the seeded users", "request_id", RequestID(ctx), "error", err)
+			}
+			body.SeededUsers = n
 		}
 		status := http.StatusOK
 		if body.Database != "ok" || body.Migrations != "current" {

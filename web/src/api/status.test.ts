@@ -1,7 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { ApiUnreachableError, fetchStatus, isApiStatus } from './status'
 
-const validBody = { database: 'ok', migrations: 'current', llm_provider: 'mock' }
+const validBody = {
+  database: 'ok',
+  migrations: 'current',
+  seeded_users: 5000,
+  llm_provider: 'mock',
+}
 
 function stubFetch(response: Response | Error) {
   const fetchMock = vi.fn(() =>
@@ -36,6 +41,9 @@ it('status API client rejects a body of the wrong shape', async () => {
     { database: 'ok', migrations: 'done', llm_provider: 'mock' },
     { database: true, migrations: 'current', llm_provider: 'mock' },
     { database: 'ok', migrations: null, llm_provider: 'mock' },
+    { ...validBody, seeded_users: -1 },
+    { ...validBody, seeded_users: 2.5 },
+    { ...validBody, seeded_users: '5000' },
   ]
   for (const body of wrongShapes) {
     expect(isApiStatus(body), JSON.stringify(body)).toBe(false)
@@ -54,7 +62,12 @@ it('status API client rejects a body of the wrong shape', async () => {
 
 // Covers: NFR-OPS-01
 it('status API client reads the body of a 503 response that has the status shape', async () => {
-  const degraded = { database: 'unavailable', migrations: 'unknown', llm_provider: 'anthropic' }
+  const degraded = {
+    database: 'unavailable',
+    migrations: 'unknown',
+    seeded_users: 0,
+    llm_provider: 'anthropic',
+  }
   stubFetch(jsonResponse(degraded, 503))
 
   await expect(fetchStatus()).resolves.toEqual(degraded)

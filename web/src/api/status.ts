@@ -9,6 +9,8 @@ export const LLM_PROVIDERS = ['mock', 'anthropic'] as const
 export interface ApiStatus {
   database: (typeof DATABASE_STATES)[number]
   migrations: (typeof MIGRATION_STATES)[number]
+  /** Users in the database; 0 until the migrations are current and the seed has run. */
+  seeded_users: number
   llm_provider: (typeof LLM_PROVIDERS)[number]
 }
 
@@ -27,6 +29,10 @@ function isOneOf<T extends string>(allowed: readonly T[], value: unknown): value
   return typeof value === 'string' && (allowed as readonly string[]).includes(value)
 }
 
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0
+}
+
 /** Strict runtime check: every field present and one of the known values. */
 export function isApiStatus(value: unknown): value is ApiStatus {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -36,6 +42,7 @@ export function isApiStatus(value: unknown): value is ApiStatus {
   return (
     isOneOf(DATABASE_STATES, body.database) &&
     isOneOf(MIGRATION_STATES, body.migrations) &&
+    isCount(body.seeded_users) &&
     isOneOf(LLM_PROVIDERS, body.llm_provider)
   )
 }

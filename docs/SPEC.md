@@ -1204,11 +1204,8 @@ attempts.**
   `status page shows the seeded users and the mock LLM`,
   `test_ci_readme_smoke_runs_without_overrides_or_caches`. Proof:
   `.github/workflows/ci.yml#readme-smoke`
-- Note (slice 0): the stack comes up healthy from a clean clone, but the seed job is a
-  skeleton, so "seed data is loaded" is not met yet. This ID stays open until slice 1
-  loads the seed (FR-SEED-01) and adds the second e2e test above (PLAN S1).
-- Code: `compose.yaml`, `internal/httpapi/status.go`, `web/src/views/StatusView.vue`,
-  `web/e2e/status.spec.ts`
+- Code: `compose.yaml`, `internal/httpapi/status.go`, `internal/seed`, `cmd/seed`,
+  `web/src/views/StatusView.vue`, `web/e2e/status.spec.ts`
 
 **NFR-OPS-02 Every README command runs.**
 - Accept:
@@ -1429,8 +1426,7 @@ is verified.
 **DEL-01 `docker compose up` with seed data and the mock provider.**
 - Tests: e2e `status page shows the seeded users and the mock LLM`. Proof:
   `.github/workflows/ci.yml#readme-smoke`
-- Note (slice 0): the mock provider runs, but the seed is a skeleton. This ID closes in
-  slice 1 with the seed data, as NFR-OPS-01 does.
+- Code: `internal/seed`, `cmd/seed`, `compose.yaml`
 
 **DEL-02 `make test`.** Proof: `.github/workflows/ci.yml#make test`
 

@@ -61,9 +61,24 @@ const rows = computed<Row[]>(() => {
       value: s ? MIGRATION_LABELS[s.migrations] : 'bilinmiyor',
       tone: s?.migrations === 'current' ? 'success' : s ? 'warning' : 'neutral',
     },
+    seedRow(s),
     { label: 'LLM', value: s ? s.llm_provider : 'bilinmiyor', tone: s ? 'info' : 'neutral' },
   ]
 })
+
+const countFormat = new Intl.NumberFormat('tr-TR')
+
+// The seeded users can be counted only once the migrations are current.
+function seedRow(s: ApiStatus | null): Row {
+  const label = 'Örnek veri'
+  if (s?.database !== 'ok' || s.migrations !== 'current') {
+    return { label, value: 'bilinmiyor', tone: 'neutral' }
+  }
+  if (s.seeded_users === 0) {
+    return { label, value: 'yüklenmedi', tone: 'warning' }
+  }
+  return { label, value: `${countFormat.format(s.seeded_users)} kullanıcı`, tone: 'success' }
+}
 
 onMounted(load)
 onScopeDispose(() => inFlight?.abort())

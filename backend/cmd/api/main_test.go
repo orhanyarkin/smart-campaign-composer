@@ -41,7 +41,7 @@ func TestAPIProcess_ServesHealthReadinessMetricsAndStatus(t *testing.T) {
 			t.Errorf("GET %s = %d, want 200; body %s", path, rec.Code, rec.Body)
 		}
 		if path == "/api/status" {
-			var body map[string]string
+			var body map[string]any
 			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 				t.Fatalf("/api/status: %v", err)
 			}

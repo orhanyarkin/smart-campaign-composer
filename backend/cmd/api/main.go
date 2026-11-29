@@ -17,6 +17,7 @@ import (
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/config"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/httpapi"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/obs"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/seed"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/store"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/store/migrate"
 )
@@ -68,6 +69,7 @@ func newHandler(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, ms [
 	httpapi.RegisterStatus(mux, logger, httpapi.Status{
 		Ping:        pool.Ping,
 		Migrations:  func(ctx context.Context) error { return migrate.Check(ctx, pool, ms) },
+		SeededUsers: func(ctx context.Context) (int, error) { return seed.CountUsers(ctx, pool) },
 		LLMProvider: string(cfg.LLMProvider),
 	})
 	return httpapi.Wrap(mux, logger, m, clk)
