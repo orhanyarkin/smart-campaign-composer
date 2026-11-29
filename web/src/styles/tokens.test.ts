@@ -23,6 +23,8 @@ const PAIRS: ReadonlyArray<readonly [fg: string, bg: string, min: number, where:
   ['--primary-fg', '--primary', TEXT, 'primary button'],
   ['--primary-fg', '--primary-hover', TEXT, 'primary button, hovered'],
   ['--primary', '--page', TEXT, 'current step, links'],
+  ['--primary', '--danger-tint', TEXT, 'link in a danger banner'],
+  ['--primary', '--warning-tint', TEXT, 'link in a warning banner'],
   ['--success', '--page', TEXT, 'status text'],
   ['--warning', '--page', TEXT, 'status text'],
   ['--danger', '--page', TEXT, 'status text, field error'],

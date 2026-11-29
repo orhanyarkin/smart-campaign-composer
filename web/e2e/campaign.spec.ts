@@ -32,6 +32,11 @@ test('marketer runs sample brief to completed dashboard', async ({ page }) => {
 
   await page.getByRole('button', { name: 'Kitleyi çıkar' }).click()
   await expectSampleAudience(page)
+  // A reload shows the stored rule again, counted anew, without another LLM run.
+  await page.reload()
+  await expect(page.locator('.t-lead')).toHaveText(SAMPLE_SENTENCE)
+  await expect(page.locator('.ui-figure', { hasText: 'SMS' })).toContainText('246')
+  await expect(page.getByText('Kayıtlı kural, şimdi yeniden sayıldı.')).toBeVisible()
   // The audience step is done; content is the current step now.
   await expect(page.locator('[aria-current="step"]')).toContainText('İçerik')
 })

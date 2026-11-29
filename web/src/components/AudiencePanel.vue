@@ -5,27 +5,71 @@
 // moderate size (Tezgah). While Claude works it shows the elapsed time against the stage
 // limit and "İptal", which aborts the request and with it the LLM call (FR-AUD-11). A
 // brief the whitelist cannot fully express is blocked with what was not understood and
-// the supported fields (FR-AUD-05).
+// the supported fields (FR-AUD-05). A campaign that already has a rule shows it again on
+// load, counted anew without the LLM, so a reload keeps the result.
+//
+// Screen readers hear one short sentence per state change, from a visually hidden live
+// region: never the timer, which changes every second, and never a banner, which is an
+// alert of its own (NFR-A11Y-01).
 import { computed, onScopeDispose, shallowRef } from 'vue'
-import { ApiError, generateAudience, type Campaign, type Preview } from '../api/campaigns'
+import {
+  ApiError,
+  generateAudience,
+  showAudience,
+  type Campaign,
+  type Preview,
+} from '../api/campaigns'
 import { formatDuration, useElapsed } from '../composables/useElapsed'
 import UiBanner from './ui/UiBanner.vue'
 import UiButton from './ui/UiButton.vue'
 import UiFigure from './ui/UiFigure.vue'
 
-const { campaignId, stageSeconds } = defineProps<{ campaignId: string; stageSeconds: number }>()
+const {
+  campaignId,
+  stageSeconds,
+  hasRule = false,
+} = defineProps<{
+  campaignId: string
+  stageSeconds: number
+  hasRule?: boolean
+}>()
 const emit = defineEmits<{ updated: [campaign: Campaign]; editBrief: [] }>()
 
 type State =
   | { kind: 'idle'; note?: string }
+  | { kind: 'loading' }
   | { kind: 'running' }
   | { kind: 'ready'; preview: Preview }
   | { kind: 'blocked'; preview: Preview }
   | { kind: 'failed'; message: string }
 
-const state = shallowRef<State>({ kind: 'idle' })
+const state = shallowRef<State>({ kind: hasRule ? 'loading' : 'idle' })
 const elapsed = useElapsed()
 let inFlight: AbortController | undefined
+
+function settle(preview: Preview) {
+  state.value = preview.blocked ? { kind: 'blocked', preview } : { kind: 'ready', preview }
+}
+
+async function loadStored() {
+  const request = new AbortController()
+  inFlight = request
+  try {
+    settle(await showAudience(campaignId, request.signal))
+  } catch {
+    if (!request.signal.aborted) {
+      state.value = { kind: 'idle' }
+    }
+  } finally {
+    if (inFlight === request) {
+      inFlight = undefined
+    }
+  }
+}
+
+if (hasRule) {
+  void loadStored()
+}
 
 async function run() {
   inFlight?.abort()
@@ -35,11 +79,11 @@ async function run() {
   elapsed.start()
   try {
     const preview = await generateAudience(campaignId, request.signal)
-    state.value = preview.blocked ? { kind: 'blocked', preview } : { kind: 'ready', preview }
+    settle(preview)
     emit('updated', preview.campaign)
   } catch (error) {
     if (request.signal.aborted) {
-      state.value = { kind: 'idle', note: 'İptal edildi. Kampanya taslak olarak kaldı.' }
+      state.value = { kind: 'idle', note: 'İptal edildi. Kampanya olduğu gibi kaldı.' }
     } else {
       state.value = {
         kind: 'failed',
@@ -73,11 +117,30 @@ function dateTime(iso: string, zone: string) {
 const progress = computed(
   () => `${formatDuration(elapsed.seconds.value)} / ${formatDuration(stageSeconds)}`,
 )
+
+// What the live region says. Blocked and failed are left to their banners, which are
+// alerts and are read at once.
+const announcement = computed(() => {
+  const s = state.value
+  switch (s.kind) {
+    case 'running':
+      return 'Claude kuralı çıkarıyor.'
+    case 'ready':
+      return s.preview.counts
+        ? `Kitle hazır: SMS ${counts.format(s.preview.counts.sms)} kişi, e-posta ${counts.format(s.preview.counts.email)} kişi.`
+        : ''
+    case 'idle':
+      return s.note ?? ''
+    default:
+      return ''
+  }
+})
 </script>
 
 <template>
   <div class="audience-panel">
-    <div aria-live="polite" class="audience-live">
+    <p class="visually-hidden" aria-live="polite">{{ announcement }}</p>
+    <div class="audience-live">
       <template v-if="state.kind === 'idle'">
         <p class="t-body t-muted audience-intro">
           Claude brief'ten bir kitle kuralı çıkarır. Kural, kanal başına kişi sayısıyla birlikte
@@ -85,6 +148,8 @@ const progress = computed(
         </p>
         <p v-if="state.note" class="t-sm t-muted">{{ state.note }}</p>
       </template>
+
+      <p v-else-if="state.kind === 'loading'" class="t-sm t-muted">Kayıtlı kitle yükleniyor…</p>
 
       <p v-else-if="state.kind === 'running'" class="t-body audience-running">
         <span>Claude kuralı çıkarıyor</span>
@@ -96,7 +161,7 @@ const progress = computed(
       >
         <p class="t-lead audience-sentence">{{ state.preview.description.sentence }}</p>
         <ul class="audience-conditions t-body">
-          <li v-for="line in state.preview.description.conditions" :key="line">{{ line }}</li>
+          <li v-for="(line, i) in state.preview.description.conditions" :key="i">{{ line }}</li>
         </ul>
         <dl class="audience-counts">
           <UiFigure label="SMS" :value="counts.format(state.preview.counts.sms)" unit="kişi">
@@ -115,14 +180,17 @@ const progress = computed(
             Son {{ w.days }} gün: {{ dateTime(w.start, state.preview.zone) }} ile
             {{ dateTime(w.end, state.preview.zone) }} arası ({{ state.preview.zone }}).
           </p>
-          <p>{{ state.preview.attempts }}. denemede doğrulandı.</p>
+          <p v-if="state.preview.attempts > 0">
+            {{ state.preview.attempts }}. denemede doğrulandı.
+          </p>
+          <p v-else>Kayıtlı kural, şimdi yeniden sayıldı.</p>
         </div>
       </template>
 
       <template v-else-if="state.kind === 'blocked'">
         <UiBanner tone="warning" title="Brief'in bir kısmı kitle kuralına çevrilemedi">
           <ul class="audience-unsupported">
-            <li v-for="item in state.preview.unsupported_criteria" :key="item">{{ item }}</li>
+            <li v-for="(item, i) in state.preview.unsupported_criteria" :key="i">{{ item }}</li>
           </ul>
           <p>Brief'i aşağıdaki alanlarla yeniden yazın; kitle yeniden çıkarılabilir.</p>
         </UiBanner>
@@ -142,7 +210,7 @@ const progress = computed(
       </template>
 
       <UiBanner v-else-if="state.kind === 'failed'" tone="danger" :title="state.message">
-        <p>Kampanya taslak olarak kaldı. Yeniden deneyebilirsiniz.</p>
+        <p>Kampanya olduğu gibi kaldı. Yeniden deneyebilirsiniz.</p>
       </UiBanner>
     </div>
 
@@ -154,7 +222,9 @@ const progress = computed(
       <UiButton v-else-if="state.kind === 'blocked'" variant="primary" @click="emit('editBrief')"
         >Brief'i düzenle</UiButton
       >
-      <UiButton v-else icon="refresh-cw" @click="run">Kitleyi yeniden çıkar</UiButton>
+      <UiButton v-else-if="state.kind !== 'loading'" icon="refresh-cw" @click="run"
+        >Kitleyi yeniden çıkar</UiButton
+      >
     </div>
   </div>
 </template>

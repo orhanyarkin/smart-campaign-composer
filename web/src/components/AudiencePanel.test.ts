@@ -105,13 +105,18 @@ it('AudiencePanel shows elapsed time and cancels the request', async () => {
 
   await vi.advanceTimersByTimeAsync(72_000)
   expect(wrapper.text()).toContain('1:12 / 3:00')
-  // The running state is announced politely, once, not every second.
-  expect(wrapper.get('[aria-live="polite"]').text()).toContain('Claude kuralı çıkarıyor')
+  // The live region says the state once; the timer, which changes every second, stays
+  // out of it, so a screen reader does not read the time every second.
+  const live = wrapper.get('[aria-live="polite"]')
+  expect(live.text()).toBe('Claude kuralı çıkarıyor.')
+  expect(live.text()).not.toContain('/ 3:00')
+  expect(wrapper.get('.audience-running').text()).toContain('1:12 / 3:00')
 
   await button(wrapper, 'İptal').trigger('click')
   await flushPromises()
   expect(signal?.aborted).toBe(true)
-  expect(wrapper.text()).toContain('İptal edildi. Kampanya taslak olarak kaldı.')
+  expect(wrapper.text()).toContain('İptal edildi. Kampanya olduğu gibi kaldı.')
+  expect(live.text()).toBe('İptal edildi. Kampanya olduğu gibi kaldı.')
   expect(button(wrapper, 'Kitleyi çıkar').exists()).toBe(true)
   expect(mounted?.emitted('updated')).toBeUndefined()
 })
@@ -185,4 +190,34 @@ it('AudiencePanel shows a controlled API error and keeps the campaign draft', as
     'Claude 3 denemede geçerli bir kural üretemedi.',
   )
   expect(button(wrapper, 'Kitleyi yeniden çıkar').exists()).toBe(true)
+})
+
+// Covers: FR-AUD-08
+it('AudiencePanel shows the stored rule after a reload', async () => {
+  const stored: Preview = {
+    campaign,
+    attempts: 0,
+    blocked: false,
+    unsupported_criteria: [],
+    description: { sentence: "İstanbul'daki kullanıcılar.", conditions: ['Şehir: İstanbul'] },
+    counts: { sms: 246, email: 286 },
+    as_of: '2026-11-29T12:00:00+03:00',
+    zone: 'Europe/Istanbul',
+    windows: [],
+  }
+  const fetchMock = vi.fn(() => Promise.resolve(jsonResponse(stored)))
+  vi.stubGlobal('fetch', fetchMock)
+  mounted = mount(AudiencePanel, { props: { campaignId: 'c1', stageSeconds: 180, hasRule: true } })
+  await flushPromises()
+
+  // It asks for the stored rule, not for a new run, and shows it as the last run did.
+  expect(fetchMock).toHaveBeenCalledWith(
+    '/api/campaigns/c1/audience',
+    expect.objectContaining({ method: 'GET' }),
+  )
+  expect(mounted.get('.t-lead').text()).toBe("İstanbul'daki kullanıcılar.")
+  expect(mounted.text()).toContain('246')
+  expect(mounted.text()).toContain('Kayıtlı kural, şimdi yeniden sayıldı.')
+  expect(mounted.text()).not.toContain('denemede doğrulandı')
+  expect(button(mounted, 'Kitleyi yeniden çıkar').exists()).toBe(true)
 })

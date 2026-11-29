@@ -103,6 +103,12 @@ select {
   font-size: var(--font-size-sm);
 }
 
+/* Links carry the accent (ui-taste: links are one of its four uses). Components that set
+   their own colour, such as the header and the steps, override it. */
+a {
+  color: var(--primary);
+}
+
 /* Text for screen readers only.
    literal-ok: the standard visually-hidden pattern needs a 1px box, not a design value. */
 .visually-hidden {

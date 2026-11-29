@@ -126,6 +126,11 @@ export function updateBrief(id: string, brief: string): Promise<Campaign> {
   return call('PUT', `/api/campaigns/${encodeURIComponent(id)}/brief`, { body: { brief } })
 }
 
+/** The stored rule, described and counted again without the LLM (after a reload). */
+export function showAudience(id: string, signal?: AbortSignal): Promise<Preview> {
+  return call('GET', `/api/campaigns/${encodeURIComponent(id)}/audience`, { signal })
+}
+
 /** Runs the audience step. Aborting `signal` cancels the LLM call on the server too. */
 export function generateAudience(id: string, signal?: AbortSignal): Promise<Preview> {
   return call('POST', `/api/campaigns/${encodeURIComponent(id)}/audience`, { signal })

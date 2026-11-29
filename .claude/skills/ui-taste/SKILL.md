@@ -75,7 +75,7 @@ copy) is the main thing on the page; numbers support it and line up.
   --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
   --font-size-h1: 1.75rem;
   --font-size-lead: 1.25rem;
-  --font-size-figure: 1.5rem;
+  --font-size-figure: 1.125rem;
   --font-size-h2: 1rem;
   --font-size-body: 1rem;
   --font-size-sm: 0.875rem;

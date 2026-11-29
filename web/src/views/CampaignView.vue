@@ -32,6 +32,11 @@ const saveError = shallowRef('')
 const saving = shallowRef(false)
 // One key per form, so a double submit or a retry makes one campaign (A-37).
 let idempotencyKey = newIdempotencyKey()
+// Another text is another submission: a new key, so an answer lost after a create can
+// never pin later, edited briefs to idempotency_key_reused.
+watch(draft, () => {
+  idempotencyKey = newIdempotencyKey()
+})
 
 let loading: AbortController | undefined
 watch(
@@ -147,6 +152,7 @@ const steps = computed<Step[]>(() => {
           :key="campaign.brief_revision"
           :campaign-id="campaign.id"
           :stage-seconds="campaign.audience_stage_seconds"
+          :has-rule="campaign.rule !== null"
           @updated="campaign = $event"
           @edit-brief="startEditing"
         />
