@@ -729,7 +729,9 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
     pull requests, and CI uses no secrets (DEL-07). Source: the gitleaks-action README,
     "Environment Variables" (https://github.com/gitleaks/gitleaks-action, checked
     2026-11-28).
-  - CI actions: only `actions/checkout` v7.0.1, pinned to its commit SHA.
+  - CI actions: only `actions/checkout` v7.0.1, pinned to its commit SHA. Since D-17
+    also `actions/cache` v6.1.0, pinned the same way, for the Go caches of `lint` and
+    `test`.
   - Go lint: golangci-lint v2.15.0 (2026-10-16), copied from its image into the
     toolbox; that binary is built with go1.27.0. `backend/go.mod` says `go 1.27.0`,
     the floor the code needs; a check in slice 0 showed that this golangci-lint also
@@ -1080,11 +1082,23 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
   - `make status` asks nginx from inside the web container, five tries two seconds
     apart, and no longer builds the toolbox image. `make smoke` no longer needs it
     either.
+  - The `lint` and `test` jobs restore the toolbox's Go module, build and golangci-lint
+    caches with `actions/cache` v6.1.0 (pinned by SHA, the only new action). The make
+    step sets `COMPOSE_FILE=compose.yaml:compose.ci.yaml` and `CI_CACHE_DIR`;
+    `compose.ci.yaml` replaces the toolbox's three named cache volumes with directories
+    under the runner's temp directory and may change nothing else (a test pins its
+    lines). The key is the hash of `backend/go.sum` and `tools/Dockerfile` (plus
+    `backend/.golangci.yml` for lint), one cache per job, since the race detector builds
+    its own variants.
+  - `readme-smoke`, `security` and `trace` use neither the override nor a cache.
 - **Why:**
   - The README command is still proven on every run, by the job that runs it anyway,
     and a stale annotation fails the script instead of hiding a command.
   - Building a 1.5 GB image to send one HTTP request is pure waste; the web container
     already sits on the path the check is about (nginx to the api).
+  - Compiling the dependencies again in every run was most of `go vet` and
+    `go test -race`. The cache keeps the clean-clone proof where it matters
+    (`readme-smoke`) and speeds up the two jobs that only check code.
 - **Cost:**
   - `readme-smoke` alone no longer proves every README command; together with the
     `test` job it does. A block can be handed over only while that job runs it as one
@@ -1092,4 +1106,17 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
   - `make status` depends on the web container running. When it is not, it fails
     after about 8 s with "service web is not running", as before it failed on a
     refused connection.
+  - The first run after a key change is cold. A pull request's run saves its cache for
+    that pull request's merge ref only, and can restore the caches of its base branch,
+    so the pull request that adds this stays cold until its own re-run, and later pull
+    requests start warm once `main` has run (GitHub's "Restrictions for accessing a
+    cache", https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache,
+    checked 2026-11-29). The same page says that entries "not been accessed in over 7
+    days" are removed and that the default limit is "10 GB per repository".
+  - The cache is not refreshed while its key holds, so packages that changed since it
+    was saved rebuild on every run until `go.sum`, `tools/Dockerfile` or the lint rules
+    change.
+  - The jobs write the cache as root inside the toolbox. The files are world-readable
+    (checked locally: a non-root `tar` read all 290 MB), so `actions/cache` can save
+    them.
 - **Spec:** NFR-OPS-02, NFR-OPS-01, DEL-07.

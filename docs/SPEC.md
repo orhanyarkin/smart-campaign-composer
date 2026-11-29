@@ -1195,6 +1195,8 @@ attempts.**
   loads the seed (FR-SEED-01) and adds the second e2e test above (PLAN S1).
 - Code: `compose.yaml`, `internal/httpapi/status.go`, `web/src/views/StatusView.vue`,
   `web/e2e/status.spec.ts`
+- CI keeps this proof cold: `readme-smoke` runs with no compose override and no cache
+  (`test_ci_readme_smoke_runs_without_overrides_or_caches`, D-17).
 
 **NFR-OPS-02 Every README command runs.**
 - Accept:
@@ -1436,9 +1438,15 @@ is verified.
     NFR-SEC-07), `trace`, `readme-smoke` (with e2e).
   - Every `uses:` is pinned to a 40-character commit SHA.
   - `permissions: contents: read`. No secrets.
+  - Caches (D-17): only `lint` and `test` restore the toolbox's Go module, build and
+    golangci-lint caches, with `actions/cache` and `compose.ci.yaml`. That override may
+    only replace those three mounts. `readme-smoke` uses no override and no cache, so it
+    still starts the stack as a clean clone does (NFR-OPS-01).
 - Tests: `test_ci_actions_pinned_by_sha`, `test_ci_permissions_read_only`,
-  `test_ci_uses_no_secrets`, `test_ci_has_the_five_required_jobs`
-- Code: `.github/workflows/ci.yml`, `scripts/test/ci_test.sh`
+  `test_ci_uses_no_secrets`, `test_ci_has_the_five_required_jobs`,
+  `test_ci_compose_override_only_adds_cache_mounts`,
+  `test_ci_readme_smoke_runs_without_overrides_or_caches`
+- Code: `.github/workflows/ci.yml`, `compose.ci.yaml`, `scripts/test/ci_test.sh`
 
 **EVAL-01 `make eval` compares models, then effort levels, within a budget.**
 - Accept:

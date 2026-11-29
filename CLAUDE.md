@@ -86,7 +86,8 @@ Everything runs in containers; `make help` lists the targets.
 - `db/Dockerfile`: the local-development Postgres (upstream plus `apk upgrade`).
 - `.trivyignore.yaml`: image-scan exceptions, each with a path, a reason and an expiry.
 - `compose.yaml`: the app services, plus the `test` profile (`tools`, `test-db`,
-  `web-dev`, `e2e`, `trivy`).
+  `web-dev`, `e2e`, `trivy`). `compose.ci.yaml`: CI only, the toolbox's Go cache
+  mounts for the lint and test jobs (D-17).
 - `.github/workflows/ci.yml`: the jobs `lint`, `test`, `security`, `trace` and
   `readme-smoke`. `.github/dependabot.yml`: weekly dependency updates.
 - `.claude/`: `settings.json`, `hooks/`, `agents/slice-reviewer.md` (run it at the end of

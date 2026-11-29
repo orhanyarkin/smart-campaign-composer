@@ -1,6 +1,11 @@
 # CI runs the same make targets as a developer (TOOL-05). Every job uses only Docker,
 # make and git on the runner: there are no setup-go or setup-node steps (NFR-OPS-03),
 # no secrets and read-only permissions (DEL-07). Every action is pinned to a commit SHA.
+#
+# Caches (D-17): only lint and test restore the toolbox's Go caches, through
+# compose.ci.yaml, which adds the cache mounts and nothing else. readme-smoke uses no
+# cache and no override, so it builds and starts the stack as a clean clone does
+# (NFR-OPS-01).
 name: CI
 
 on:
@@ -23,7 +28,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The key changes with the dependencies, the Go toolchain and the lint rules. A
+      # change to our own code reuses the cache: only the changed packages rebuild.
+      - name: Go module, build and golangci-lint caches
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/ci-cache/go-mod
+            ${{ runner.temp }}/ci-cache/go-build
+            ${{ runner.temp }}/ci-cache/golangci-lint
+          key: go-lint-${{ hashFiles('backend/go.sum', 'tools/Dockerfile', 'backend/.golangci.yml') }}
+          restore-keys: go-lint-
       - name: Lint and typecheck (gofmt, go vet, golangci-lint, ESLint, Prettier, vue-tsc, shellcheck)
+        env:
+          COMPOSE_FILE: compose.yaml:compose.ci.yaml
+          CI_CACHE_DIR: ${{ runner.temp }}/ci-cache
         run: make lint typecheck
 
   test:
@@ -33,7 +52,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # As in lint. The race detector builds its own variants, so this cache is separate.
+      - name: Go module and build caches
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/ci-cache/go-mod
+            ${{ runner.temp }}/ci-cache/go-build
+          key: go-test-${{ hashFiles('backend/go.sum', 'tools/Dockerfile') }}
+          restore-keys: go-test-
+      # README hands its `make test` block to this step (`ci: run-by-job test`), so it
+      # stays a single-line `run: make test`.
       - name: Tests in containers, no API key
+        env:
+          COMPOSE_FILE: compose.yaml:compose.ci.yaml
+          CI_CACHE_DIR: ${{ runner.temp }}/ci-cache
         run: make test
 
   security:
