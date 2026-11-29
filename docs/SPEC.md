@@ -577,18 +577,36 @@ attempts.**
 **FR-CNT-10 Live counters and SMS segment info.**
 - Accept:
   - Counters show the worst-case render length.
-  - SMS shows the encoding and segment count: GSM-7 is 160/153, with extension
-    characters counting 2; any other character means UCS-2 at 70/67.
-  - ö, ü, Ö, Ü and Ç are GSM-7 basic. ğ, ı, İ, ş, Ğ, Ş and ç force UCS-2; ç is not
-    reliably basic (§13).
-  - Go and the frontend share one vector file, `testdata/limits_vectors.json`, which
-    pins these cases.
-  - The info is informational; the backend validation is the authority.
+  - SMS shows the encoding and part count of the same worst-case render, the text the
+    counter counts (the newline and the footer included). The first encoding that holds
+    every character wins (S-09, accepted 2026-11-29):
+    - GSM-7: the default alphabet and its extension table, 160 septets in one part and
+      153 per part when split; an extension character counts 2;
+    - Turkish GSM-7: the default alphabet and the Turkish single shift table, 155 and
+      149; ç, ğ, ı, İ, ş, Ğ, Ş and the extension characters count 2;
+    - UCS-2: 70 and 67 UTF-16 code units; a character above U+FFFF counts 2.
+  - A character never straddles two parts (an escape and its character, a surrogate
+    pair), as phones split them, so the count can be one more than units / per part.
+  - ö, ü, Ö, Ü and Ç are in the default alphabet. â, î, û, Â, Î and Û are in no table
+    and force UCS-2 (§13).
+  - Go and the frontend share one vector file, `web/src/testdata/limits_vectors.json`
+    (under `web/`, since the frontend's test image holds only that directory). It pins
+    these cases, and screen cases from a copy and a render context to the length,
+    encoding and parts. Its expected values come from the tables, not from either
+    implementation.
+  - The info is informational: the 160-rune limit (CASE) is the check, and the backend
+    validation is the authority. A recipient with a shorter name may need fewer parts,
+    and a name outside the tables makes that recipient's SMS UCS-2.
 - Tests: `TestSMSSegments_GSM7SingleAndConcatenated`,
-  `TestSMSSegments_NonGSMTurkishLettersForceUCS2`, `TestSMSSegments_UmlautsStayGSM7`,
-  `TestSMSSegments_ExtensionCharsCountTwo`,
-  vitest `counter matches shared limit vectors`
-- Code: `internal/content/sms.go`, `web/src/composables/useLimits.ts`
+  `TestSMSSegments_TurkishLettersUseTurkishSingleShift`, `TestSMSSegments_UmlautsStayGSM7`,
+  `TestSMSSegments_ExtensionCharsCountTwo`, `TestSMSSegments_CircumflexForcesUCS2`,
+  `TestSMSSegments_CharacterNeverStraddlesTwoParts`,
+  `TestSMSSegments_MatchSharedLimitVectors`,
+  `TestSMSSegments_CountTheWorstCaseRenderLikeTheScreen`,
+  vitest `counter matches shared limit vectors`,
+  vitest `ContentEditor shows the SMS parts the shared vectors expect`
+- Code: `internal/content/sms.go`, `web/src/composables/useLimits.ts`,
+  `web/src/components/ContentEditor.vue`, `web/src/testdata/limits_vectors.json`
 
 **FR-CNT-11 Manual edits use the same validator.**
 - Accept:
@@ -1906,13 +1924,8 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
   deliveries -> `cancelled`.
 - **S-08 Legal footer:** accepted into core as FR-CNT-14 and FR-CNT-15.
 - **S-09 Turkish single shift table** for segment info, instead of UCS-2 70/67:
-  - 155 for one segment
-    (https://www.infobip.com/docs/essentials/api-essentials/national-language-shift).
-  - 149 per part when split (derived arithmetic, assumption).
-  - Android turns it on for Turkish networks, MCC 286
-    (https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/res/res/values-mcc286/config.xml).
-  - Netgsm's `TURKISH` encoding counts çğışĞİŞ as 2
-    (https://api-docs.netgsm.com.tr/sms/sending/send-sms.md).
+  accepted into core as part of FR-CNT-10 (2026-11-29). The sources are in §13, SMS
+  encoding.
 - **S-10 Real Turkish SMS limit.**
   - Twilio says Turkish operators reserve 5 characters (155/65), so the real limit may be
     below 160 (https://www.twilio.com/en-us/guidelines/tr/sms).
@@ -1961,9 +1974,20 @@ Most send APIs have no idempotency key, which is why the adapter owns the strate
 - GSM-7 is 160/153, UCS-2 is 70/67, and extension characters count 2.
   https://www.twilio.com/docs/glossary/what-sms-character-limit,
   https://www.unicode.org/Public/MAPPINGS/ETSI/GSM0338.TXT
-- ğ, ı, İ, ş, Ğ and Ş are not in the GSM-7 basic table.
-- Turkish shift tables:
-  https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/telephony/common/com/android/internal/telephony/GsmAlphabet.java
+- ç, ğ, ı, İ, ş, Ğ and Ş are not in the GSM-7 default alphabet; Ç is.
+- The Turkish single shift table (3GPP TS 23.038 A.2.1) holds the extension characters
+  plus Ğ, İ, Ş, ç, ğ, ı and ş, two septets each; â, î, û, Â, Î and Û are in no table.
+  Android's tables and header costs (one shift table 1 + 4 septets, concatenation 6
+  more): https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/telephony/common/com/android/internal/telephony/GsmAlphabet.java
+  (checked 2026-11-29).
+- With a shift table one part holds 155 septets
+  (https://www.infobip.com/docs/essentials/api-essentials/national-language-shift),
+  and each part of a split SMS 149 (160 − 1 − 4 − 6, from Android's header costs).
+- Android turns the Turkish single shift table on for Turkish networks (MCC 286) and
+  the locking shift table off
+  (https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/res/res/values-mcc286/config.xml).
+- Netgsm's `TURKISH` encoding keeps the letters and counts çğışĞİŞ as 2; `DEFAULT`
+  transliterates them (https://api-docs.netgsm.com.tr/sms/sending/send-sms.md).
 
 **İYS and the Yönetmelik**
 

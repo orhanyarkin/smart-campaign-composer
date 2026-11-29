@@ -1,6 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { RenderContext } from '../api/campaigns'
+import vectors from '../testdata/limits_vectors.json'
 import ContentEditor from './ContentEditor.vue'
 import ContentPreview from './ContentPreview.vue'
 
@@ -132,6 +133,45 @@ it('ContentEditor fills the fields live with worst-case counters', async () => {
   await flushPromises()
   expect(wrapper.get('[aria-label="SMS"]').text()).toContain(
     '{{first_name}}, sepetin seni bekliyor',
+  )
+})
+
+// Covers: FR-CNT-10
+it('ContentEditor shows the SMS parts the shared vectors expect', async () => {
+  for (const c of vectors.screen.cases) {
+    const stream = sse()
+    serve(stream)
+    const wrapper = render()
+    await button(wrapper, 'Mesajları üret').trigger('click')
+    stream.send('attempt', {
+      ...attempt(1),
+      render_context: { ...vectors.screen.render_context, longest_name: c.longest_name },
+    })
+    stream.send('delta', { field: 'sms.body', text: c.copy })
+    await flushPromises()
+    const sms = wrapper.get('[aria-label="SMS"]')
+    expect(sms.text(), c.name).toContain(`${c.length} / 160`)
+    expect(sms.get('[data-testid="sms-parts"]').text(), c.name).toContain(`${c.parts} SMS parçası`)
+    expect(sms.get('[data-testid="sms-parts"]').text(), c.name).toContain(` ${c.units} birim;`)
+    wrapper.unmount()
+    mounted = undefined
+    vi.unstubAllGlobals()
+  }
+  // The first case is the demo copy for the CASE brief with the seed's 30-rune name.
+  const first = vectors.screen.cases[0]!
+  expect(first.parts).toBe(2)
+  const stream = sse()
+  serve(stream)
+  const wrapper = render()
+  await button(wrapper, 'Mesajları üret').trigger('click')
+  stream.send('attempt', {
+    ...attempt(1),
+    render_context: { ...vectors.screen.render_context, longest_name: first.longest_name },
+  })
+  stream.send('delta', { field: 'sms.body', text: first.copy })
+  await flushPromises()
+  expect(wrapper.get('[data-testid="sms-parts"]').text()).toBe(
+    '2 SMS parçası: Türkçe GSM-7 ile 156 birim; tek parça 155 birim.',
   )
 })
 

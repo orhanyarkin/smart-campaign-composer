@@ -204,7 +204,6 @@ this list, and each slice removes its own IDs when it closes them.
 - FR-CNT-05 (planned: S2)
 - FR-CNT-07 (planned: S2)
 - FR-CNT-09 (planned: S2)
-- FR-CNT-10 (planned: S2)
 - FR-CNT-12 (planned: S2)
 - FR-CNT-13 (planned: S2)
 - FR-CNT-14 (planned: S2)

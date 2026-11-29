@@ -447,8 +447,10 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
   - The redirect endpoint is new attack surface. FR-CNT-16 and NFR-SEC-05 guard it
     against open redirects.
   - One long name shrinks the budget for the whole audience.
-  - Turkish letters force UCS-2 (70/67 per segment). The UI shows the segment count as
-    information only; S-09 and S-10 cover the real Turkish limits.
+  - Turkish letters cost two septets each with the Turkish single shift table (155 in
+    one part, 149 per part; S-09, accepted 2026-11-29), and a circumflex forces UCS-2
+    (70/67). The UI shows the parts as information only; S-10 covers the real Turkish
+    limit.
 - **Spec:** FR-CNT-03, FR-CNT-10, FR-CNT-14, FR-CNT-15, FR-CNT-16, FR-SND-05, NFR-SEC-05,
   §4.5, A-11, A-13, A-39, A-40, S-09, S-10, S-14.
 

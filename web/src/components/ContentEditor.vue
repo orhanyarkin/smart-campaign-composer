@@ -28,7 +28,15 @@ import {
   type FieldProblem,
 } from '../composables/useContentStream'
 import { formatDuration } from '../composables/useElapsed'
-import { LIMITS, rendered, worstLength, worstName } from '../composables/useLimits'
+import {
+  countSMS,
+  LIMITS,
+  rendered,
+  SMS_PART_UNITS,
+  worstLength,
+  worstName,
+  type SMSEncoding,
+} from '../composables/useLimits'
 import ContentPreview from './ContentPreview.vue'
 import UiBanner from './ui/UiBanner.vue'
 import UiButton from './ui/UiButton.vue'
@@ -104,6 +112,24 @@ const renderContext = computed<RenderContext | null>(() => {
     return s.renderContext ?? stored.value?.render_context ?? null
   }
   return stored.value?.render_context ?? null
+})
+
+const ENCODINGS: Record<SMSEncoding, string> = {
+  gsm7: 'GSM-7',
+  gsm7_turkish: 'Türkçe GSM-7',
+  ucs2: 'Unicode',
+}
+const number = new Intl.NumberFormat('tr-TR')
+
+// How the worst-case SMS goes out, the same text the counter counts (FR-CNT-10). It is
+// information: the 160-character limit is the check.
+const smsParts = computed(() => {
+  if (!texts.value || !renderContext.value) {
+    return ''
+  }
+  const p = countSMS(rendered('sms.body', texts.value['sms.body'], renderContext.value))
+  const single = number.format(SMS_PART_UNITS[p.encoding].single)
+  return `${p.parts} SMS parçası: ${ENCODINGS[p.encoding]} ile ${number.format(p.units)} birim; tek parça ${single} birim.`
 })
 
 const validated = computed(
@@ -323,6 +349,13 @@ const previews = computed(() => {
         >
           {{ texts[field] }}
         </p>
+        <p
+          v-if="field === 'sms.body' && smsParts"
+          class="content-field-note t-sm t-muted t-num"
+          data-testid="sms-parts"
+        >
+          {{ smsParts }}
+        </p>
         <ul v-if="problemsByField[field]" class="content-field-problems t-sm">
           <li v-for="(p, i) in problemsByField[field]" :key="i">{{ p.message }}</li>
         </ul>
@@ -410,6 +443,11 @@ const previews = computed(() => {
 
 .content-field-text--invalid {
   border-color: var(--danger);
+}
+
+.content-field-note {
+  margin: 0;
+  max-width: var(--measure);
 }
 
 .content-field-problems,
