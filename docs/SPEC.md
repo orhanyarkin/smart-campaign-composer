@@ -79,7 +79,7 @@ disagree, fix one of them in the same change.
 | Third-party SMS link shortener | Our own minimal `/r/{code}` redirect covers SMS (FR-CNT-16) |
 | Several sender instances | The limiter is in-process. Real: a distributed limiter |
 | Rule editing by hand, event-order operator, OR across fields | The rule only comes from the brief. See Suggestions |
-| HTML email | Plain text only |
+| HTML email | Plain text only; the provider payload marks the language `tr` (FR-SND-03), and the app's own pages carry `<html lang="tr">` |
 | Pause/cancel of a campaign that is already sending | Suggestion S-07 |
 | Re-queueing failed messages that used up their retries | Suggestion S-05 |
 | Frequency capping | Suggestion S-04 |
@@ -506,6 +506,35 @@ attempts.**
     - The panel shows the attempt number and the elapsed time against that limit.
     - "İptal" closes the stream, so the backend cancels the LLM call. The campaign goes
       back to `audience_ready` with no content.
+  - The fields arrive in a fixed order, SMS body, email subject, email body: the schema
+    is sent in that order, and structured outputs keep the schema's property order (the
+    structured outputs page of the Claude docs, "Property ordering",
+    https://platform.claude.com/docs/en/build-with-claude/structured-outputs, checked
+    2026-11-29). One call writes both channels, so they fill one after the other. The
+    parser does not depend on the order.
+  - The incremental parser is our own. Besides the chunk-boundary tests, a Go fuzz
+    target checks it against `encoding/json` on any input split at any points: the
+    fields it reports must equal the decoded strings, and it must never panic.
+  - Honest failure (the user's requirement, slice 2). The user is never left with an
+    empty panel or half-written copy that looks usable:
+    - At `invalid`, the streamed text stays with its field errors in red until the next
+      `attempt` starts; then the fields are cleared.
+    - On `failed`, on "İptal", and when the stream ends without `validated` or `failed`
+      (the connection broke), the partial text is cleared. The panel says what happened,
+      that nothing was saved, and the next action: "Yeniden üret", or "Brief'i düzenle"
+      for `llm_refused` and `sms_budget_too_small`.
+    - Each code has its own sentence: `generation_failed` (with the last attempt's field
+      errors, which are our validator's words), `llm_refused` (never the model's words),
+      `llm_timeout`, `llm_unavailable`, `sms_budget_too_small`, a broken connection, a
+      cancel, and `superseded` (the page loads the current state).
+    - The attempt number and the elapsed time stay on screen until the end.
+    - A stream from the LLM that breaks after it started is not retried: the SDK
+      retries a request only until its response starts (SDK v2.15.0,
+      `internal/requestconfig`), and the docs say the SDK ends the stream with an error
+      on an `error` event (the streaming page, "Error events",
+      https://platform.claude.com/docs/en/build-with-claude/streaming, checked
+      2026-11-29). The stage ends with `llm_unavailable`, like any transport error
+      (FR-CNT-08).
 - Tests: `TestContentStream_EmitsFieldDeltasThenValidated`,
   `TestContentStream_EmitsInvalidThenNextAttempt`,
   `TestContentStream_ClientDisconnectCancelsLLMCall`,
@@ -513,8 +542,13 @@ attempts.**
   `ContentEditor shows attempt number and elapsed time`, vitest
   `ContentEditor cancel stops the stream`,
   `TestIncrementalJSON_ExtractsDeltasAcrossChunkBoundaries` (escaped quotes and
-  `\u` escapes split across chunks), vitest
-  `ContentEditor keeps approve disabled until validated`
+  `\u` escapes split across chunks), `FuzzIncrementalJSON_MatchesEncodingJSON`, vitest
+  `ContentEditor keeps approve disabled until validated`,
+  `TestContentStream_EmitsFailedWithItsCode`,
+  `TestContentStream_UpstreamBreakEndsWithUnavailable`,
+  `TestAnthropicAdapter_SendsContentSchemaInStreamOrder`, vitest
+  `ContentEditor explains each failure and clears the partial text`, vitest
+  `ContentEditor treats a stream that ends without a result as failed`
 - Code: `internal/llm/stream.go`, `internal/httpapi/sse.go`,
   `web/src/composables/useContentStream.ts`
 
@@ -712,8 +746,12 @@ attempts.**
   - The payload is rendered and stored at the first attempt; retries reuse it.
   - The provider adapter owns the strategy, and the worker does not depend on it.
   - With "accept then drop" injected, the mock's delivery count for that key is 1.
+  - The payload marks its language as `tr` (`"language": "tr"`, the plain-text
+    counterpart of an HTML `lang`; the user's choice in slice 2, since email stays plain
+    text, §2.2).
 - Tests: `TestIdempotencyKey_StableForSameCampaignUserChannel`,
-  `TestSend_RetryReusesKeyAndPayload`, `TestSend_AcceptThenDropDoesNotDeliverTwice`
+  `TestSend_RetryReusesKeyAndPayload`, `TestSend_AcceptThenDropDoesNotDeliverTwice`,
+  `TestProviderPayload_MarksLanguageTr`
 - Code: `internal/sender`, `internal/provider`
 
 **FR-SND-04 Consent is checked again on every attempt.**
@@ -963,6 +1001,11 @@ attempts.**
   - A colour, font, spacing or duration literal outside `tokens.css` fails the check.
   - The visual direction is "Tezgah" (the user's choice, D-11): the flow as steps, no
     cards, one accent used sparingly, the plain-Turkish rule ahead of the counts.
+  - Two columns from the audience step on (the user's choice in slice 2, D-11): the
+    brief, and from the content step on a short audience summary, sit in a narrow
+    reference column on the left; the current step's work fills the wide column on the
+    right. The content step stacks SMS above email, the order in which they stream. On a
+    narrow screen the columns stack, with the brief on top.
 - Tests: vitest `styles use only design tokens outside tokens.css`
 - Code: `web/src/styles/` (`tokens.css`, `base.css`, the checks in `tokenMath.ts` and
   `styleLiterals.ts`), `web/src/components/ui/`, `web/src/views/StatusView.vue`

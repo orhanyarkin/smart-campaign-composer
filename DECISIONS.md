@@ -770,6 +770,42 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
     (2026-11-29; the pages read were not recorded, so this stays an assumption) found
     the same linear flow ending in a review, per-channel reachable counts, and no
     plain-language rule summary anywhere, which is this app's addition.
+  - Layout (slice 2, the user's choice): two columns from the audience step on. A narrow
+    reference column on the left holds the brief, and from the content step on a short
+    audience summary; the wide column on the right holds the current step's work. The
+    content step stacks SMS above email, the order they stream in. Below the phone
+    breakpoint the columns stack, brief first.
+    - How it was lost once: direction B was drawn with the brief left and the audience
+      right, in a throwaway preview that was deleted before the commit. This entry, the
+      ui-taste skill and the session notes recorded every other trait of B but not the
+      two columns, so the next session (`04b-audience`) built one column without anyone
+      deciding it. The layout is now written here, in the skill and in FR-UI-01.
+    - Why two columns: the brief is the reference the copy is checked against (FR-CNT-07
+      numbers), so it stays in view while the marketer reads an error or the copy.
+      Stacked, the brief scrolls away exactly then.
+    - What the tools and design systems do (pages read 2026-11-29): in CRM tools the AI
+      prompt is a passing panel tied to one field, and its text is applied into the
+      field (Insider's SMS Text Generator side modal,
+      https://academy.insiderone.com/docs/sms-text-generator; Netmera's Content
+      Optimizer, https://user.netmera.com/netmera-user-guide/ai-features/content-optimizer;
+      Braze Operator "opens in a side panel",
+      https://www.braze.com/docs/user_guide/brazeai/operator/). Whole-message tools go
+      from the brief to a draft and then to their normal editor (HubSpot,
+      https://knowledge.hubspot.com/marketing-email/generate-marketing-emails-with-ai-email-creation;
+      Klaviyo Composer, https://help.klaviyo.com/hc/en-us/articles/52308788113307). None
+      of the pages read says where the prompt sits afterwards, and none shows SMS and
+      email edited on one screen. Their brief is not checked against the copy; ours is.
+      The design systems support a narrow reference column beside the work: "give 70% of
+      the space to the main content, 30% to the supporting content", stacked below on
+      compact widths (https://developer.android.com/develop/adaptive-apps/guides/canonical-layouts);
+      a side panel when "the user needs to reference the affected information", with
+      single-column fields (https://carbondesignsystem.com/patterns/forms-pattern/);
+      "two-thirds and one-third" (https://design-system.service.gov.uk/styles/layout/).
+    - Why SMS above email, not side by side: the fields fill in that order (FR-CNT-09),
+      and the email body keeps a full measure (`--measure`, 65ch), which it would lose
+      next to the SMS inside the right column.
+    - Cost: the content column is narrower than the page, and the brief column repeats
+      a text the marketer already wrote.
   - Repo tooling (slice 0): one toolbox image, `tools/Dockerfile` on
     `golang:1.27.4-trixie`, runs the tests, the linters and the repo scripts. It adds
     jq and shellcheck from the Debian packages. The shell tests use our own small runner

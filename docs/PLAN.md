@@ -225,8 +225,14 @@ order the work is done, what each slice closes, and when a slice counts as done.
   - The link and number checks.
   - The worst-case render limits, with footer and link lengths.
   - Name normalisation, and SMS segment info from the shared vector file.
-  - The streaming adapter, and the incremental JSON parser feeding the SSE events.
+  - The streaming adapter, and the incremental JSON parser feeding the SSE events. The
+    parser is our own and the riskiest part, so it also gets a Go fuzz target against
+    `encoding/json` (the user's request), and trace-check learns to count `Fuzz…`
+    targets.
   - Repair on the stream: `invalid`, then the next attempt.
+  - Honest failure screens for every way a generation can end without content
+    (FR-CNT-09): the partial text is cleared, and the panel says what happened and what
+    to do next.
   - A client disconnect cancels the call, and a newer generation supersedes the running
     one.
   - The SMS budget goes into the prompt, and generation stops early with
@@ -237,6 +243,8 @@ order the work is done, what each slice closes, and when a slice counts as done.
     - the attempt number and the elapsed time against the 3-minute stage limit, with
       "İptal";
     - `ContentPreview` as plain text.
+    - Two columns from the audience step on, the brief on the left (the user's choice,
+      D-11), and a test that the shipped font files carry every Turkish letter.
 - **Closes:** FR-CNT-01, FR-CNT-02, FR-CNT-04, FR-CNT-05, FR-CNT-07, FR-CNT-09, FR-CNT-10,
   FR-CNT-12, FR-CNT-13, FR-CNT-14, FR-LLM-01, FR-LLM-02, NFR-SEC-01.
 - **Starts:**

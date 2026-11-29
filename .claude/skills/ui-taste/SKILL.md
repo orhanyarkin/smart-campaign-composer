@@ -30,6 +30,10 @@ copy) is the main thing on the page; numbers support it and line up.
 ## The direction: "Tezgah" (the user's choice, D-11)
 - **Flow on top.** `UiSteps` shows the five steps as progress, not tabs: finished steps
   link back, the current one carries the accent, later ones are muted and closed.
+- **Two columns, the brief on the left.** From the audience step on, a narrow reference
+  column on the left holds the brief (from the content step on, also a short audience
+  summary); the wide column on the right holds the current step's work. The content
+  step stacks SMS above email. On a phone the columns stack, brief first (D-11).
 - **No cards.** Space and hierarchy separate the parts; a hairline only where a list needs
   rows. The only framed things are inputs, buttons and a blocking `UiBanner`.
 - **The sentence leads.** The plain-Turkish rule is `.t-lead`, the largest text in its
