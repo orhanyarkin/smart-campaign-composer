@@ -272,7 +272,8 @@ by one newline.
   - golangci-lint gosec G201/G202 are errors.
 - Tests: `TestCompileRule_UsesOnlyWhitelistedIdentifiers`,
   `TestCompileRule_SQLTextIndependentOfValues`,
-  `TestAudienceQuery_HostileValueIsBoundNotExecuted` (integration)
+  `TestAudienceQuery_HostileValueIsBoundNotExecuted` (integration),
+  `TestAudience_AgeConditionsCountWholeYears` (integration)
 - Code: `internal/segment/compile.go`
 
 **FR-AUD-04 Code adds the consent filter.**
@@ -1095,7 +1096,8 @@ attempts.**
   - Exactly two functions may pass non-constant SQL. Each is listed by name in the test
     and in D-13, and adding another needs a change to this requirement and to D-13 in
     the same commit:
-    - the segment-compiler function that runs a compiled rule (slice 1);
+    - `CountAudience` in `internal/segment`, which runs a compiled rule. Its SQL comes
+      only from the compiler's constant fragments, with every value bound (FR-AUD-03);
     - `applyOne` in `internal/store/migrate`, which runs one migration file. Its SQL
       comes only from the `.sql` files embedded in the binary, whose checksums the
       runner records (NFR-REL-04), and never from a request, the brief or the LLM.
@@ -1108,8 +1110,7 @@ attempts.**
   `TestSQLGuard_RejectsSprintfSQL`, `TestSQLGuard_RejectsSQLFromAVariable`,
   `TestSQLGuard_AcceptsConstantSQL`, `TestSQLGuard_AcceptsQuotedIdentifiersOnlyInPgtest`,
   `TestSQLGuard_AllowsOnlyTheListedFunctions`
-- Code: `internal/store/sqlguard_test.go`. Its list holds `applyOne` alone until the
-  segment compiler's runner is added in slice 1, which closes this ID.
+- Code: `internal/store/sqlguard_test.go`. Its list holds `CountAudience` and `applyOne`.
 
 **NFR-SEC-07 The container images are scanned for known vulnerabilities (D-15).**
 - Accept:

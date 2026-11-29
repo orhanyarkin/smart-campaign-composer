@@ -877,8 +877,9 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
     Postgres does not take as a bound parameter. Everywhere else the form is rejected.
   - Exactly two functions may pass non-constant SQL. A new exception needs a change to
     this entry and to NFR-SEC-06 in the same commit.
-    - The segment-compiler function that runs a compiled rule, whose SQL is built only
-      from whitelisted identifiers (D-02). Slice 1 names it here and in the test.
+    - `CountAudience` in `internal/segment/compile.go`, which runs a compiled rule. Its
+      SQL comes only from the compiler's constant fragments (D-02), with every value
+      bound, and the FR-AUD-03 tests pin both.
     - `applyOne` in `internal/store/migrate`, which runs one migration. Its SQL comes
       only from the `.sql` files embedded in the binary (`embed.FS`), whose checksums
       the runner records (D-11), and never from a request, the brief or the LLM.
