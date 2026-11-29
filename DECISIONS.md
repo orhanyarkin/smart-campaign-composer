@@ -687,8 +687,11 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
     - pgx;
     - `anthropic-sdk-go/v2`;
     - `client_golang`;
-    - `golang.org/x/text` for Turkish casing (A-16);
-    - `golang.org/x/net` for the public suffix list (A-15).
+    - `golang.org/x/text` for Turkish casing (A-16): v0.44.0 (2026-11-09), added in
+      slice 2;
+    - `golang.org/x/net` for the public suffix list (A-15): v0.63.0 (2026-11-17), added
+      in slice 2, only its `publicsuffix` package. Versions and dates from
+      `go list -m golang.org/x/text@latest golang.org/x/net@latest`, checked 2026-11-29.
   - Frontend routing: vue-router 4.6.5 (2026-11-13, the `v4-latest` tag, one
     dependency), not 5.5.3, which pulls 16 dependencies for file-based routing we do
     not use. Composables instead of Pinia.

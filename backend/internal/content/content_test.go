@@ -1,0 +1,409 @@
+package content
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+// settings are the defaults of the configuration (A-13, A-39).
+func settings() Settings {
+	return Settings{
+		Footer: Footer{
+			SMS:   "RET:ORNEK->0000 MERSIS:0000000000000000",
+			Email: "Örnek Gönderici (örnek veri) · MERSİS 0000000000000000",
+		},
+		Fallback:        "Değerli müşterimiz",
+		PublicBaseURL:   "http://localhost:8080",
+		CampaignBaseURL: "https://shop.example.com",
+	}
+}
+
+const brief = "İstanbul'da son 30 günde sepete ürün ekleyip almayanlara %30 indirim, 5 Aralık'a kadar, 100 TL üzeri siparişlerde. SMS ve e-posta."
+
+func check(longestName string) Check {
+	return Check{Brief: ExtractFacts(brief), Render: NewRenderContext(settings(), longestName)}
+}
+
+func good() Content {
+	return Content{
+		SMS: SMS{Body: "{{first_name}}, sepetindekiler seni bekliyor: %30 indirim 5 Aralık'a kadar! {{campaign_url}}"},
+		Email: Email{
+			Subject: "{{first_name}}, sepetinde %30 indirim var",
+			Body:    "Merhaba {{first_name}},\n\nSepetine eklediğin ürünlerde 100 TL üzeri siparişlerde %30 indirim seni bekliyor.\nKampanya 5 Aralık'a kadar sürüyor: {{campaign_url}}",
+		},
+	}
+}
+
+func problemsOf(t *testing.T, c Content, chk Check) map[string][]string {
+	t.Helper()
+	out := map[string][]string{}
+	for _, p := range Validate(c, chk) {
+		out[p.Field] = append(out[p.Field], p.Message)
+	}
+	return out
+}
+
+func mustProblem(t *testing.T, c Content, chk Check, field, contains string) {
+	t.Helper()
+	got := problemsOf(t, c, chk)
+	for _, m := range got[field] {
+		if strings.Contains(m, contains) {
+			return
+		}
+	}
+	t.Fatalf("no problem on %s containing %q; got %v", field, contains, got)
+}
+
+// Covers: FR-CNT-01
+func TestContentDecode_RejectsUnknownField(t *testing.T) {
+	for _, raw := range []string{
+		`{"sms":{"body":"a"},"email":{"subject":"b","body":"c"},"audience":"all"}`,
+		`{"sms":{"body":"a","to":"all"},"email":{"subject":"b","body":"c"}}`,
+	} {
+		if _, err := Decode([]byte(raw)); !errors.Is(err, ErrShape) {
+			t.Errorf("%s: err %v", raw, err)
+		}
+	}
+}
+
+// Covers: FR-CNT-01
+// encoding/json would keep the last of two keys and match a key in any case, so the
+// streamed text and the decoded text could differ.
+func TestContentDecode_RejectsDuplicateMissingOrRecasedKey(t *testing.T) {
+	for _, raw := range []string{
+		`{"sms":{"body":"a","body":"b"},"email":{"subject":"b","body":"c"}}`,
+		`{"sms":{"body":"a"},"email":{"subject":"b"}}`,
+		`{"SMS":{"body":"a"},"email":{"subject":"b","body":"c"}}`,
+		`{"sms":{"body":1},"email":{"subject":"b","body":"c"}}`,
+		`{"sms":{"body":"a"},"email":{"subject":"b","body":"c"}} {}`,
+	} {
+		if _, err := Decode([]byte(raw)); !errors.Is(err, ErrShape) {
+			t.Errorf("%s: err %v", raw, err)
+		}
+	}
+	c, err := Decode([]byte(`{"email":{"body":"c","subject":"b"},"sms":{"body":"a"}}`))
+	if err != nil || c.SMS.Body != "a" || c.Email.Subject != "b" || c.Email.Body != "c" {
+		t.Fatalf("keys in another order: %+v, %v", c, err)
+	}
+}
+
+// Covers: FR-CNT-01
+func TestContentValidate_RejectsEmptyField(t *testing.T) {
+	c := good()
+	c.Email.Subject = "  \n "
+	mustProblem(t, c, check(""), FieldEmailSubject, "boş olamaz")
+	c = good()
+	c.SMS.Body = ""
+	mustProblem(t, c, check(""), FieldSMSBody, "boş olamaz")
+}
+
+// Covers: FR-CNT-01
+func TestContentValidate_RejectsMultilineSubject(t *testing.T) {
+	c := good()
+	c.Email.Subject = "Sepetinde\n%30 indirim"
+	mustProblem(t, c, check(""), FieldEmailSubject, "tek satır")
+}
+
+// Covers: FR-CNT-01
+func TestContentValidate_RejectsControlCharacters(t *testing.T) {
+	for _, bad := range []string{"\t", "\r", "\x00", "\u0085", "\xe2\x80\xae", "\xe2\x81\xa6"} {
+		c := good()
+		c.Email.Body = "Merhaba" + bad + "dünya"
+		mustProblem(t, c, check(""), FieldEmailBody, "kontrol karakteri")
+	}
+}
+
+// Covers: FR-CNT-01, FR-CNT-02, FR-CNT-06, FR-CNT-07
+func TestContentValidate_AcceptsWellFormedContent(t *testing.T) {
+	if got := problemsOf(t, good(), check("Ayşe")); len(got) != 0 {
+		t.Fatalf("problems: %v", got)
+	}
+}
+
+// Covers: FR-CNT-02
+func TestTemplate_RejectsUnknownVariable(t *testing.T) {
+	c := good()
+	c.SMS.Body = "{{last_name}} bey, %30 indirim"
+	mustProblem(t, c, check(""), FieldSMSBody, "yer tutucu")
+}
+
+// Covers: FR-CNT-02
+func TestTemplate_RejectsMalformedPlaceholder(t *testing.T) {
+	for _, bad := range []string{"{first_name}", "{{ first_name }}", "{{first_name}", "{{FIRST_NAME}}", "{{campaign_url}}}", "fiyat {50}"} {
+		c := good()
+		c.Email.Body = "Merhaba " + bad + ", %30 indirim"
+		mustProblem(t, c, check(""), FieldEmailBody, "yer tutucu")
+	}
+}
+
+// Covers: FR-CNT-02
+func TestTemplate_RejectsCampaignURLInSubject(t *testing.T) {
+	c := good()
+	c.Email.Subject = "İndirim burada: {{campaign_url}}"
+	mustProblem(t, c, check(""), FieldEmailSubject, "konuda {{campaign_url}}")
+}
+
+// Covers: FR-CNT-02
+func TestTemplate_AcceptsWhitelistedVariables(t *testing.T) {
+	c := good()
+	c.SMS.Body = "{{first_name}} {{first_name}}! {{campaign_url}} {{campaign_url}}"
+	c.Email.Subject = "{{first_name}}"
+	if got := problemsOf(t, c, check("")); len(got) != 0 {
+		t.Fatalf("problems: %v", got)
+	}
+}
+
+// Covers: FR-CNT-04
+func TestTemplate_RejectsSuffixAfterFirstName(t *testing.T) {
+	for _, bad := range []string{"{{first_name}}'nin", "{{first_name}}’e", "{{first_name}}ciğim", "{{first_name}}\xcc\x87"} {
+		c := good()
+		c.Email.Subject = bad + " sepeti"
+		mustProblem(t, c, check(""), FieldEmailSubject, "hitap")
+	}
+}
+
+// Covers: FR-CNT-04
+func TestTemplate_AcceptsPunctuationOrSpaceAfterFirstName(t *testing.T) {
+	for _, ok := range []string{"{{first_name}},", "{{first_name}}!", "{{first_name}} ", "{{first_name}}.", "{{first_name}}"} {
+		c := good()
+		c.Email.Subject = "Merhaba " + ok
+		if got := problemsOf(t, c, check("")); len(got) != 0 {
+			t.Errorf("%q: %v", ok, got)
+		}
+	}
+}
+
+// Covers: FR-CNT-05
+func TestRenderName_TitleCasesWithTurkishRules(t *testing.T) {
+	for in, want := range map[string]string{
+		"ayşe": "Ayşe", "ışıl": "Işıl", "ismail": "İsmail", "AYŞE NUR": "Ayşe Nur", "IŞIL": "Işıl",
+		"  çağrı  ": "Çağrı", "ali\t veli": "Ali Veli",
+	} {
+		if got := NormalizeName(in, "Değerli müşterimiz"); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+}
+
+// Covers: FR-CNT-05
+func TestRenderName_UsesFallbackForEmptyOrWhitespace(t *testing.T) {
+	for _, in := range []string{"", "   ", "\t\n", "\xc2\xa0"} {
+		if got := NormalizeName(in, "Değerli müşterimiz"); got != "Değerli müşterimiz" {
+			t.Errorf("%q: got %q", in, got)
+		}
+	}
+}
+
+// Covers: FR-CNT-06
+func TestContentValidate_RejectsRawURLOrDomain(t *testing.T) {
+	for _, bad := range []string{"https://evil.example", "www.firsat", "evil.com", "bit.ly/x", "a@evil.com", "HTTP://X", "kampanya.com.tr", "şirket.net"} {
+		c := good()
+		c.Email.Body = "Detaylar: " + bad + " %30 indirim"
+		mustProblem(t, c, check(""), FieldEmailBody, "bağlantı")
+	}
+}
+
+// Covers: FR-CNT-06
+func TestContentValidate_AcceptsOrdinaryPunctuationAndCampaignURL(t *testing.T) {
+	c := good()
+	c.Email.Body = "Saat 10.30'da başlıyor! 1.500 adet ürün, A.Ş. güvencesiyle; v2.0 uygulamada... %30 indirim: {{campaign_url}}."
+	if got := problemsOf(t, c, check("")); len(got) != 0 {
+		t.Fatalf("problems: %v", got)
+	}
+}
+
+// Covers: FR-CNT-06
+func TestCampaignURL_BuiltFromConfigWithUTM(t *testing.T) {
+	got := CampaignURL("https://shop.example.com", "Ab3dE9xQ", "email")
+	want := "https://shop.example.com/c/Ab3dE9xQ?utm_source=scc&utm_medium=email&utm_campaign=Ab3dE9xQ"
+	if got != want || utf8.RuneCountInString(got) != 89 {
+		t.Fatalf("got %q (%d runes)", got, utf8.RuneCountInString(got))
+	}
+}
+
+// Covers: FR-CNT-16
+func TestRender_SMSUsesShortLinkEmailUsesFullURL(t *testing.T) {
+	links := Links{SMS: ShortLink("http://localhost:8080", "Ab3dE9xQ"), Email: CampaignURL("https://shop.example.com", "Ab3dE9xQ", "email")}
+	m := RenderMessage(good(), "Ayşe", links, settings().Footer, UnsubscribeURL("http://localhost:8080", SampleToken))
+	if !strings.Contains(m.SMS, "http://localhost:8080/r/Ab3dE9xQ") || strings.Contains(m.SMS, "utm_") {
+		t.Fatalf("SMS: %q", m.SMS)
+	}
+	if !strings.Contains(m.EmailBody, links.Email) || strings.Contains(m.EmailBody, "/r/") {
+		t.Fatalf("email: %q", m.EmailBody)
+	}
+}
+
+// Covers: FR-CNT-07
+func TestFacts_RejectsPercentNotInBrief(t *testing.T) {
+	c := good()
+	c.SMS.Body = "{{first_name}}, %35 indirim! {{campaign_url}}"
+	mustProblem(t, c, check(""), FieldSMSBody, "%35")
+}
+
+// Covers: FR-CNT-07
+func TestFacts_AcceptsSamePercentInOtherNotation(t *testing.T) {
+	for _, form := range []string{"%30", "30%", "% 30", "yüzde 30", "YÜZDE 30", "%30,0"} {
+		c := good()
+		c.SMS.Body = "{{first_name}}, " + form + " indirim! {{campaign_url}}"
+		if got := problemsOf(t, c, check("")); len(got) != 0 {
+			t.Errorf("%q: %v", form, got)
+		}
+	}
+}
+
+// Covers: FR-CNT-07
+func TestFacts_RejectsAmountNotInBrief(t *testing.T) {
+	for _, bad := range []string{"150 TL", "₺150", "100,50 TL", "1.000 TL", "50 lira"} {
+		c := good()
+		c.Email.Body = "Siparişlerde " + bad + " üzeri %30 indirim"
+		mustProblem(t, c, check(""), FieldEmailBody, "tutar")
+	}
+	c := good()
+	c.Email.Body = "₺100 ve 100,00 TL ve 100TL üzeri %30 indirim"
+	if got := problemsOf(t, c, check("")); len(got) != 0 {
+		t.Fatalf("the brief's 100 TL in other forms: %v", got)
+	}
+}
+
+// Covers: FR-CNT-07
+func TestFacts_RejectsDateNotInBrief(t *testing.T) {
+	for _, bad := range []string{"6 Aralık", "5 Kasım", "05.11.2026", "6 ARALIK'a"} {
+		c := good()
+		c.Email.Body = "%30 indirim " + bad + " tarihine kadar"
+		mustProblem(t, c, check(""), FieldEmailBody, "tarih")
+	}
+	c := good()
+	c.Email.Body = "%30 indirim 05.12.2026 tarihine, yani 5 ARALIK'a kadar"
+	if got := problemsOf(t, c, check("")); len(got) != 0 {
+		t.Fatalf("the brief's 5 Aralık in other forms: %v", got)
+	}
+}
+
+// smsOf returns an SMS body whose worst-case render is exactly n runes: a name, a
+// filler of ş (two bytes each) and the link.
+func smsOf(t *testing.T, chk Check, n int) string {
+	t.Helper()
+	rc := chk.Render
+	fixed := utf8.RuneCountInString(rc.WorstName()+" "+" "+rc.SMSLink) + utf8.RuneCountInString(rc.SMSFooter)
+	if n < fixed {
+		t.Fatalf("cannot build %d runes", n)
+	}
+	return VarFirstName + " " + strings.Repeat("ş", n-fixed) + " " + VarCampaignURL
+}
+
+// Covers: FR-CNT-03
+func TestSMS_RejectsBodyOver160RunesAfterRender(t *testing.T) {
+	chk := check("Ayşe")
+	c := good()
+	c.SMS.Body = smsOf(t, chk, 161)
+	mustProblem(t, c, chk, FieldSMSBody, "161 karakter; sınır 160, 1 karakter kısaltın")
+}
+
+// Covers: FR-CNT-03
+func TestSMS_AcceptsExactly160RunesAfterRender(t *testing.T) {
+	chk := check("Ayşe")
+	c := good()
+	c.SMS.Body = smsOf(t, chk, 160)
+	if got := problemsOf(t, c, chk); len(got) != 0 {
+		t.Fatalf("problems: %v", got)
+	}
+	if n := chk.Render.Lengths(c).SMS; n != 160 {
+		t.Fatalf("length %d", n)
+	}
+}
+
+// Covers: FR-CNT-03
+func TestEmailSubject_RejectsOver80RunesAfterRender(t *testing.T) {
+	chk := check("")
+	c := good()
+	name := utf8.RuneCountInString(chk.Render.WorstName())
+	c.Email.Subject = "{{first_name}} " + strings.Repeat("ğ", 80-name)
+	mustProblem(t, c, chk, FieldEmailSubject, "81 karakter; sınır 80")
+}
+
+// Covers: FR-CNT-03
+func TestLimits_CountRunesNotBytes(t *testing.T) {
+	chk := check("Ayşe")
+	c := good()
+	c.SMS.Body = smsOf(t, chk, 160)
+	if len(chk.Render.Render(c).SMS) <= 160 {
+		t.Fatal("the fixture must be longer than 160 bytes")
+	}
+	if got := problemsOf(t, c, chk); len(got) != 0 {
+		t.Fatalf("160 runes in more bytes counted as over: %v", got)
+	}
+}
+
+// Covers: FR-CNT-03
+func TestLimits_UseLongestAudienceNameOrFallbackWhicheverLonger(t *testing.T) {
+	s := settings()
+	if got := NewRenderContext(s, "ali").WorstName(); got != s.Fallback {
+		t.Fatalf("short name: worst %q, want the fallback", got)
+	}
+	long := "muhammed mustafa kemal"
+	if got := NewRenderContext(s, long).WorstName(); got != "Muhammed Mustafa Kemal" {
+		t.Fatalf("long name: worst %q", got)
+	}
+	if got := NewRenderContext(s, "").WorstName(); got != s.Fallback {
+		t.Fatalf("no name: worst %q", got)
+	}
+	short, longer := NewRenderContext(s, "ali").SMSBudget(), NewRenderContext(s, long).SMSBudget()
+	if longer.WithLink != short.WithLink-(22-18) {
+		t.Fatalf("budgets %+v and %+v", short, longer)
+	}
+}
+
+// Covers: FR-CNT-03
+func TestLimits_CountRealCampaignURLLength(t *testing.T) {
+	rc := NewRenderContext(settings(), "")
+	if n := utf8.RuneCountInString(rc.SMSLink); n != 32 {
+		t.Fatalf("SMS link %q is %d runes", rc.SMSLink, n)
+	}
+	if n := utf8.RuneCountInString(rc.EmailLink); n != 89 {
+		t.Fatalf("email link %q is %d runes", rc.EmailLink, n)
+	}
+	c := good()
+	c.SMS.Body = "a {{campaign_url}}"
+	if got, want := rc.Lengths(c).SMS, 2+32+40; got != want {
+		t.Fatalf("SMS length %d, want %d", got, want)
+	}
+	// §4.5: 58 runes with a link and 90 without, for a 30-rune name.
+	b := NewRenderContext(settings(), strings.Repeat("a", 30)).SMSBudget()
+	if b.WithLink != 58 || b.WithoutLink != 90 {
+		t.Fatalf("budget %+v", b)
+	}
+}
+
+// Covers: FR-CNT-03, FR-CNT-14
+func TestLimits_IncludeLegalFooter(t *testing.T) {
+	rc := NewRenderContext(settings(), "")
+	c := good()
+	m := rc.Render(c)
+	if !strings.HasSuffix(m.SMS, "\nRET:ORNEK->0000 MERSIS:0000000000000000") {
+		t.Fatalf("SMS: %q", m.SMS)
+	}
+	got := rc.Lengths(c)
+	if want := utf8.RuneCountInString(Render(c.SMS.Body, rc.WorstName(), rc.SMSLink)) + 40; got.SMS != want {
+		t.Fatalf("SMS length %d, want %d with the footer", got.SMS, want)
+	}
+	if !strings.Contains(m.EmailBody, "MERSİS 0000000000000000\n"+UnsubscribeLead+"http://localhost:8080/api/unsubscribe/"+SampleToken) {
+		t.Fatalf("email: %q", m.EmailBody)
+	}
+}
+
+// Covers: FR-CNT-14
+func TestRender_AppendsLegalFooterToEverySMSAndEmail(t *testing.T) {
+	f := settings().Footer
+	m := RenderMessage(good(), "Ayşe", SampleLinks("http://localhost:8080", "https://shop.example.com"), f, "U")
+	if !strings.HasSuffix(m.SMS, "\n"+f.SMS) {
+		t.Fatalf("SMS: %q", m.SMS)
+	}
+	if !strings.HasSuffix(m.EmailBody, "\n\n"+f.Email+"\n"+UnsubscribeLead+"U") {
+		t.Fatalf("email: %q", m.EmailBody)
+	}
+	if strings.Contains(m.EmailSubject, f.Email) {
+		t.Fatalf("the subject got the footer: %q", m.EmailSubject)
+	}
+}
