@@ -1104,7 +1104,8 @@ attempts.**
   `TestSQLGuard_RejectsSprintfSQL`, `TestSQLGuard_RejectsSQLFromAVariable`,
   `TestSQLGuard_AcceptsConstantSQL`, `TestSQLGuard_AcceptsQuotedIdentifiersOnlyInPgtest`,
   `TestSQLGuard_AllowsOnlyTheListedFunctions`
-- Code: `internal/store/sqlguard_test.go` (planned, slice 1)
+- Code: `internal/store/sqlguard_test.go`. Its list holds `applyOne` alone until the
+  segment compiler's runner is added in slice 1, which closes this ID.
 
 **NFR-SEC-07 The container images are scanned for known vulnerabilities (D-15).**
 - Accept:
