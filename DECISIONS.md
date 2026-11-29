@@ -39,6 +39,7 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
 | D-15 | Supply chain: image scans with expiring exceptions, and Dependabot | accepted |
 | D-16 | The `.env` Bash hook stays simple: in doubt it blocks | accepted |
 | D-17 | CI: each command runs once, Go caches in lint and test, readme-smoke stays cold | accepted |
+| D-18 | Every change goes through a pull request that the user merges | accepted |
 
 ---
 
@@ -879,6 +880,8 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
 
 ## D-14 An independent, read-only reviewer agent at the end of every slice
 - **Status:** accepted, 2026-11-28. The S0 checkpoint (S-16), the user's decision.
+  Changed on 2026-11-29 by D-18: it runs before the pull request is opened, and its
+  findings go on the pull request.
 - **Context:**
   - PLAN asked, after slice 0, whether an independent reviewer was needed; it was to
     be added only on a real need.
@@ -897,7 +900,8 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
   - It checks the SPEC IDs, the CLAUDE.md rules, the security guidance, the docs, and
     whether each test proves what it claims. It reports findings by severity.
   - The main agent fixes the findings. It runs at the end of every slice from slice 1
-    on, before the push request (PLAN §2, item 8).
+    on, before the pull request is opened (PLAN §2, item 8). Every finding, with what
+    was done about it, is posted as one comment on the pull request (D-18).
 - **Why:** a review by the author misses what the author assumed; a separate context
   with no write access gives a second reading at little cost.
 - **Cost:**
@@ -1120,3 +1124,53 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
     (checked locally: a non-root `tar` read all 290 MB), so `actions/cache` can save
     them.
 - **Spec:** NFR-OPS-02, NFR-OPS-01, DEL-07.
+
+## D-18 Every change goes through a pull request that the user merges
+- **Status:** accepted, 2026-11-29. Before slice 1 (`ai-sessions/04-audience`), the
+  user's decision.
+- **Context:**
+  - Until slice 1, Claude committed on `main` and pushed when the user asked, and the
+    reviewer (D-14) ran "before the push request".
+  - The user wants each piece of work on its own branch, a pull request with a
+    description, CI on the pull request, the reviewer's findings on the pull request,
+    and to merge every pull request themselves.
+  - GitHub branch protection would enforce "no direct push to main" on the server, but
+    it is not available for this private repository on the free plan. The user turns
+    it on when the repository goes public.
+- **Options considered:**
+  - The rule in CLAUDE.md only. *(raised, not chosen)*
+  - The rule in CLAUDE.md, plus `permissions.deny` for `gh pr merge` and the plain
+    pushes to main. *(proposed)*
+  - Both, plus a hook that blocks any `git push` while `main` is checked out, because a
+    bare `git push` on main names no branch and no deny pattern sees it. **(chosen by
+    the user)** It is a separate hook, so the `.env` hook stays as simple as D-16 left
+    it.
+- **Decision:**
+  - Every piece of work starts from an up-to-date `main` on its own branch (`s1-audience`
+    for a slice, a short name such as `ci-speed` otherwise). Claude commits there and
+    never on `main`.
+  - When the work is done and `make verify` is green, Claude pushes the branch and opens
+    a pull request whose description says what changed and why, the SPEC IDs it closes
+    and starts, how it was verified, and any measurements. CI runs on the pull request.
+  - At the end of a slice the `slice-reviewer` runs before the pull request is opened.
+    Each finding is fixed or its reason written down, and once the pull request exists,
+    all of them go on it as one comment: severity, location, finding and outcome.
+  - Pushed history is not rewritten (force pushes are denied anyway); review fixes are
+    new commits.
+  - Only the user merges. Session exports may go to `main` straight from the user.
+  - Guardrails: `permissions.deny` holds `Bash(gh pr merge*)`,
+    `Bash(git push origin main*)` and `Bash(git push origin HEAD:main*)`;
+    `.claude/hooks/block-push-main.sh` blocks a push from `main` or a detached HEAD and
+    a push that names main as its target (TOOL-10).
+- **Why:** every change gets a diff the user reads and a CI run before it lands, and
+  the user keeps the one irreversible step, the merge.
+- **Cost:**
+  - A pull request per piece of work, and a wait for the user's merge before the next
+    piece that builds on it.
+  - The guardrails see only the command text and the starting directory. A push hidden
+    behind a variable, a script or another directory gets past them, and so does a
+    merge through `gh api`. Until branch protection is on, they and CLAUDE.md are the
+    only gate.
+  - `Bash(git push origin main*)` also blocks a branch whose name starts with `main`,
+    such as `maintenance`; the hook alone would let it pass.
+- **Spec:** TOOL-10, TOOL-09, D-14, NFR-OPS-05.

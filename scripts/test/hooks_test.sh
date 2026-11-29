@@ -217,3 +217,103 @@ test_claude_settings_wires_both_hooks() {
     fail "settings.json does not run format.sh after Edit and Write"
   [[ -x "$block_hook" && -x "$format_hook" ]] || fail "the hooks must be executable"
 }
+
+push_hook="$REPO_ROOT/.claude/hooks/block-push-main.sh"
+
+# git_repo DIR BRANCH: a fresh repository in DIR with one commit, on BRANCH.
+git_repo() {
+  git init -q -b "$2" "$1"
+  git -C "$1" -c user.name=hook-test -c user.email=hook-test -c commit.gpgsign=false \
+    commit -q --allow-empty -m init
+}
+
+# run_push_hook DIR COMMAND: runs the push hook as Claude Code would, with DIR as the
+# command's working directory. Exit code in $CODE, stderr in $OUTPUT.
+run_push_hook() {
+  CODE=0
+  OUTPUT="$(jq -n --arg c "$2" --arg d "$1" '{tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' |
+    "$push_hook" 2>&1)" || CODE=$?
+}
+
+assert_push_blocked() { # DIR COMMAND...
+  local dir="$1" c
+  shift
+  for c in "$@"; do
+    run_push_hook "$dir" "$c"
+    assert_eq 2 "$CODE" "expected the push hook to block: $c"
+    assert_contains "$OUTPUT" "Blocked by .claude/hooks/block-push-main.sh"
+  done
+}
+
+assert_push_allowed() { # DIR COMMAND...
+  local dir="$1" c
+  shift
+  for c in "$@"; do
+    run_push_hook "$dir" "$c"
+    assert_eq 0 "$CODE" "expected the push hook to allow: $c (output: $OUTPUT)"
+  done
+}
+
+# Covers: TOOL-10
+test_push_hook_blocks_push_on_main() {
+  new_temp_dir
+  git_repo "$TEST_TMP/repo" main
+  assert_push_blocked "$TEST_TMP/repo" 'git push' 'git push -u origin HEAD' 'git push origin' \
+    'git --no-pager push' 'git -C . push' 'make verify && git push' 'git push --dry-run'
+  assert_contains "$OUTPUT" "the current branch is main"
+
+  # A detached HEAD has no branch to judge, so its push is blocked too.
+  git -C "$TEST_TMP/repo" checkout -q --detach
+  assert_push_blocked "$TEST_TMP/repo" 'git push origin HEAD:refs/heads/feature'
+  assert_contains "$OUTPUT" "detached HEAD"
+}
+
+# Covers: TOOL-10
+test_push_hook_blocks_a_push_that_names_main_from_any_branch() {
+  new_temp_dir
+  git_repo "$TEST_TMP/repo" s1-audience
+  assert_push_blocked "$TEST_TMP/repo" 'git push origin main' 'git push -u origin main' \
+    'git push origin HEAD:main' 'git push origin s1-audience:main' \
+    'git push origin s1-audience:refs/heads/main' 'git push origin main --dry-run'
+  assert_contains "$OUTPUT" "the push targets main"
+}
+
+# Covers: TOOL-10
+test_push_hook_allows_push_on_a_feature_branch() {
+  new_temp_dir
+  git_repo "$TEST_TMP/repo" ci-speed
+  assert_push_allowed "$TEST_TMP/repo" 'git push' 'git push -u origin ci-speed' \
+    'git push origin HEAD' 'git push origin maintenance' \
+    'git push -q 2>&1 | tail -2' 'git push origin ci-speed && git log --oneline main'
+}
+
+# Covers: TOOL-10
+test_push_hook_ignores_commands_without_git_push() {
+  new_temp_dir
+  git_repo "$TEST_TMP/repo" main
+  assert_push_allowed "$TEST_TMP/repo" 'git status' 'git log --grep push main' \
+    'git commit -F msg.txt' 'gh pr create --draft --body-file pr.md' 'make test' \
+    'git pull --ff-only' 'git switch -c s1-audience'
+  # Outside a repository a push fails by itself, and there is no branch to judge.
+  assert_push_allowed "$TEST_TMP" 'git push'
+}
+
+# Covers: TOOL-10
+test_push_hook_fails_closed_without_jq() {
+  new_temp_dir
+  local code=0 out input
+  path_without "$TEST_TMP/bin" jq
+  input="$(jq -n '{tool_name: "Bash", tool_input: {command: "ls"}, cwd: "/"}')"
+  out="$(PATH="$TEST_TMP/bin" bash "$push_hook" <<<"$input" 2>&1)" || code=$?
+  assert_eq 2 "$code" "the push hook must block when jq is missing"
+  assert_contains "$out" "jq is needed"
+}
+
+# Covers: TOOL-10
+test_claude_settings_wires_the_push_hook() {
+  local settings="$REPO_ROOT/.claude/settings.json"
+  jq -e '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[]
+    | select(.command | endswith("/.claude/hooks/block-push-main.sh"))' "$settings" >/dev/null ||
+    fail "settings.json does not run block-push-main.sh before Bash"
+  [[ -x "$push_hook" ]] || fail "block-push-main.sh must be executable"
+}

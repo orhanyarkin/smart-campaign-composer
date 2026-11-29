@@ -1242,7 +1242,7 @@ attempts.**
 
 **NFR-OPS-05 Every `.claude` setting earns its place.**
 - Accept:
-  - Each setting under `.claude/` has a stated purpose, a test or proof (TOOL-01..08),
+  - Each setting under `.claude/` has a stated purpose, a test or proof (TOOL-01..10),
     and a row in the README "AI tooling" table.
   - A setting with no use is removed, not kept for show.
 - Proof: `README.md#AI tooling`
@@ -1369,12 +1369,36 @@ is verified.
   - It checks the slice against its SPEC IDs, the CLAUDE.md rules and the security
     guidance, checks that the docs are in sync, and checks that each test proves what it
     claims. It reports findings by severity and fixes nothing.
-  - From slice 1 on it runs at the end of every slice, before the push request, in a
-    fresh context that did not write the code. The main agent fixes each finding or
-    records why not (PLAN §2).
+  - From slice 1 on it runs at the end of every slice, before the pull request is
+    opened, in a fresh context that did not write the code. The main agent fixes each
+    finding or records why not, and posts every finding with its outcome as a comment on
+    the pull request (PLAN §2, TOOL-10).
 - Tests: `test_reviewer_agent_is_read_only`,
   `test_reviewer_agent_prompt_covers_the_review_scope`. Proof: `docs/PLAN.md#slice-reviewer`
 - Code: `.claude/agents/slice-reviewer.md`, `scripts/test/claude_settings_test.sh`
+
+**TOOL-10 Claude works through pull requests: it cannot merge or push to main (D-18).**
+- Accept:
+  - Every change is made on its own branch and arrives as a pull request with a
+    description; CI runs on the pull request; the user merges. CLAUDE.md "Branches and
+    pull requests" states the flow.
+  - `permissions.deny` blocks `gh pr merge` and the plain pushes to main
+    (`git push origin main…`, `git push origin HEAD:main…`).
+  - `.claude/hooks/block-push-main.sh` (PreToolUse, Bash) blocks a `git push` when the
+    command's working directory has `main` or a detached HEAD checked out, or when the
+    push names main as its target, from any branch. A command without `git push`, and a
+    push of a work branch, pass. It fails closed when jq is missing.
+  - The rules bind Claude only; the user may push to main, for example a session
+    export. They are a guardrail, not a sandbox: a push hidden from the command text,
+    or one run from another directory than the command starts in, gets past the hook.
+- Tests: `test_claude_settings_blocks_merge_and_push_to_main`,
+  `test_push_hook_blocks_push_on_main`,
+  `test_push_hook_blocks_a_push_that_names_main_from_any_branch`,
+  `test_push_hook_allows_push_on_a_feature_branch`,
+  `test_push_hook_ignores_commands_without_git_push`,
+  `test_push_hook_fails_closed_without_jq`, `test_claude_settings_wires_the_push_hook`
+- Code: `.claude/settings.json`, `.claude/hooks/block-push-main.sh`, `CLAUDE.md`,
+  `scripts/test/hooks_test.sh`, `scripts/test/claude_settings_test.sh`
 
 ## 9. Deliverables and evaluation
 **DEL-01 `docker compose up` with seed data and the mock provider.**
@@ -1878,4 +1902,5 @@ https://mevzuat.gov.tr/anasayfa/MevzuatFihristDetayIframe?MevzuatNo=20914&Mevzua
 | `docker compose up`, `make test`, README, DECISIONS, ai-sessions | DEL-01..06 |
 | Scope note (unfinished items in README) | §2.3, DEL-03 |
 | Bonus CI | DEL-07 |
+| (Beyond CASE) every change through a pull request the user merges | TOOL-10 |
 | Other bonuses | §10 |

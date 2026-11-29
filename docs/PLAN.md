@@ -34,11 +34,16 @@ order the work is done, what each slice closes, and when a slice counts as done.
   trace-check or is in README "Not done" with a reason, and CI is green on `main`.
 - **Keep the documents in sync.** A changed decision is edited in `DECISIONS.md` in the
   same change, and SPEC "Code" paths are updated when the code lands.
+- **Branches and pull requests** (D-18, TOOL-10). From slice 1 on, every piece of work,
+  a slice or anything else, is done on its own branch and arrives as a pull request with
+  a description. CI runs on the pull request, the reviewer's findings are posted on it,
+  and only the user merges. CLAUDE.md "Branches and pull requests" has the steps.
 
 ## 2. Definition of done (every slice)
 1. `make verify` is green: lint, typecheck, `make test` with `-race`, trace-check, and
    the smoke run (compose up, API happy path, e2e, down).
-2. CI is green on `main`.
+2. CI is green on the slice's pull request, and again on `main` after the user merges
+   it.
 3. Every test named under the slice's IDs exists, carries `Covers:`, and passes.
    Validators have both `Accepts…` and `Rejects…` tests (NFR-TST-02).
 4. README "Not done" no longer names the slice's IDs. README sections for the slice are
@@ -46,10 +51,12 @@ order the work is done, what each slice closes, and when a slice counts as done.
 5. From slice 1 on, the e2e happy path is extended to the slice's new end point.
 6. The slice's demo works from a clean `docker compose up`.
 7. The session is exported, `scripts/scrub-sessions --fix` then `--check` is clean, and
-   the export is committed.
-8. From slice 1 on: before the push request, the `slice-reviewer` agent (TOOL-09) has
-   reviewed the slice in a fresh context, from a file with the slice's diff. Each
-   finding is fixed, or the reason it stays is written down in the session.
+   the export is committed: by the user straight to `main`, or by Claude on the open
+   branch if the user asks.
+8. From slice 1 on: before the pull request is opened, the `slice-reviewer` agent
+   (TOOL-09) has reviewed the slice in a fresh context, from a file with the slice's
+   diff. Each finding is fixed, or the reason it stays is written down, and all of them
+   are posted with their outcome as one comment on the pull request.
 
 ## 3. Slices
 
@@ -57,6 +64,7 @@ order the work is done, what each slice closes, and when a slice counts as done.
 |---|---|---|---|
 | — | Plan, decisions, SPEC v2 | `02-plan` | DEL-04 |
 | S0 | Walking skeleton | `03-skeleton` | 21 IDs |
+| — | Faster CI and the pull-request workflow, before S1 | `04-audience` | TOOL-10 |
 | S1 | Audience and UI foundation | `04-audience` | 21 IDs |
 | S2 | Streamed, validated content | `05-content` | 13 IDs |
 | S3 | Eval and model choice | `06-eval` | 3 IDs |
@@ -133,6 +141,15 @@ order the work is done, what each slice closes, and when a slice counts as done.
   - Decided after S0 (D-14): needed. The last checks of S0 were done by the agent that
     wrote the code, and they still found three real gaps. It is TOOL-09 and runs from
     slice 1 on.
+
+### Before S1: faster CI and the pull-request workflow (`04-audience`, branch `ci-speed`)
+- **Builds:** each README command runs once per CI run, `make status` without the
+  toolbox, and Go caches in the lint and test jobs while `readme-smoke` stays cold
+  (D-17); the branch and pull-request workflow with its guardrails (D-18).
+- **Closes:** TOOL-10. Changes NFR-OPS-02 (the `run-by-job` annotation), DEL-07 (the
+  caches) and TOOL-09 (the reviewer runs before the pull request).
+- **Done when:** CI is green on the pull request, its description compares the job
+  times before and after, and the user has merged it. It is the first pull request.
 
 ### S1 Audience and UI foundation (`04-audience`)
 - **Builds:**
@@ -414,4 +431,5 @@ Cut first at the top:
 - Export each session to `ai-sessions/NN-<name>`. Claude cannot export a session.
 - Before S3, put the API key in `.env` and run `make eval YES=1` (phase 1, then phase 2).
 - Decide each checkpoint: S-16 after S0, and any cut from §4.
-- Claude commits only when asked.
+- Merge every pull request. Claude commits on the work branch, pushes it and opens the
+  pull request, but never merges and never pushes to `main` (D-18).
