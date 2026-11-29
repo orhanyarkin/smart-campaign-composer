@@ -206,7 +206,7 @@ func TestGeneration_TimeoutReturnsControlledError(t *testing.T) {
 	v := &rejectAll{}
 
 	task := newTask(llm.StageAudience, v.validate)
-	task.AttemptTimeout = 150 * time.Millisecond
+	task.AttemptTimeout = 300 * time.Millisecond
 	res, err := h.gen.Generate(context.Background(), task)
 
 	if got := llm.CodeOf(err); got != llm.CodeTimeout {
@@ -226,14 +226,14 @@ func TestGeneration_TimeoutReturnsControlledError(t *testing.T) {
 
 // Covers: FR-LLM-03
 func TestGeneration_SDKRetriesShareTheAttemptDeadline(t *testing.T) {
-	// Every request fails with 529 and asks the SDK to wait 300 ms. With 2 retries and a
-	// 500 ms attempt deadline: the first request is at 0 ms, the first retry at 300 ms,
-	// and the second retry would be at 600 ms. If each retry had a deadline of its own,
+	// Every request fails with 529 and asks the SDK to wait 400 ms. With 2 retries and a
+	// 700 ms attempt deadline: the first request is at 0 ms, the first retry at 400 ms,
+	// and the second retry would be at 800 ms. If each retry had a deadline of its own,
 	// it would be sent. Under one deadline for the attempt it is not.
 	var served atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		served.Add(1)
-		w.Header().Set("Retry-After-Ms", "300")
+		w.Header().Set("Retry-After-Ms", "400")
 		w.WriteHeader(529)
 		_, _ = w.Write([]byte(`{"type":"error","error":{"type":"overloaded_error","message":"overloaded"}}`))
 	}))
@@ -241,7 +241,7 @@ func TestGeneration_SDKRetriesShareTheAttemptDeadline(t *testing.T) {
 	h := newHTTPHarness(t, srv.URL, 2, time.Minute)
 
 	task := newTask(llm.StageContent, (&rejectAll{}).validate)
-	task.AttemptTimeout = 500 * time.Millisecond
+	task.AttemptTimeout = 700 * time.Millisecond
 	res, err := h.gen.Generate(context.Background(), task)
 
 	if got := llm.CodeOf(err); got != llm.CodeTimeout {

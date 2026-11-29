@@ -243,60 +243,83 @@ func TestAnthropicAdapter_SendsStructuredOutputSchemaModelAndEffort(t *testing.T
 	}
 }
 
+// usageStep is one answer of a server that takes a known time and reports known usage.
+type usageStep struct {
+	took  time.Duration
+	usage llm.Usage
+	text  string
+}
+
+// newUsageServer answers each request with the next step. The time a step "takes" passes
+// on the fake clock, inside the request, so the adapter's own measurement sees it.
+func newUsageServer(t *testing.T, clk *clock.Fake, steps []usageStep) *capturingServer {
+	t.Helper()
+	return newCapturingServer(t, func(n int, w http.ResponseWriter) {
+		s := steps[n-1]
+		clk.Advance(s.took)
+		writeJSON(w, http.StatusOK, messageJSON(t, s.text, "end_turn", s.usage))
+	})
+}
+
 // Covers: FR-LLM-01
 func TestAnthropicAdapter_RecordsUsageAndLatencyPerAttempt(t *testing.T) {
-	clk := clock.NewFake(epoch)
-	type step struct {
-		took  time.Duration
-		usage llm.Usage
-		text  string
-	}
-	steps := []step{
+	steps := []usageStep{
 		{1250 * time.Millisecond, llm.Usage{InputTokens: 120, CacheCreationInputTokens: 3000, CacheReadInputTokens: 0, OutputTokens: 57}, `{"n":1}`},
 		{340 * time.Millisecond, llm.Usage{InputTokens: 140, CacheCreationInputTokens: 0, CacheReadInputTokens: 3000, OutputTokens: 61}, `{"n":3}`},
 	}
-	srv := newCapturingServer(t, func(n int, w http.ResponseWriter) {
-		s := steps[n-1]
-		clk.Advance(s.took) // the "time" the model took, on the fake clock
-		writeJSON(w, http.StatusOK, messageJSON(t, s.text, "end_turn", s.usage))
-	})
-	client := newClient(t, srv.Server, 2, clk)
 
-	// Through the repair loop: the first answer is rejected, the second accepted.
-	gen, err := llm.NewGenerator(llm.Options{
-		Client:       client,
-		Clock:        clk,
-		Logger:       slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)),
-		StageTimeout: time.Hour,
-	})
-	if err != nil {
-		t.Fatalf("NewGenerator: %v", err)
-	}
-	task := llm.Task{
-		Request:        newRequest(),
-		AttemptTimeout: 30 * time.Second,
-		Validate: func(raw []byte) []llm.FieldError {
-			if string(raw) == `{"n":3}` {
-				return nil
+	t.Run("the adapter reports usage and latency of every call", func(t *testing.T) {
+		clk := clock.NewFake(epoch)
+		client := newClient(t, newUsageServer(t, clk, steps).Server, 2, clk)
+		for i, s := range steps {
+			resp, err := client.Complete(context.Background(), newRequest())
+			if err != nil {
+				t.Fatalf("Complete %d: %v", i+1, err)
 			}
-			return []llm.FieldError{{Field: "n", Message: "must be 3"}}
-		},
-	}
-	res, err := gen.Generate(context.Background(), task)
-	if err != nil {
-		t.Fatalf("Generate: %v", err)
-	}
-	if len(res.Attempts) != len(steps) {
-		t.Fatalf("%d attempt records, want %d", len(res.Attempts), len(steps))
-	}
-	for i, a := range res.Attempts {
-		if a.Usage != steps[i].usage {
-			t.Errorf("attempt %d usage = %+v, want %+v", i+1, a.Usage, steps[i].usage)
+			if resp.Usage != s.usage {
+				t.Errorf("call %d usage = %+v, want %+v", i+1, resp.Usage, s.usage)
+			}
+			if resp.Latency != s.took {
+				t.Errorf("call %d latency = %v, want %v", i+1, resp.Latency, s.took)
+			}
 		}
-		if a.Latency != steps[i].took {
-			t.Errorf("attempt %d latency = %v, want %v", i+1, a.Latency, steps[i].took)
+	})
+
+	t.Run("each attempt record of the repair loop carries its own", func(t *testing.T) {
+		clk := clock.NewFake(epoch)
+		client := newClient(t, newUsageServer(t, clk, steps).Server, 2, clk)
+		// The first answer is rejected, the second accepted.
+		gen, err := llm.NewGenerator(llm.Options{
+			Client:       client,
+			Clock:        clk,
+			Logger:       slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)),
+			StageTimeout: time.Hour,
+		})
+		if err != nil {
+			t.Fatalf("NewGenerator: %v", err)
 		}
-	}
+		res, err := gen.Generate(context.Background(), llm.Task{
+			Request:        newRequest(),
+			AttemptTimeout: 30 * time.Second,
+			Validate: func(raw []byte) []llm.FieldError {
+				if string(raw) == `{"n":3}` {
+					return nil
+				}
+				return []llm.FieldError{{Field: "n", Message: "must be 3"}}
+			},
+		})
+		if err != nil {
+			t.Fatalf("Generate: %v", err)
+		}
+		if len(res.Attempts) != len(steps) {
+			t.Fatalf("%d attempt records, want %d", len(res.Attempts), len(steps))
+		}
+		for i, a := range res.Attempts {
+			if a.Usage != steps[i].usage || a.Latency != steps[i].took {
+				t.Errorf("attempt %d usage %+v, latency %v; want %+v, %v", i+1, a.Usage, a.Latency, steps[i].usage, steps[i].took)
+			}
+		}
+	})
 }
 
 // Covers: FR-LLM-01, FR-LLM-03
@@ -360,7 +383,7 @@ func TestAnthropicAdapter_UsesConfiguredRetriesAndTimeout(t *testing.T) {
 		t.Cleanup(hang.Close)
 		client := newClient(t, hang, 2, clock.NewFake(epoch))
 		req := newRequest()
-		req.Timeout = 150 * time.Millisecond
+		req.Timeout = 300 * time.Millisecond
 
 		_, err := client.Complete(context.Background(), req)
 		if !errors.Is(err, context.DeadlineExceeded) {

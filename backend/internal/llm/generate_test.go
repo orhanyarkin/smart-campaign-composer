@@ -34,10 +34,17 @@ type harness struct {
 
 func newHarness(t *testing.T, stageTimeout time.Duration, steps ...llmtest.Step) *harness {
 	t.Helper()
+	return newWrappedHarness(t, stageTimeout, func(c llm.Client) llm.Client { return c }, steps...)
+}
+
+// newWrappedHarness puts a wrapper around the scripted client, for a test that has to act
+// while a call is in flight. h.client is still the scripted client under it.
+func newWrappedHarness(t *testing.T, stageTimeout time.Duration, wrap func(llm.Client) llm.Client, steps ...llmtest.Step) *harness {
+	t.Helper()
 	h := &harness{clk: clock.NewFake(epoch), logs: &bytes.Buffer{}, reg: prometheus.NewRegistry()}
 	h.client = llmtest.NewScripted(h.clk, steps...)
 	gen, err := llm.NewGenerator(llm.Options{
-		Client:       h.client,
+		Client:       wrap(h.client),
 		Clock:        h.clk,
 		Logger:       slog.New(slog.NewJSONHandler(h.logs, nil)),
 		Metrics:      llm.NewMetrics(h.reg),
@@ -485,11 +492,26 @@ func TestGeneration_StageTimeoutCapsTotalTimeAcrossAttempts(t *testing.T) {
 	})
 }
 
+// cancelOnCall cancels a context when a call to the wrapped client starts.
+type cancelOnCall struct {
+	llm.Client
+	cancel context.CancelFunc
+}
+
+func (c cancelOnCall) Complete(ctx context.Context, req llm.Request) (llm.Response, error) {
+	c.cancel()
+	return c.Client.Complete(ctx, req)
+}
+
 // Covers: FR-CNT-08
 func TestGeneration_CancelEndsStageWithoutAnotherAttempt(t *testing.T) {
-	h := newHarness(t, 180*time.Second, llmtest.Hang(), llmtest.Answer(`{"n":3}`))
+	// The caller cancels while the first call is in flight: the wrapper does it when the
+	// call starts, so the order is fixed and no timer is involved.
 	ctx, cancel := context.WithCancel(context.Background())
-	time.AfterFunc(20*time.Millisecond, cancel)
+	defer cancel()
+	h := newWrappedHarness(t, 180*time.Second, func(c llm.Client) llm.Client {
+		return cancelOnCall{Client: c, cancel: cancel}
+	}, llmtest.Hang(), llmtest.Answer(`{"n":3}`))
 
 	res, err := h.gen.Generate(ctx, newTask(llm.StageAudience, (&numbered{}).validate))
 	if got := llm.CodeOf(err); got != llm.CodeCanceled {
