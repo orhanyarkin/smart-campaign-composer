@@ -390,8 +390,12 @@ attempts.**
     `encoding/json` alone keeps the last of two keys and matches keys in any case, so the
     text the stream showed could differ from the text that was validated.
   - The subject is a single line. Control characters other than `\n` are rejected, and
-    so are the bidirectional controls (U+061C, U+200E, U+200F, U+202A-U+202E,
-    U+2066-U+2069), which can make text read differently from what it is.
+    so are the invisible format characters (Unicode Cf) and the line and paragraph
+    separators (U+2028, U+2029). Cf holds the bidirectional controls (U+061C, U+200E,
+    U+200F, U+202A-U+202E, U+2066-U+2069), which can make text read differently from
+    what it is, and the zero-width spaces, the word joiner and the soft hyphen, which
+    could hide a suffix after `{{first_name}}`, a link or a number from the other
+    checks. A no-break space is a space and stays allowed.
 - Tests: `TestContentDecode_RejectsUnknownField`, `TestContentValidate_RejectsEmptyField`,
   `TestContentDecode_RejectsDuplicateMissingOrRecasedKey`,
   `TestContentValidate_RejectsMultilineSubject`,
@@ -473,10 +477,18 @@ attempts.**
 - Code: `internal/content/links.go`
 
 **FR-CNT-07 Numbers in the copy must come from the brief.**
-- Accept: any percentage, money amount or date in the copy must appear in the brief
-  after normalisation (A-14).
-- Tests: `TestFacts_RejectsPercentNotInBrief` (brief 30%, copy 35%),
+- Accept:
+  - Any percentage, money amount or date in the copy must appear in the brief after
+    normalisation (A-14).
+  - Both texts are read the same way, for the comparison only: NFKC (the fullwidth ％
+    is %), format characters such as a zero-width space dropped, any run of whitespace
+    (a no-break space pasted into the brief included) as one space, Turkish lower case,
+    month names with or without Turkish letters ("Aralik"), and a two-digit year as
+    20xx. The saved and sent copy is never changed (the user's rule, 2026-11-29).
+- Tests: `TestFacts_RejectsPercentNotInBrief` (brief 30%, copy 35%, also with extra,
+  no-break or zero-width spaces, `yüzde35` and the fullwidth ％),
   `TestFacts_AcceptsSamePercentInOtherNotation` (`%30`, `30%`, `yüzde 30`),
+  `TestFacts_AcceptsBriefAndCopyFactsAfterNormalisingOnlyForTheComparison`,
   `TestFacts_RejectsAmountNotInBrief`, `TestFacts_RejectsDateNotInBrief`
 - Code: `internal/content/facts.go`
 
@@ -516,9 +528,11 @@ attempts.**
   - SSE events: `attempt{n,of,render_context}`, `delta{field,text}`, `invalid{errors}`,
     `validated{content,content_hash}`, `failed{code,message}`, `superseded`.
   - `render_context` arrives with every attempt, before the first delta, so the live
-    counters have their inputs from the start. It holds: the longest name, the fallback,
-    the per-channel link lengths, the footer lengths, and the SMS budgets with and
-    without a link.
+    counters have their inputs from the start. It holds what the worst-case render
+    needs, the counters then measure the copy themselves: the longest name, the
+    fallback, the sample link of each channel and each footer as it is appended. (The
+    SMS budgets with and without a link go into the prompt, FR-CNT-03; the screen does
+    not need them.)
   - Approval stays locked until `validated`.
   - A client disconnect cancels the LLM call.
   - Progress and cancel:
@@ -568,7 +582,9 @@ attempts.**
   `TestContentStream_UpstreamBreakEndsWithUnavailable`,
   `TestAnthropicAdapter_SendsContentSchemaInStreamOrder`, vitest
   `ContentEditor explains each failure and clears the partial text`, vitest
-  `ContentEditor treats a stream that ends without a result as failed`
+  `ContentEditor treats a stream that ends without a result as failed`, vitest
+  `ContentEditor keeps a rejected answer in red until the next attempt clears it`, vitest
+  `ContentEditor shows what the campaign has after a newer generation supersedes it`
 - Code: `internal/llm/jsondelta.go` (the parser, with its fuzz corpus in
   `internal/llm/testdata/fuzz`), `internal/llm/stream.go`, `internal/httpapi/sse.go`,
   `internal/campaign/content_http.go`, `internal/llm/anthropic` (the streamed call),

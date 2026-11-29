@@ -147,8 +147,10 @@ func stringValue(dec *json.Decoder, dst *string) error {
 
 // checkShape reports empty fields, a subject on more than one line and control
 // characters (FR-CNT-01). A newline is allowed in the bodies; every other control
-// character is refused, and so are the bidirectional controls, which can make text
-// read differently from what it is.
+// character is refused, and so are the invisible format characters (unicode.Cf: the
+// bidirectional controls, which can make text read differently from what it is, and the
+// zero-width spaces and soft hyphen, which can hide a suffix, a link or a number from
+// the other checks) and the line and paragraph separators.
 func checkShape(c Content) []Problem {
 	var out []Problem
 	for _, f := range Fields {
@@ -162,22 +164,12 @@ func checkShape(c Content) []Problem {
 			continue
 		}
 		if strings.ContainsFunc(text, forbiddenControl) {
-			out = append(out, Problem{f, "kontrol karakteri içeremez; yalnızca satır sonu (\\n) kullanılabilir"})
+			out = append(out, Problem{f, "kontrol ya da görünmez biçim karakteri içeremez; yalnızca satır sonu (\\n) kullanılabilir"})
 		}
 	}
 	return out
 }
 
 func forbiddenControl(r rune) bool {
-	if r == '\n' {
-		return false
-	}
-	if unicode.IsControl(r) {
-		return true
-	}
-	switch {
-	case r == 0x061C, r == 0x200E, r == 0x200F, r >= 0x202A && r <= 0x202E, r >= 0x2066 && r <= 0x2069:
-		return true
-	}
-	return false
+	return r != '\n' && (unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp))
 }

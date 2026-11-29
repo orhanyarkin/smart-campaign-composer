@@ -335,6 +335,76 @@ it('ContentEditor explains each failure and clears the partial text', async () =
 })
 
 // Covers: FR-CNT-09
+it('ContentEditor keeps a rejected answer in red until the next attempt clears it', async () => {
+  const stream = sse()
+  serve(stream)
+  const wrapper = render()
+  await button(wrapper, 'Mesajları üret').trigger('click')
+  stream.send('attempt', attempt(1))
+  stream.send('delta', { field: 'sms.body', text: '{{first_name}}, %35 indirim! {{campaign_url}}' })
+  stream.send('invalid', {
+    n: 1,
+    errors: [{ field: 'sms.body', message: "brief'te olmayan bir oran var: %35" }],
+  })
+  await flushPromises()
+  const sms = () => wrapper.get('[aria-label="SMS"]')
+  expect(sms().text()).toContain('%35 indirim')
+  expect(sms().find('.content-field-text--invalid').exists()).toBe(true)
+  expect(sms().text()).toContain("brief'te olmayan bir oran var: %35")
+
+  stream.send('attempt', attempt(2))
+  await flushPromises()
+  expect(sms().text()).not.toContain('%35')
+  expect(sms().find('.content-field-text--invalid').exists()).toBe(false)
+  expect(wrapper.text()).toContain('Deneme 2/3')
+})
+
+// Covers: FR-CNT-09
+it('ContentEditor shows what the campaign has after a newer generation supersedes it', async () => {
+  for (const saved of [copy, null]) {
+    const stream = sse()
+    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      if (url.endsWith('/content') && (init?.method ?? 'GET') === 'GET') {
+        return Promise.resolve(
+          new Response(JSON.stringify({ content: saved, render_context: renderContext }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        )
+      }
+      return Promise.resolve(
+        new Response(stream.body, {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        }),
+      )
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = render()
+    await button(wrapper, 'Mesajları üret').trigger('click')
+    stream.send('attempt', attempt(1))
+    stream.send('delta', { field: 'sms.body', text: 'YARIM METİN' })
+    stream.send('superseded', {})
+    stream.close()
+    await flushPromises()
+    const text = wrapper.text()
+    expect(text).toContain('Bu üretimin yerini daha yeni bir üretim aldı')
+    expect(text).not.toContain('YARIM METİN')
+    if (saved) {
+      expect(text).toContain('Kampanyanın kayıtlı mesajları gösteriliyor.')
+      expect(wrapper.get('[aria-label="SMS"]').text()).toContain(copy.sms.body)
+      expect(button(wrapper, 'Onaya geç').attributes('disabled')).toBeUndefined()
+    } else {
+      expect(text).toContain('Yeni üretim başka bir sekmede sürüyor')
+      expect(button(wrapper, 'Onaya geç').attributes('disabled')).toBeDefined()
+    }
+    mounted?.unmount()
+    mounted = undefined
+    vi.unstubAllGlobals()
+  }
+})
+
+// Covers: FR-CNT-09
 it('ContentEditor treats a stream that ends without a result as failed', async () => {
   const stream = sse()
   serve(stream)

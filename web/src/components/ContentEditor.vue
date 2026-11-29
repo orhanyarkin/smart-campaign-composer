@@ -96,7 +96,14 @@ const texts = computed<Record<ContentField, string> | null>(() => {
   if (s.kind === 'running') {
     return s.fields
   }
-  const copy = s.kind === 'validated' ? s.content : s.kind === 'idle' ? stored.value?.content : null
+  // After superseded the stored copy is what the campaign has now, if the newer run
+  // has saved one (FR-CNT-09).
+  const copy =
+    s.kind === 'validated'
+      ? s.content
+      : s.kind === 'idle' || s.kind === 'superseded'
+        ? stored.value?.content
+        : null
   if (!copy) {
     return null
   }
@@ -134,7 +141,8 @@ const smsParts = computed(() => {
 
 const validated = computed(
   () =>
-    state.value.kind === 'validated' || (state.value.kind === 'idle' && !!stored.value?.content),
+    state.value.kind === 'validated' ||
+    ((state.value.kind === 'idle' || state.value.kind === 'superseded') && !!stored.value?.content),
 )
 
 const problemsByField = computed(() => {
@@ -333,7 +341,12 @@ const previews = computed(() => {
       tone="info"
       title="Bu üretimin yerini daha yeni bir üretim aldı"
     >
-      <p>Kampanyanın güncel mesajları gösteriliyor.</p>
+      <p v-if="loading">Kampanyanın güncel durumu yükleniyor.</p>
+      <p v-else-if="stored?.content">Kampanyanın kayıtlı mesajları gösteriliyor.</p>
+      <p v-else>
+        Yeni üretim başka bir sekmede sürüyor; bittiğinde sayfayı yenileyin. Bu üretimden hiçbir şey
+        kaydedilmedi.
+      </p>
     </UiBanner>
 
     <div v-if="texts" class="content-fields">

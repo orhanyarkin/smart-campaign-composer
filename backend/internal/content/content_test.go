@@ -101,6 +101,13 @@ func TestContentValidate_RejectsEmptyField(t *testing.T) {
 
 // Covers: FR-CNT-01
 func TestContentValidate_RejectsMultilineSubject(t *testing.T) {
+	for _, sep := range []string{"\n", "\r", string(rune(0x2028)), string(rune(0x2029))} {
+		c := good()
+		c.Email.Subject = "Sepetinde" + sep + "%30 indirim"
+		if got := problemsOf(t, c, check(""))[FieldEmailSubject]; len(got) == 0 {
+			t.Errorf("%q in the subject passed", sep)
+		}
+	}
 	c := good()
 	c.Email.Subject = "Sepetinde\n%30 indirim"
 	mustProblem(t, c, check(""), FieldEmailSubject, "tek satır")
@@ -108,10 +115,26 @@ func TestContentValidate_RejectsMultilineSubject(t *testing.T) {
 
 // Covers: FR-CNT-01
 func TestContentValidate_RejectsControlCharacters(t *testing.T) {
-	for _, bad := range []string{"\t", "\r", "\x00", "\u0085", "\xe2\x80\xae", "\xe2\x81\xa6"} {
+	bad := []string{"\t", "\r", "\x00", "\u0085"}
+	// The bidirectional controls, the invisible format characters (zero-width space, word
+	// joiner, byte order mark, soft hyphen) and the line and paragraph separators.
+	for _, r := range []rune{0x061C, 0x200E, 0x200F, 0x202A, 0x202E, 0x2066, 0x2069, 0x200B, 0x2060, 0xFEFF, 0x00AD, 0x2028, 0x2029} {
+		bad = append(bad, string(r))
+	}
+	for _, b := range bad {
 		c := good()
-		c.Email.Body = "Merhaba" + bad + "dünya"
-		mustProblem(t, c, check(""), FieldEmailBody, "kontrol karakteri")
+		c.Email.Body = "Merhaba" + b + "dünya"
+		mustProblem(t, c, check(""), FieldEmailBody, "görünmez biçim karakteri")
+	}
+	// A zero-width space cannot hide a suffix after the name or a link from the checks.
+	c := good()
+	c.SMS.Body = "{{first_name}}" + string(rune(0x200B)) + "'nin sepeti: %30 indirim {{campaign_url}}"
+	mustProblem(t, c, check(""), FieldSMSBody, "görünmez biçim karakteri")
+	// A no-break space is a space, not a control character.
+	c = good()
+	c.Email.Body = "Merhaba" + string(rune(0x00A0)) + "dünya, %30 indirim seni bekliyor."
+	if got := problemsOf(t, c, check("")); len(got) != 0 {
+		t.Fatalf("a no-break space: %v", got)
 	}
 }
 
@@ -240,6 +263,32 @@ func TestFacts_RejectsPercentNotInBrief(t *testing.T) {
 	c := good()
 	c.SMS.Body = "{{first_name}}, %35 indirim! {{campaign_url}}"
 	mustProblem(t, c, check(""), FieldSMSBody, "%35")
+	// Spacing, invisible characters and other forms of the same signs do not hide a
+	// changed number (the email has no rule A to fall back on).
+	nbsp, zwsp, fullwidth := string(rune(0x00A0)), string(rune(0x200B)), string(rune(0xFF05))
+	for _, form := range []string{"%  35", "%" + nbsp + "35", "35" + nbsp + "%", "%" + zwsp + "35", "yüzde35", "YUZDE 35", fullwidth + "35"} {
+		c := good()
+		c.Email.Body = "Merhaba {{first_name}}, " + form + " indirim seni bekliyor: {{campaign_url}}"
+		mustProblem(t, c, check(""), FieldEmailBody, "%35")
+	}
+}
+
+// Covers: FR-CNT-07
+func TestFacts_AcceptsBriefAndCopyFactsAfterNormalisingOnlyForTheComparison(t *testing.T) {
+	nbsp := string(rune(0x00A0))
+	// A brief pasted with a no-break space and a soft hyphen states the same facts.
+	pasted := "İstanbul'da %" + nbsp + "30 indirim, 5" + nbsp + "Aralık'a kadar, 100" + nbsp + nbsp + "TL üzeri." + string(rune(0x00AD))
+	chk := Check{Brief: ExtractFacts(pasted), Render: NewRenderContext(settings(), "")}
+	c := good()
+	c.Email.Body = "Merhaba {{first_name}},\n\n%30 indirim 05.12.26'ya, yani 5 Aralik'a kadar, 100  TL üzeri: {{campaign_url}}"
+	before := c
+	if got := problemsOf(t, c, chk); len(got) != 0 {
+		t.Fatalf("the brief's facts in other spacing and forms: %v", got)
+	}
+	// The check reads a normalised copy; the copy itself is what gets saved and sent.
+	if c != before {
+		t.Fatal("checking the facts changed the copy")
+	}
 }
 
 // Covers: FR-CNT-07
@@ -255,7 +304,7 @@ func TestFacts_AcceptsSamePercentInOtherNotation(t *testing.T) {
 
 // Covers: FR-CNT-07
 func TestFacts_RejectsAmountNotInBrief(t *testing.T) {
-	for _, bad := range []string{"150 TL", "₺150", "100,50 TL", "1.000 TL", "50 lira"} {
+	for _, bad := range []string{"150 TL", "₺150", "100,50 TL", "1.000 TL", "50 lira", "150  TL", "150" + string(rune(0x00A0)) + "TL"} {
 		c := good()
 		c.Email.Body = "Siparişlerde " + bad + " üzeri %30 indirim"
 		mustProblem(t, c, check(""), FieldEmailBody, "tutar")
@@ -269,7 +318,7 @@ func TestFacts_RejectsAmountNotInBrief(t *testing.T) {
 
 // Covers: FR-CNT-07
 func TestFacts_RejectsDateNotInBrief(t *testing.T) {
-	for _, bad := range []string{"6 Aralık", "5 Kasım", "05.11.2026", "6 ARALIK'a"} {
+	for _, bad := range []string{"6 Aralık", "5 Kasım", "05.11.2026", "6 ARALIK'a", "6 Aralik", "5 Kasim", "6Aralık", "06.12.26"} {
 		c := good()
 		c.Email.Body = "%30 indirim " + bad + " tarihine kadar"
 		mustProblem(t, c, check(""), FieldEmailBody, "tarih")

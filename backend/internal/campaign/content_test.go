@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -390,8 +391,9 @@ func (c *claimElsewhere) Stream(ctx context.Context, req llm.Request, onText fun
 func TestGeneration_ParallelStartsLeaveExactlyOneCurrentContent(t *testing.T) {
 	const parallel = 8
 	steps := []llmtest.Step{llmtest.Answer(sampleRule)}
-	for range parallel {
-		steps = append(steps, llmtest.Answer(validCopy))
+	// Each answer is a different copy, so the test can tell which run's copy stayed.
+	for i := range parallel {
+		steps = append(steps, llmtest.Answer(copyJSON("{{first_name}}, sepetin seni bekliyor ("+strconv.Itoa(i)+"): %30 indirim! {{campaign_url}}")))
 	}
 	h := newHarness(t, options{}, steps...)
 	c := h.readyCampaign()
@@ -421,10 +423,17 @@ func TestGeneration_ParallelStartsLeaveExactlyOneCurrentContent(t *testing.T) {
 	if got.Status != campaign.ContentReady || got.Content == nil || got.ContentHash != content.Hash(*got.Content) {
 		t.Fatalf("after %d parallel starts: %+v", parallel, got)
 	}
-	if n := h.count("SELECT count(*) FROM campaigns WHERE id = $1::uuid AND content_generation_id IS NOT NULL", c.ID); n != 1 {
-		t.Fatalf("the campaign has no current generation")
+	// The copy that stayed is the valid answer of the run the campaign names as current,
+	// and a request saw it validated.
+	var raw string
+	if err := h.pool.QueryRow(t.Context(), "SELECT g.raw_output FROM generations g JOIN campaigns c ON g.run_id = c.content_generation_id "+
+		"WHERE c.id = $1::uuid AND g.outcome = 'valid'", c.ID).Scan(&raw); err != nil {
+		t.Fatalf("the current run has no valid answer: %v", err)
 	}
-	// The copy that stayed is one that a request saw validated.
+	winner, err := content.Decode([]byte(raw))
+	if err != nil || winner != *got.Content {
+		t.Fatalf("the stored copy %+v is not the current run's answer %+v (%v)", *got.Content, winner, err)
+	}
 	if !slices.Contains(hashes, got.ContentHash) {
 		t.Fatalf("the stored hash %s is not one any request validated: %v", got.ContentHash, hashes)
 	}

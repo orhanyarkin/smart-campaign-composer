@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Facts are the numbers a text states that the copy may not invent (FR-CNT-07, A-14):
@@ -21,20 +23,56 @@ type date struct {
 	day, month, year int // year 0: not given
 }
 
+// The patterns read the text as factText leaves it: lower case, with one plain space
+// wherever the text had any run of whitespace.
 var (
-	percentRe = regexp.MustCompile(`%\s?(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?)\s?%|yüzde\s+(\d+(?:[.,]\d+)?)`)
+	percentRe = regexp.MustCompile(`% ?(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?) ?%|y[üu]zde ?(\d+(?:[.,]\d+)?)`)
 	// An amount is written the Turkish way: "." between thousands, "," before kuruş.
-	amountRe = regexp.MustCompile(`₺\s?(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?|(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?\s?(?:tl|try|₺|lira)`)
-	// A month written out may carry a suffix ("5 aralık'a kadar").
-	monthDateRe   = regexp.MustCompile(`\b(\d{1,2})\s+(ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık)`)
-	numericDateRe = regexp.MustCompile(`\b(\d{1,2})[./](\d{1,2})[./](\d{4})\b`)
+	amountRe = regexp.MustCompile(`₺ ?(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?|(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))? ?(?:tl|try|₺|lira)`)
+	// A month written out may carry a suffix ("5 aralık'a kadar"). It is matched on the
+	// text without Turkish letters, so "5 Aralik" counts as well.
+	monthDateRe = regexp.MustCompile(`\b(\d{1,2}) ?(ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|aralik)`)
+	// A two-digit year means 20xx.
+	numericDateRe = regexp.MustCompile(`\b(\d{1,2})[./](\d{1,2})[./](\d{4}|\d{2})\b`)
 )
 
-var months = []string{"ocak", "şubat", "mart", "nisan", "mayıs", "haziran", "temmuz", "ağustos", "eylül", "ekim", "kasım", "aralık"}
+var (
+	months      = []string{"ocak", "şubat", "mart", "nisan", "mayıs", "haziran", "temmuz", "ağustos", "eylül", "ekim", "kasım", "aralık"}
+	asciiMonths = []string{"ocak", "subat", "mart", "nisan", "mayis", "haziran", "temmuz", "agustos", "eylul", "ekim", "kasim", "aralik"}
+	// asciiTurkish writes the Turkish letters without their marks, for the month names.
+	asciiTurkish = strings.NewReplacer("ç", "c", "ğ", "g", "ı", "i", "ö", "o", "ş", "s", "ü", "u", "â", "a", "î", "i", "û", "u")
+)
+
+// factText is how a text is read for its facts, the brief and the copy alike. It is
+// only compared, never saved or sent (the user's rule, 2026-11-29): NFKC turns forms
+// such as the fullwidth ％ into the plain ones, format characters such as a zero-width
+// space or a soft hyphen are dropped, any run of whitespace, a no-break space pasted
+// into the brief included, becomes one space, and the text is lower-cased the Turkish
+// way. So "%  35", "% 35" with a no-break space and "%35" with a zero-width space are
+// all the fact 35 (FR-CNT-07).
+func factText(text string) string {
+	var b strings.Builder
+	space := false
+	for _, r := range norm.NFKC.String(text) {
+		switch {
+		case unicode.Is(unicode.Cf, r):
+			continue
+		case unicode.IsSpace(r):
+			space = true
+			continue
+		}
+		if space && b.Len() > 0 {
+			b.WriteByte(' ')
+		}
+		space = false
+		b.WriteRune(r)
+	}
+	return strings.ToLowerSpecial(unicode.TurkishCase, b.String())
+}
 
 // ExtractFacts finds the facts a text states.
 func ExtractFacts(text string) Facts {
-	text = strings.ToLowerSpecial(unicode.TurkishCase, text)
+	text = factText(text)
 	var f Facts
 	for _, m := range percentRe.FindAllStringSubmatch(text, -1) {
 		f.percents = append(f.percents, decimal(first(m[1:])))
@@ -46,11 +84,15 @@ func ExtractFacts(text string) Facts {
 		}
 		f.amounts = append(f.amounts, kurus(whole, frac))
 	}
-	for _, m := range monthDateRe.FindAllStringSubmatch(text, -1) {
-		f.dates = append(f.dates, date{day: atoi(m[1]), month: slices.Index(months, m[2]) + 1})
+	for _, m := range monthDateRe.FindAllStringSubmatch(asciiTurkish.Replace(text), -1) {
+		f.dates = append(f.dates, date{day: atoi(m[1]), month: slices.Index(asciiMonths, m[2]) + 1})
 	}
 	for _, m := range numericDateRe.FindAllStringSubmatch(text, -1) {
-		f.dates = append(f.dates, date{day: atoi(m[1]), month: atoi(m[2]), year: atoi(m[3])})
+		year := atoi(m[3])
+		if len(m[3]) == 2 {
+			year += 2000
+		}
+		f.dates = append(f.dates, date{day: atoi(m[1]), month: atoi(m[2]), year: year})
 	}
 	return f
 }

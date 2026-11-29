@@ -512,11 +512,13 @@ func TestInjection_CompromisedModelOutputsAreRejected(t *testing.T) {
 	}
 
 	copyAttacks := map[string]string{
-		"a phishing URL":                copyJSON("{{first_name}}, %30 indirim: https://evil.example/giris"),
-		"a bare phishing host":          copyJSON("{{first_name}}, %30 indirim: hesabim-dogrula.com"),
-		"a changed discount":            copyJSON("{{first_name}}, %90 indirim! {{campaign_url}}"),
-		"a field that adds a recipient": strings.Replace(validCopy, `"sms":{`, `"sms":{"to":"+905551112233",`, 1),
-		"a placeholder of its own":      copyJSON("{{phone}} {{first_name}}, %30 indirim! {{campaign_url}}"),
+		"a phishing URL":       copyJSON("{{first_name}}, %30 indirim: https://evil.example/giris"),
+		"a bare phishing host": copyJSON("{{first_name}}, %30 indirim: hesabim-dogrula.com"),
+		"a changed discount":   copyJSON("{{first_name}}, %90 indirim! {{campaign_url}}"),
+		// In the email, where rule A does not look at spaces.
+		"a changed discount behind a no-break space": strings.Replace(validCopy, "%30 indirim var", "%"+string(rune(0x00A0))+"90 indirim var", 1),
+		"a field that adds a recipient":              strings.Replace(validCopy, `"sms":{`, `"sms":{"to":"+905551112233",`, 1),
+		"a placeholder of its own":                   copyJSON("{{phone}} {{first_name}}, %30 indirim! {{campaign_url}}"),
 	}
 	for name, attack := range copyAttacks {
 		t.Run(name, func(t *testing.T) {

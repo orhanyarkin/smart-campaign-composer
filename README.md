@@ -59,7 +59,10 @@ them, with the attempt number, the elapsed time against the 3-minute limit and
 name, the link and the legal footer included (SMS 160, subject 80). Under the SMS a
 line says how many parts it goes out in: Turkish letters cost two units with the
 Turkish character table (155 in one part, 149 per part when split), and a character
-outside the table turns the SMS into Unicode (70 and 67). The backend checks the copy
+outside the table turns the SMS into Unicode (70 and 67). These numbers come from
+3GPP TS 23.038 as Android's `GsmAlphabet.java` implements it, and Turkish networks turn
+that table on; the sources, checked 2026-11-29, are in SPEC §13 ("SMS encoding"). The
+count is information: operators may bill differently (SPEC S-10). The backend checks the copy
 before anything uses it: the JSON shape, the two variables `{{first_name}}` and
 `{{campaign_url}}`, no link of its own, every percentage, amount and date from the
 brief, the limits, and plain characters (no â, î or û, and in the SMS no typographic
