@@ -69,6 +69,12 @@ func CountSMS(text string) SMSParts {
 	return newSMSParts(EncodingUCS2, costs, ucs2Single, ucs2PerPart)
 }
 
+// InSMSTables reports whether r is in the default alphabet or the Turkish single shift
+// table, so an SMS made only of such runes never turns into UCS-2 (FR-CNT-17).
+func InSMSTables(r rune) bool {
+	return strings.ContainsRune(gsmBasic, r) || strings.ContainsRune(turkishShift, r)
+}
+
 // septets returns the septets of each rune of text with the given shift table, or false
 // when a rune is in neither table.
 func septets(text, shift string) ([]int, bool) {

@@ -6,7 +6,8 @@ come from the spec interview (`ai-sessions/01-spec`, interview log rounds 1-9). 
 the budget rules in D-09 come from the planning session (`ai-sessions/02-plan`). D-12 to
 D-15 come from slice 0 (`ai-sessions/03-skeleton`), and its follow-up session
 (`ai-sessions/03b-skeleton`) changed D-13, added to D-11 and D-15, and added D-16. D-17
-and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
+and D-18 come from the work before slice 1 in `ai-sessions/04-audience`. D-19 comes from
+slice 2 (`ai-sessions/05-content`, built in `05b-content`).
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -40,6 +41,7 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
 | D-16 | The `.env` Bash hook stays simple: in doubt it blocks | accepted |
 | D-17 | CI: each command runs once, Go caches in lint and test, Trivy in its own job, readme-smoke stays cold | accepted |
 | D-18 | Every change goes through a pull request that the user merges | accepted |
+| D-19 | Generated copy: GSM-7 characters in SMS, no circumflex in email (rule A) | accepted |
 
 ---
 
@@ -1340,3 +1342,55 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
     (https://code.claude.com/docs/en/permissions, "Wildcard patterns", checked
     2026-11-29). The hook alone would let that push pass.
 - **Spec:** TOOL-10, TOOL-09, D-14, NFR-OPS-05.
+
+## D-19 Generated copy: GSM-7 characters in SMS, no circumflex in email (rule A)
+- **Status:** accepted, 2026-11-29. Slice 2 (`ai-sessions/05-content`), the user's
+  decision; built in `05b-content`.
+- **Context:**
+  - The user asked that the model write words such as "kar", "hala" and "adet"
+    without the circumflex, leave person and brand names alone, keep the fonts able to
+    show it, and make it measurable for the S3 eval. Their own observation: the apps
+    they looked at write "kar zarar" and "hala" without it.
+  - With the Turkish single shift table (S-09, FR-CNT-10), ç, ğ, ı, İ, ş, Ğ and Ş cost
+    two septets, but â, î, û, typographic punctuation, ₺ and emoji are in no table, and
+    one of them turns the whole SMS into UCS-2 (70/67 instead of 155/149): a 147-rune
+    SMS with one "hâlâ" takes 3 parts where 1 would do.
+  - TDK's "Düzeltme İşareti" rule 1 puts the circumflex on words that are written alike
+    but differ in meaning and sound ("adet, âdet", "hala, hâlâ"), and proper names keep
+    theirs (SPEC §13, Turkish spelling).
+- **Options considered:**
+  - A: the SMS has no character outside the tables; the email writes no circumflex,
+    names exempt. **(chosen by the user)**
+  - B: the SMS rule of A; the email follows TDK. *(raised, not chosen)*
+  - C: only the circumflex is banned, only in the SMS; the email follows TDK. *(raised,
+    not chosen)*
+  - D: no rule. *(raised, not chosen)*
+  - Enforcement: a rule error with repair like the other checks (D-03) **(chosen)**,
+    against a prompt line alone or a silent transliteration in the backend *(not
+    raised)*, which would change validated copy behind the marketer's back.
+  - Scope: generated copy only **(chosen)**, not the marketer's own edits (S4).
+  - The repair message names the kind and the count, never the model's words
+    **(chosen)**, as the audience rule's messages already do (`internal/segment`).
+- **Decision:**
+  - SMS: no character outside the GSM-7 default alphabet and the Turkish single shift
+    table, checked rune by rune as written; names from the brief are not exempt.
+  - Email subject and body: no word with a circumflex unless the brief writes the same
+    word, compared after NFC and Turkish lower-casing.
+  - `campaign.contentValidator` runs it; `content.Validate`, which a manual edit runs,
+    does not (the exception is written into FR-CNT-11). The content prompt states the
+    rule, and `LEGAL_SMS_FOOTER` must fit the tables at startup.
+  - `content.CheckCharacters` counts per field, so EVAL-02 counts first attempts.
+- **Why:**
+  - SMS: a cost rule. With it, a 160-character SMS never needs more than 2 parts
+    because of its copy, only because of a name.
+  - Email: a style rule. The two messages of one campaign sit side by side, so the same
+    word is not written two ways.
+- **Cost:**
+  - It goes against TDK rule 1. "hala" can mean "aunt" or "still", and "kar" "snow" or
+    "profit"; the reader has only the context. The user knows and accepted it.
+  - A brand with a circumflex loses it in the SMS ("Lâl" becomes "Lal").
+  - A name that the brief writes without a circumflex but the model writes with one is
+    rejected, and a repair attempt is spent.
+  - A marketer's edit may bring the circumflex back; the SMS part line then shows the
+    price.
+- **Spec:** FR-CNT-17, FR-CNT-10, FR-CNT-11, EVAL-02, S-09.

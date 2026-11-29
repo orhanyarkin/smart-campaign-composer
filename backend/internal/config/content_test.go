@@ -59,6 +59,21 @@ func TestConfig_RejectsInvalidCampaignBaseURL(t *testing.T) {
 	}
 }
 
+// Covers: FR-CNT-17
+func TestConfig_RejectsSMSFooterOutsideSMSTables(t *testing.T) {
+	for _, v := range []string{"RET:ÖRNEK->0000 MERSİS:0000000000000000", "Ret için 0000'a yazın, şimdi ğ ı ç"} {
+		if _, err := Load(envMap(with(minimalEnv(), "LEGAL_SMS_FOOTER", v))); err != nil {
+			t.Errorf("%q fits the tables: %v", v, err)
+		}
+	}
+	for _, v := range []string{"RET:ÖRNEK->0000 MERSİS:0000000000000000 kâr", "RET “ORNEK” 0000", "RET ₺0000"} {
+		_, err := Load(envMap(with(minimalEnv(), "LEGAL_SMS_FOOTER", v)))
+		if err == nil || !strings.Contains(err.Error(), "LEGAL_SMS_FOOTER has a character outside GSM-7") {
+			t.Errorf("%q: err %v", v, err)
+		}
+	}
+}
+
 // Covers: FR-CNT-14
 func TestConfig_RejectsFooterWithControlCharactersOrBraces(t *testing.T) {
 	for _, v := range []string{"RET\nMERSIS", "RET {{first_name}}", "RET\tX"} {

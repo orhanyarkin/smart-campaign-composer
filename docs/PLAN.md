@@ -224,7 +224,12 @@ order the work is done, what each slice closes, and when a slice counts as done.
   - The content schema, the template variables and the no-suffix rule.
   - The link and number checks.
   - The worst-case render limits, with footer and link lengths.
-  - Name normalisation, and SMS segment info from the shared vector file.
+  - Name normalisation, and SMS segment info from the shared vector file, counted with
+    the Turkish single shift table (S-09, the user's choice of 2026-11-29).
+  - Rule A for generated copy (FR-CNT-17, D-19, the user's choice of 2026-11-29): no
+    character outside the GSM-7 tables in the SMS, no circumflex in the email except
+    the brief's own words; the prompt states it, and the SMS footer is checked at
+    startup.
   - The streaming adapter, and the incremental JSON parser feeding the SSE events. The
     parser is our own and the riskiest part, so it also gets a Go fuzz target against
     `encoding/json` (the user's request), and trace-check learns to count `Fuzz…`
@@ -246,7 +251,7 @@ order the work is done, what each slice closes, and when a slice counts as done.
     - Two columns from the audience step on, the brief on the left (the user's choice,
       D-11), and a test that the shipped font files carry every Turkish letter.
 - **Closes:** FR-CNT-01, FR-CNT-02, FR-CNT-04, FR-CNT-05, FR-CNT-07, FR-CNT-09, FR-CNT-10,
-  FR-CNT-12, FR-CNT-13, FR-CNT-14, FR-LLM-01, FR-LLM-02, NFR-SEC-01.
+  FR-CNT-12, FR-CNT-13, FR-CNT-14, FR-CNT-17, FR-LLM-01, FR-LLM-02, NFR-SEC-01.
 - **Starts:**
   - FR-CNT-03 (limits; the re-check on the frozen snapshot comes in S4);
   - FR-CNT-06 (links; the manual-edit path comes in S4);

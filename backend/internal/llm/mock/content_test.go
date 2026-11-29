@@ -44,7 +44,7 @@ func askContent(t *testing.T, brief, longestName string) ([]string, content.Cont
 	return pieces, c, content.Check{Brief: content.ExtractFacts(brief), Render: rc}
 }
 
-// Covers: FR-LLM-01
+// Covers: FR-LLM-01, FR-CNT-17
 // Without a key the whole flow runs on the demo, so its copy must pass every check, for
 // the sample brief and for the seed's longest name, which leaves the least SMS room.
 func TestMockLLM_DemoContentPassesEveryCheck(t *testing.T) {
@@ -59,10 +59,9 @@ func TestMockLLM_DemoContentPassesEveryCheck(t *testing.T) {
 			if problems := content.Validate(c, chk); problems != nil {
 				t.Errorf("brief %q, name %q: %v\n%+v", brief, name, problems, c)
 			}
-			for _, f := range content.Fields {
-				if strings.ContainsAny(c.Text(f), "âîûÂÎÛ“”‘’…–—") {
-					t.Errorf("%s has a circumflex or typographic punctuation: %q", f, c.Text(f))
-				}
+			// Rule A, which only generation runs (FR-CNT-17).
+			if problems := content.CheckCharacters(c, brief).Problems(); problems != nil {
+				t.Errorf("brief %q, name %q: %v\n%+v", brief, name, problems, c)
 			}
 		}
 	}

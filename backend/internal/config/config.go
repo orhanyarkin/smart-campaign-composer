@@ -314,6 +314,14 @@ func (r *reader) checkSMSRoom(c Content) {
 		r.fail("LEGAL_SMS_FOOTER, PUBLIC_BASE_URL and FALLBACK_FIRST_NAME leave %d characters of the %d-character SMS for the copy; at least %d are needed",
 			room, content.SMSLimit, content.MinSMSRoom)
 	}
+	// Rule A keeps generated SMS copy inside the GSM-7 tables (FR-CNT-17); a footer
+	// outside them would still turn every SMS into UCS-2.
+	for _, ch := range s.Footer.SMS {
+		if !content.InSMSTables(ch) {
+			r.fail("LEGAL_SMS_FOOTER has a character outside GSM-7 and the Turkish single shift table, which would send every SMS as Unicode (UCS-2); write â, î and û as a, i and u, and use plain punctuation")
+			break
+		}
+	}
 }
 
 // reader collects every problem instead of stopping at the first.

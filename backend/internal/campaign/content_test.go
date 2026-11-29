@@ -186,6 +186,42 @@ func TestContentStream_EmitsInvalidThenNextAttempt(t *testing.T) {
 	}
 }
 
+// Covers: FR-CNT-17
+func TestGeneration_RejectsCircumflexThatManualEditValidationAccepts(t *testing.T) {
+	var hala content.Content
+	_ = json.Unmarshal([]byte(validCopy), &hala)
+	hala.Email.Subject = "{{first_name}}, sepetin hâlâ seni bekliyor"
+	raw, _ := json.Marshal(hala)
+	h := newHarness(t, options{}, llmtest.Answer(sampleRule), llmtest.Answer(string(raw)), llmtest.Answer(validCopy))
+	c := h.readyCampaign()
+	events := readEvents(t, h.generate(t.Context(), c.ID).Body.String())
+	var rc content.RenderContext
+	invalid := 0
+	for _, e := range events {
+		switch e.Name {
+		case "attempt":
+			b, _ := json.Marshal(e.Data["render_context"])
+			_ = json.Unmarshal(b, &rc)
+		case "invalid":
+			invalid++
+			errs, _ := e.Data["errors"].([]any)
+			first, _ := errs[0].(map[string]any)
+			msg, _ := first["message"].(string)
+			if len(errs) != 1 || first["field"] != content.FieldEmailSubject || !strings.Contains(msg, "şapkalı") || strings.Contains(msg, "hâlâ") {
+				t.Fatalf("invalid %v", e.Data)
+			}
+		}
+	}
+	if invalid != 1 || events[len(events)-1].Name != "validated" {
+		t.Fatalf("events %v", names(events))
+	}
+	// The checks a manual edit runs (FR-CNT-11) accept the same copy: rule A binds
+	// generation only.
+	if p := content.Validate(hala, content.Check{Brief: content.ExtractFacts(contentBrief), Render: rc}); p != nil {
+		t.Fatalf("manual validation rejects it: %v", p)
+	}
+}
+
 // Covers: FR-CNT-09, FR-CNT-08
 func TestContentStream_EmitsFailedWithItsCode(t *testing.T) {
 	cases := []struct {

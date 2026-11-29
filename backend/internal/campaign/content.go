@@ -205,7 +205,7 @@ func (g *Generation) Run(emit func(llm.Event)) (Campaign, int, error) {
 			Schema: content.Schema(),
 		},
 		AttemptTimeout: s.Call.Timeout,
-		Validate:       contentValidator(g.check),
+		Validate:       contentValidator(g.check, g.campaign.Brief),
 	}, emit)
 	attempts := len(res.Attempts)
 
@@ -263,16 +263,18 @@ func (g *Generation) finish() {
 }
 
 // contentValidator checks one answer: strict decoding, then every content check against
-// the brief and the worst-case render (FR-CNT-01..07). A decoding problem gets one fixed
-// message, since a decoder's text can repeat a key the model made up.
-func contentValidator(chk content.Check) llm.Validator {
+// the brief and the worst-case render (FR-CNT-01..07), then rule A (FR-CNT-17), which
+// binds generated copy only, so a manual edit (FR-CNT-11) does not run it. A decoding
+// problem gets one fixed message, since a decoder's text can repeat a key the model
+// made up.
+func contentValidator(chk content.Check, brief string) llm.Validator {
 	return func(raw []byte) []llm.FieldError {
 		c, err := content.Decode(raw)
 		if err != nil {
 			return []llm.FieldError{{Message: content.ErrShape.Error(), Kind: llm.KindSchema}}
 		}
 		var errs []llm.FieldError
-		for _, p := range content.Validate(c, chk) {
+		for _, p := range append(content.Validate(c, chk), content.CheckCharacters(c, brief).Problems()...) {
 			errs = append(errs, llm.FieldError{Field: p.Field, Message: p.Message, Kind: llm.KindRule})
 		}
 		return errs

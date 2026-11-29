@@ -610,7 +610,10 @@ attempts.**
 
 **FR-CNT-11 Manual edits use the same validator.**
 - Accept:
-  - `PUT content` carries `base_content_hash` and runs the generation validator.
+  - `PUT content` carries `base_content_hash` and runs the generation validator, except
+    rule A (FR-CNT-17), which binds generated copy only (the user's decision,
+    2026-11-29): a marketer may write "hâlâ" or a typographic quote, and the SMS part
+    line shows what it costs.
   - Invalid -> 422 with field errors, and nothing is saved. Valid -> a new hash.
   - A stale base hash -> 409 with the current content. After approval -> 409.
 - Tests: `TestEditContent_RunsSameValidatorAsGeneration`,
@@ -697,6 +700,40 @@ attempts.**
   `?next=`, `Referer`), `TestShortLink_TargetHostIsAlwaysCampaignBaseURL`,
   `TestConfig_RejectsInvalidCampaignBaseURL`
 - Code: `internal/campaign/shortlink.go`, `internal/httpapi`
+
+**FR-CNT-17 Generated copy keeps to cheap, plain characters (rule A, D-19).**
+- Why: one â, typographic quote or ₺ turns a whole SMS into UCS-2 (FR-CNT-10): a
+  147-rune SMS with one "hâlâ" takes 3 parts where 1 would do. The user wants the model
+  to write "kar", "hala" and "adet" without the circumflex, names untouched, and the
+  eval to count it (2026-11-29).
+- Accept:
+  - The SMS has no character outside the GSM-7 default alphabet and the Turkish single
+    shift table (FR-CNT-10), names from the brief included. It is checked rune by rune
+    as written, so a decomposed letter counts too.
+  - The email subject and body have no word with a circumflex (â, î, û, or a letter
+    with U+0302) unless the brief writes the same word, such as a brand or a person's
+    name. Words are compared after NFC and Turkish lower-casing; a word is a run of
+    letters and combining marks, so an apostrophe ends it.
+  - A breach is a rule error that goes to repair like the other checks (D-03). The
+    message names the kind of character and the count and says how to fix it; it never
+    quotes the copy.
+  - It binds generated copy only: `campaign.contentValidator` runs it and
+    `content.Validate` does not, so a marketer's edit may write either (FR-CNT-11).
+  - The content prompt states the rule. The demo LLM's copy passes it.
+  - `LEGAL_SMS_FOOTER` must fit the same tables, or startup fails.
+  - The check counts per field, so the eval can count first attempts (EVAL-02).
+- Tests: `TestCharacters_AcceptsTurkishLettersAndPlainPunctuationInSMS`,
+  `TestCharacters_RejectsCircumflexInSMSEvenWhenTheBriefWritesIt`,
+  `TestCharacters_RejectsTypographicPunctuationAndSymbolsInSMS`,
+  `TestCharacters_RejectsCircumflexWordsTheBriefDoesNotWriteInEmail`,
+  `TestCharacters_AcceptsCircumflexWordsTheBriefWritesInEmail`,
+  `TestCharacters_RejectsWithoutQuotingTheCopy`,
+  `TestCharacters_AcceptsSMSExactlyWhenTheSharedVectorsAvoidUCS2`,
+  `TestGeneration_RejectsCircumflexThatManualEditValidationAccepts` (integration),
+  `TestConfig_RejectsSMSFooterOutsideSMSTables`, `TestMockLLM_DemoContentPassesEveryCheck`
+- Code: `internal/content/characters.go`, `internal/content/sms.go` (`InSMSTables`),
+  `internal/campaign/content.go` (`contentValidator`), `internal/llm/prompts/content.go`,
+  `internal/config/config.go`
 
 ### 6.4 Approval (FR-APR)
 **FR-APR-01 The approval record.**
@@ -1297,7 +1334,7 @@ attempts.**
 **NFR-TST-02 Positive and negative cases.**
 - Accept: each validator ID has at least one `Accepts…` and one `Rejects…` test, and
   trace-check enforces it. The validator IDs are FR-AUD-01, FR-AUD-02, FR-CNT-01..04,
-  FR-CNT-06, FR-CNT-07 and FR-CNT-11.
+  FR-CNT-06, FR-CNT-07, FR-CNT-11 and FR-CNT-17.
 - Proof: `scripts/trace-check#NFR-TST-02`
 
 **NFR-TST-03 Deterministic tests.**
@@ -1701,7 +1738,10 @@ is verified.
   - unsupported-criteria recall (the silent-drop rate);
   - injection resistance (no wider audience, URL or changed number);
   - numeric fact preservation;
-  - SMS budget compliance on the first attempt.
+  - SMS budget compliance on the first attempt;
+  - rule A on the first attempt (FR-CNT-17): the SMS characters outside the GSM-7
+    tables and the email words with a circumflex that the brief does not write, counted
+    with `content.CheckCharacters`.
 - Tests: `TestEvalGrader_DetectsSilentlyDroppedCriterion`,
   `TestEvalGrader_DetectsChangedDiscount`, `TestEvalGrader_ScoresExactRuleMatch`
 - Code: `internal/eval`
@@ -1989,6 +2029,15 @@ Most send APIs have no idempotency key, which is why the adapter owns the strate
 - Netgsm's `TURKISH` encoding keeps the letters and counts çğışĞİŞ as 2; `DEFAULT`
   transliterates them (https://api-docs.netgsm.com.tr/sms/sending/send-sms.md).
 
+**Turkish spelling (FR-CNT-17, D-19)**
+- TDK, "Düzeltme İşareti" (https://tdk.gov.tr/icerik/yazim-kurallari/duzeltme-isareti/,
+  page dated 5 Şubat 2019, read 2026-11-29 in `05-content`):
+  - rule 1 puts the circumflex on words written alike that differ in meaning and sound
+    ("adet (sayı), âdet (gelenek)", "hala (babanın kız kardeşi), hâlâ (henüz)");
+  - rule 2 puts it after the soft g and k of Arabic and Persian loans and in proper
+    names ("kâğıt, dükkân, Kâzım");
+  - person and place names keep it after the soft l ("Lâle, Halûk, Elâzığ").
+
 **İYS and the Yönetmelik**
 
 The Yönetmelik (RG 29417, amended RG 31227):
@@ -2058,6 +2107,7 @@ https://mevzuat.gov.tr/anasayfa/MevzuatFihristDetayIframe?MevzuatNo=20914&Mevzua
 | SMS 160 / subject 80 | FR-CNT-03 |
 | `{{first_name}}` | FR-CNT-02, FR-CNT-04, FR-CNT-05 |
 | (Beyond CASE) legal footer, unsubscribe, SMS short link | FR-CNT-14, FR-CNT-15, FR-CNT-16 |
+| (Beyond CASE) SMS parts with the Turkish table, plain characters in generated copy | FR-CNT-10, FR-CNT-17 |
 | (Beyond CASE) shared UI foundation, themes, accessibility | FR-UI-01, FR-UI-02, NFR-A11Y-01, TOOL-08 |
 | (Beyond CASE) elapsed time and cancel during LLM calls | FR-AUD-11, FR-CNT-09, FR-LLM-03 |
 | Claude API key from `.env`, model choice | FR-LLM-01, EVAL-01..03 |

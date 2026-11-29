@@ -55,7 +55,7 @@ readme="$root/README.md"
 }
 
 # NFR-TST-02: the validator IDs from SPEC §7.4. Each needs an Accepts… and a Rejects… test.
-validator_ids="FR-AUD-01 FR-AUD-02 FR-CNT-01 FR-CNT-02 FR-CNT-03 FR-CNT-04 FR-CNT-06 FR-CNT-07 FR-CNT-11"
+validator_ids="FR-AUD-01 FR-AUD-02 FR-CNT-01 FR-CNT-02 FR-CNT-03 FR-CNT-04 FR-CNT-06 FR-CNT-07 FR-CNT-11 FR-CNT-17"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
