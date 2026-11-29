@@ -83,6 +83,16 @@ services:
       LLM_PROVIDER: ${LLM_PROVIDER:-mock}
       # Empty unless you set it in .env; a key alone does not switch the provider (A-06).
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # Provisional defaults until the eval decides (D-09).
+      LLM_AUDIENCE_MODEL: ${LLM_AUDIENCE_MODEL:-claude-opus-5-5}
+      LLM_AUDIENCE_EFFORT: ${LLM_AUDIENCE_EFFORT:-medium}
+      LLM_CONTENT_MODEL: ${LLM_CONTENT_MODEL:-claude-opus-5-5}
+      LLM_CONTENT_EFFORT: ${LLM_CONTENT_EFFORT:-medium}
+      LLM_MAX_RETRIES: ${LLM_MAX_RETRIES:-2}
+      LLM_AUDIENCE_TIMEOUT: ${LLM_AUDIENCE_TIMEOUT:-60s}
+      LLM_CONTENT_TIMEOUT: ${LLM_CONTENT_TIMEOUT:-120s}
+      LLM_STAGE_TIMEOUT: ${LLM_STAGE_TIMEOUT:-180s}
+      DISPLAY_TZ: ${DISPLAY_TZ:-Europe/Istanbul}
     ports:
       - "127.0.0.1:8081:8081"
     healthcheck:

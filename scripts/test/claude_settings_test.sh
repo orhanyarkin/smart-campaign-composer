@@ -84,7 +84,7 @@ test_reviewer_agent_prompt_covers_the_review_scope() {
   body="$(<"$reviewer")"
   for needle in "docs/SPEC.md" "Covers:" "CLAUDE.md" ".claude/claude-security-guidance.md" \
     "DECISIONS.md" "blocker" "major" "minor" "must not change it" "Never read" \
-    "still matches §7.3 (TOOL-07)"; do
+    "still matches §7.3 (TOOL-07)" "Unneeded complexity"; do
     assert_contains "$body" "$needle" "the reviewer prompt does not cover: $needle"
   done
 }

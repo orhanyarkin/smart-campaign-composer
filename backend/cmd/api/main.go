@@ -13,10 +13,16 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/campaign"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/clock"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/config"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/httpapi"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm/anthropic"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm/mock"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/obs"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/seed"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/segment"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/store"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/store/migrate"
 )
@@ -50,7 +56,12 @@ func run(args []string) int {
 		return 1
 	}
 
-	srv := httpapi.NewServer(cfg.APIAddr, newHandler(cfg, logger, pool, ms, clock.System{}), logger)
+	h, err := newHandler(cfg, logger, pool, ms, clock.System{})
+	if err != nil {
+		logger.Error("building the handler", "error", err)
+		return 1
+	}
+	srv := httpapi.NewServer(cfg.APIAddr, h, logger)
 	logger.Info("listening", "addr", cfg.APIAddr)
 	if err := httpapi.Serve(ctx, srv); err != nil {
 		logger.Error("server stopped", "error", err)
@@ -61,16 +72,39 @@ func run(args []string) int {
 }
 
 // newHandler wires the routes behind the shared middleware.
-func newHandler(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, ms []migrate.Migration, clk clock.Clock) http.Handler {
+func newHandler(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, ms []migrate.Migration, clk clock.Clock) (http.Handler, error) {
 	m := obs.NewMetrics()
 	mux := http.NewServeMux()
+	client, err := llmClient(cfg, clk)
+	if err != nil {
+		return nil, err
+	}
+	api := &campaign.API{DB: pool, Clock: clk, Logger: logger, Audience: &campaign.Audience{
+		DB: pool, Clock: clk, Logger: logger, Client: client, Metrics: llm.NewMetrics(m.Registry),
+		Call: cfg.LLM.Audience, StageTimeout: cfg.LLM.StageTimeout, Zone: cfg.DisplayZone,
+	}}
+	api.Register(mux)
 	obs.Register(mux, logger, m, store.ReadinessChecks(pool, ms)...)
 	httpapi.RegisterStatus(mux, logger, httpapi.Status{
 		Ping:        pool.Ping,
 		Migrations:  func(ctx context.Context) error { return migrate.Check(ctx, pool, ms) },
+		SeededUsers: func(ctx context.Context) (int, error) { return seed.CountUsers(ctx, pool) },
 		LLMProvider: string(cfg.LLMProvider),
 	})
-	return httpapi.Wrap(mux, logger, m, clk)
+	return httpapi.Wrap(mux, logger, m, clk), nil
+}
+
+// llmClient returns the LLM for a catalog: the demo LLM by default, which needs the city
+// names of the request, or the Anthropic adapter when LLM_PROVIDER=anthropic (A-06).
+func llmClient(cfg config.Config, clk clock.Clock) (func(segment.Catalog) llm.Client, error) {
+	if cfg.LLMProvider != config.LLMAnthropic {
+		return func(cat segment.Catalog) llm.Client { return mock.NewDemo(cat.Cities) }, nil
+	}
+	c, err := anthropic.New(anthropic.Options{APIKey: cfg.AnthropicAPIKey, MaxRetries: cfg.LLM.MaxRetries, Clock: clk})
+	if err != nil {
+		return nil, err
+	}
+	return func(segment.Catalog) llm.Client { return c }, nil
 }
 
 func healthcheck(ctx context.Context, addr string) int {

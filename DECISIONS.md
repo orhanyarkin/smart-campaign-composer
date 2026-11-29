@@ -113,9 +113,26 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
 - **Decision:**
   - The rule carries a `version`, its conditions, `requested_channels` and
     `unsupported_criteria`. It is decoded strictly: unknown fields, unknown enums and
-    wrong types are rejected, never coerced.
+    wrong types are rejected, never coerced. Keys are matched exactly, since
+    `encoding/json` alone would accept `Field` for `field`.
+  - Enum values, city names included, are matched exactly too (the user's decision,
+    2026-11-29). The structured outputs page says the capitalization of `enum` values
+    is not guaranteed, "typically in the first letter of a word following a space", and
+    suggests comparing them without regard to case
+    (https://platform.claude.com/docs/en/build-with-claude/structured-outputs, checked
+    2026-11-29). Our enum values have no spaces, and a case-insensitive match of
+    Turkish city names would need Turkish case rules (`i`/`İ`, `ı`/`I`) and could open
+    new mistakes. A capitalization slip costs one repair attempt, and the eval counts
+    such repairs.
+  - Each condition has `field` and `op` and names its parameters, so every value has one
+    JSON type (slice 1, `internal/segment/rule.go`): `value` for `city eq`, `values` for
+    `city in`, `min` and `max` for `age` (`gte` takes `min`, `lte` takes `max`,
+    `between` both), and `count` and `within_days` for the events (`none` takes only
+    `within_days`). A parameter the pair does not take must be absent, so the rule means
+    exactly what its description says.
   - Whitelist v1 is `city`, `age` and the events `cart_add`, `purchase`, `product_view`,
-    with the bounds of A-38.
+    with the bounds of A-38. `city` and `age` appear at most once each (several cities go
+    in one `in`); event conditions may repeat.
   - The compiler maps each (field, operator) to SQL from a table in code. Every value is
     a bound parameter, so two rules that differ only in values give identical SQL text.
   - Code appends the channel consent and contact-present filter to every audience query,
@@ -170,9 +187,13 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
     validates.
   - Up to 3 attempts. Attempts 2 and 3 get the previous field errors.
     - A `max_tokens` truncation counts as invalid.
-    - A refusal is not retried; the user sees a clear message.
+    - A refusal is not retried; the user sees a clear message (`llm_refused`). The
+      adapter sends no server-side refusal fallback (`fallbacks`), although the
+      claude-api skill suggests one for these models: a fallback would answer with
+      another model, and a refusal here is final (slice 1, the user's decision).
     - Transport errors (429, 5xx, timeout) use the SDK backoff and do not use up
-      attempts.
+      attempts. If they outlast the SDK's retries, the stage ends: `llm_unavailable`
+      or `llm_timeout`, and `canceled` when the caller cancels (FR-CNT-08).
     - The SDK retry count and timeout are set explicitly, so one stage makes at most
       `3 × (1 + LLM_MAX_RETRIES)` requests (D-11).
     - Time is capped twice: each attempt has its own deadline (audience 60 s, content
@@ -620,6 +641,18 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
   - Cost: the module's `go.mod` lists AWS, Google and OpenTelemetry dependencies for its
     Bedrock, Vertex and telemetry sub-packages. Only imported packages are compiled,
     but `go.sum` grows.
+  - Measured when the adapter landed (slice 1, `04b-audience`): our `go.mod` gained one
+    direct and 17 indirect modules, and all of them are compiled in with the adapter.
+    `go list -m all` grew from 45 to 102 modules; the rest are in the module graph only.
+    - The SDK brought OpenTelemetry v1.33.0. govulncheck reported GO-2026-6975 (memory
+      amplification in W3C baggage parsing) in an imported package; our code does not
+      call it. We raised `go.opentelemetry.io/otel` to v1.47.0, the fixed version, as
+      an indirect requirement, and govulncheck is clean.
+    - The SDK also brings `go.yaml.in/yaml/v4 v4.0.0-rc.2`, a release candidate,
+      through `github.com/pb33f/ordered-map/v2`. It is kept: it is the SDK's own
+      choice, pinning another version could break the SDK, and govulncheck reports
+      nothing for it. Dependabot and govulncheck watch it; revisit it when the SDK
+      moves to a final v4 release.
 - **Frontend components**
   - Options:
     - our own components on CSS custom-property tokens;
@@ -717,8 +750,26 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
     a strict Content-Security-Policy (`script-src 'self'`, `img-src 'self'`, no
     inline scripts). Slice 1 must therefore apply the theme before the first paint
     from an external script file, not an inline one (FR-UI-02).
-  - Font: chosen in slice 1 with the ui-taste skill. It must cover the Turkish letters
-    ğ, ş, ı and İ.
+  - Font: Geist (`@fontsource-variable/geist` 5.3.0, OFL-1.1, self-hosted), the user's
+    choice in slice 1 from screenshots of one screen with four candidates in both themes.
+    Inter was left out on the user's word (too common). Checked with fontTools in the
+    woff2 files we ship (latin and latin-ext, 2026-11-29): every Turkish letter (ç ğ ı İ
+    ö ş ü â î û) is there, `tnum` makes the digits equal width, and its TRK `locl` keeps
+    "fi" apart in Turkish. Its I and l are both plain bars, the cost of the choice. Also
+    checked: Manrope and Onest passed; Atkinson Hyperlegible Next passed but slashes
+    every zero; IBM Plex Sans forms the fi ligature in Turkish and Wix Madefor Text has
+    no `tnum` in these files, so both were out.
+  - Icons: the few the app uses are copied from lucide-static 1.84.0 (ISC) into
+    `web/src/components/ui/icons.ts` with its notice; no icon package.
+  - Visual direction (slice 1, the user's choice): "Tezgah" over "Defter", both shown as
+    screenshots after a self-critique of a first, card-based screen against the ui-taste
+    don't list. The flow is a row of steps; there are no cards; one cobalt accent marks
+    the current step, the primary action, the focus ring and links; the plain-Turkish
+    rule leads and the counts are moderate, after the user asked for exactly that. A
+    check of the public docs of Insider, Braze, Klaviyo, Customer.io and Netmera
+    (2026-11-29; the pages read were not recorded, so this stays an assumption) found
+    the same linear flow ending in a review, per-channel reachable counts, and no
+    plain-language rule summary anywhere, which is this app's addition.
   - Repo tooling (slice 0): one toolbox image, `tools/Dockerfile` on
     `golang:1.27.4-trixie`, runs the tests, the linters and the repo scripts. It adds
     jq and shellcheck from the Debian packages. The shell tests use our own small runner
@@ -852,8 +903,9 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
     Postgres does not take as a bound parameter. Everywhere else the form is rejected.
   - Exactly two functions may pass non-constant SQL. A new exception needs a change to
     this entry and to NFR-SEC-06 in the same commit.
-    - The segment-compiler function that runs a compiled rule, whose SQL is built only
-      from whitelisted identifiers (D-02). Slice 1 names it here and in the test.
+    - `CountAudience` in `internal/segment/compile.go`, which runs a compiled rule. Its
+      SQL comes only from the compiler's constant fragments (D-02), with every value
+      bound, and the FR-AUD-03 tests pin both.
     - `applyOne` in `internal/store/migrate`, which runs one migration. Its SQL comes
       only from the `.sql` files embedded in the binary (`embed.FS`), whose checksums
       the runner records (D-11), and never from a request, the brief or the LLM.
@@ -881,7 +933,8 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
 ## D-14 An independent, read-only reviewer agent at the end of every slice
 - **Status:** accepted, 2026-11-28. The S0 checkpoint (S-16), the user's decision.
   Changed on 2026-11-29 by D-18: it runs before the pull request is opened, and its
-  findings go on the pull request.
+  findings go on the pull request. Changed again in `04b-audience` (D-18): a slice's
+  pull request opens early as a draft, so the reviewer runs before it is marked ready.
 - **Context:**
   - PLAN asked, after slice 0, whether an independent reviewer was needed; it was to
     be added only on a real need.
@@ -898,9 +951,12 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
   - It runs in a fresh context, so it is not the agent that wrote the code. It gets
     the slice's IDs and a file with the slice's diff.
   - It checks the SPEC IDs, the CLAUDE.md rules, the security guidance, the docs, and
-    whether each test proves what it claims. It reports findings by severity.
+    whether each test proves what it claims. Since the end of slice 1 (the user's
+    decision) it also looks for unneeded complexity: code the slice's IDs do not need.
+    It reports findings by severity.
   - The main agent fixes the findings. It runs at the end of every slice from slice 1
-    on, before the pull request is opened (PLAN §2, item 8). Every finding, with what
+    on, before the slice's draft pull request is marked ready (PLAN §2, item 8). Every
+    finding, with what
     was done about it, is posted as one comment on the pull request (D-18).
 - **Why:** a review by the author misses what the author assumed; a separate context
   with no write access gives a second reading at little cost.
@@ -994,7 +1050,7 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
 
 ## D-16 The `.env` Bash hook stays simple: in doubt it blocks
 - **Status:** accepted, 2026-11-29. Slice 0 follow-up (`ai-sessions/03b-skeleton`), the
-  user's decision.
+  user's decision. Changed on 2026-11-29 in `04b-audience`: small edits may use `sed`.
 - **Context:**
   - `.claude/hooks/block-env-bash.sh` (TOOL-02) blocks a Bash command whose text names
     `.env`, plus the commands that print the interpolated or a container's environment.
@@ -1021,8 +1077,10 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
     parser. The additions from the S0 review stay: `docker inspect`, `env` or
     `printenv` in a container, and `/proc/*/environ`.
   - False alarms are accepted, and solved by behaviour (CLAUDE.md):
-    - file contents are always written with the Write or Edit tool, never with a Bash
-      heredoc;
+    - a file is never written with a Bash heredoc. New files and larger changes go
+      through the Write or Edit tool; small, mechanical edits may use `sed` or a similar
+      tool (relaxed on 2026-11-29 in `04b-audience`, the user's decision: Write/Edit
+      only had cost repeated errors and workarounds; no hook enforces either rule);
     - commit messages are written to a file with the Write tool and passed with
       `git commit -F <file>`.
   - When the hook blocks a Bash command, Claude uses Read, Grep, Edit or Write if they
@@ -1156,19 +1214,22 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
 
 ## D-18 Every change goes through a pull request that the user merges
 - **Status:** accepted, 2026-11-29. Before slice 1 (`ai-sessions/04-audience`), the
-  user's decision.
+  user's decision. Changed on 2026-11-29 in `04b-audience`, the user's decision: a slice
+  opens a draft pull request at its start, and its session exports go on its branch.
 - **Context:**
   - Until slice 1, Claude committed on `main` and pushed when the user asked, and the
     reviewer (D-14) ran "before the push request".
   - The user wants each piece of work on its own branch, a pull request with a
     description, CI on the pull request, the reviewer's findings on the pull request,
     and to merge every pull request themselves.
-  - GitHub branch protection would enforce "no direct push to main" on the server. The
-    user reports that it is not available for this private repository on their plan,
-    and turns it on when the repository goes public. GitHub's "About protected
-    branches" page does not name the plans
+  - GitHub branch protection would enforce "no direct push to main" on the server, but
+    not for this private repository on GitHub Free. GitHub's "About protected branches"
+    page, in its "Who can use this feature?" box: "Protected branches are available in
+    public repositories with GitHub Free and GitHub Free for organizations. Protected
+    branches are also available in public and private repositories with GitHub Pro,
+    GitHub Team, GitHub Enterprise Cloud, and GitHub Enterprise Server."
     (https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches,
-    checked 2026-11-29), so this rests on the user's observation.
+    checked 2026-11-29). The user turns it on when the repository goes public.
 - **Options considered:**
   - The rule in CLAUDE.md only. *(raised, not chosen)*
   - The rule in CLAUDE.md, plus `permissions.deny` for `gh pr merge` and the plain
@@ -1191,12 +1252,20 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
   - When the work is done and `make verify` is green, Claude pushes the branch and opens
     a pull request whose description says what changed and why, the SPEC IDs it closes
     and starts, how it was verified, and any measurements. CI runs on the pull request.
-  - At the end of a slice the `slice-reviewer` runs before the pull request is opened.
-    Each finding is fixed or its reason written down, and once the pull request exists,
-    all of them go on it as one comment: severity, location, finding and outcome.
+  - A slice opens its pull request early, as a draft, so CI runs on every push and a
+    problem shows up while the slice is still small. Claude pushes after each logical
+    step with `make verify` green, not after every commit, and marks the pull request
+    ready when the slice is done. (Before `04b-audience` the pull request opened only
+    at the end, so CI ran once per slice.)
+  - At the end of a slice the `slice-reviewer` runs before the pull request is marked
+    ready (or opened, without a draft). Each finding is fixed or its reason written
+    down, and all of them go on the pull request as one comment: severity, location,
+    finding and outcome.
   - Pushed history is not rewritten (force pushes are denied anyway); review fixes are
     new commits.
-  - Only the user merges. Session exports may go to `main` straight from the user.
+  - Only the user merges. A slice's session exports are committed on its branch, so the
+    pull request carries its own session record. (Before `04b-audience` the user pushed
+    them to `main`.)
   - Guardrails: `permissions.deny` holds `Bash(gh pr merge*)`,
     `Bash(git push origin main*)` and `Bash(git push origin HEAD:main*)`. Claude Code
     applies a deny rule "when any subcommand matches", so `gh pr create … && gh pr
@@ -1213,6 +1282,10 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
 - **Cost:**
   - A pull request per piece of work, and a wait for the user's merge before the next
     piece that builds on it.
+  - The draft pull request runs CI on every push. The repository is private, so the
+    minutes count against the plan's quota: the last `main` run (46265299613) had six
+    jobs of 1:24 to 2:19, about 15 billed minutes if each job is rounded up to the
+    minute (assumption). Pushing per logical step, not per commit, keeps that down.
   - The guardrails see only the command text and the starting directory. A push hidden
     behind a variable, a script or another directory gets past them, and so does a
     merge through `gh api`. Until branch protection is on, they and CLAUDE.md are the

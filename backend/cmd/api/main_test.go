@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/clock"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/config"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/obs"
@@ -31,7 +33,7 @@ func TestAPIProcess_ServesHealthReadinessMetricsAndStatus(t *testing.T) {
 	}
 	cfg := config.Config{AppEnv: config.EnvTest, Postgres: settings, LLMProvider: config.LLMMock}
 	var logs bytes.Buffer
-	h := newHandler(cfg, obs.NewLogger(&logs, slog.LevelInfo, "api"), pool, ms,
+	h := mustHandler(t, cfg, obs.NewLogger(&logs, slog.LevelInfo, "api"), pool, ms,
 		clock.NewFake(time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)))
 
 	for _, path := range []string{"/healthz", "/readyz", "/api/status", "/metrics"} {
@@ -41,7 +43,7 @@ func TestAPIProcess_ServesHealthReadinessMetricsAndStatus(t *testing.T) {
 			t.Errorf("GET %s = %d, want 200; body %s", path, rec.Code, rec.Body)
 		}
 		if path == "/api/status" {
-			var body map[string]string
+			var body map[string]any
 			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 				t.Fatalf("/api/status: %v", err)
 			}
@@ -103,7 +105,7 @@ func TestConfig_APIKeyNeverAppearsInLogsOrResponses(t *testing.T) {
 	}
 
 	// The real routes, healthy.
-	h := newHandler(cfg, logger, pool, ms, clk)
+	h := mustHandler(t, cfg, logger, pool, ms, clk)
 	for _, path := range []string{"/healthz", "/readyz", "/api/status", "/metrics"} {
 		call(h, http.MethodGet, path, http.StatusOK)
 	}
@@ -119,7 +121,7 @@ func TestConfig_APIKeyNeverAppearsInLogsOrResponses(t *testing.T) {
 		t.Fatalf("Open: %v", err)
 	}
 	defer downPool.Close()
-	hDown := newHandler(cfg, logger, downPool, ms, clk)
+	hDown := mustHandler(t, cfg, logger, downPool, ms, clk)
 	call(hDown, http.MethodGet, "/readyz", http.StatusServiceUnavailable)
 	call(hDown, http.MethodGet, "/api/status", http.StatusServiceUnavailable)
 	if !strings.Contains(logs.String(), "readiness check failed") || !strings.Contains(logs.String(), "status: database unreachable") {
@@ -139,4 +141,14 @@ func TestConfig_APIKeyNeverAppearsInLogsOrResponses(t *testing.T) {
 			t.Errorf("the startup line does not show %s: %s", want, logs.String())
 		}
 	}
+}
+
+// mustHandler builds the api handler or fails the test.
+func mustHandler(t *testing.T, cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, ms []migrate.Migration, clk clock.Clock) http.Handler {
+	t.Helper()
+	h, err := newHandler(cfg, logger, pool, ms, clk)
+	if err != nil {
+		t.Fatalf("newHandler: %v", err)
+	}
+	return h
 }

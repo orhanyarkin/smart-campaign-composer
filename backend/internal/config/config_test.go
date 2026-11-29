@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // envMap is a Lookup over a fixed map.
@@ -159,6 +160,129 @@ func TestConfig_AnthropicProviderWithoutKeyFailsFast(t *testing.T) {
 	cfg, err := Load(envMap(with(minimalEnv(), "LLM_PROVIDER", "anthropic", "ANTHROPIC_API_KEY", "k")))
 	if err != nil || cfg.LLMProvider != LLMAnthropic {
 		t.Errorf("with a key: provider %q, err %v; want anthropic and no error", cfg.LLMProvider, err)
+	}
+}
+
+// Covers: FR-LLM-01, FR-LLM-03
+func TestConfig_EachCallUsesItsOwnModelAndEffort(t *testing.T) {
+	// The defaults are the provisional ones of D-09, and the limits of FR-LLM-03.
+	cfg, err := Load(envMap(minimalEnv()))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	want := LLM{
+		Audience:     LLMCall{Model: "claude-opus-5-5", Effort: "medium", Timeout: 60 * time.Second},
+		Content:      LLMCall{Model: "claude-opus-5-5", Effort: "medium", Timeout: 120 * time.Second},
+		MaxRetries:   2,
+		StageTimeout: 180 * time.Second,
+	}
+	if cfg.LLM != want {
+		t.Errorf("default LLM settings = %+v, want %+v", cfg.LLM, want)
+	}
+
+	// Each call reads its own keys: changing one leaves the other alone.
+	cfg, err = Load(envMap(with(minimalEnv(),
+		"LLM_AUDIENCE_MODEL", "claude-haiku-5-5",
+		"LLM_AUDIENCE_EFFORT", "low",
+		"LLM_AUDIENCE_TIMEOUT", "30s",
+		"LLM_CONTENT_MODEL", "claude-sonnet-5-5",
+		"LLM_CONTENT_EFFORT", "xhigh",
+		"LLM_CONTENT_TIMEOUT", "90s",
+		"LLM_MAX_RETRIES", "0",
+		"LLM_STAGE_TIMEOUT", "150s",
+	)))
+	if err != nil {
+		t.Fatalf("Load with explicit LLM settings: %v", err)
+	}
+	want = LLM{
+		Audience:     LLMCall{Model: "claude-haiku-5-5", Effort: "low", Timeout: 30 * time.Second},
+		Content:      LLMCall{Model: "claude-sonnet-5-5", Effort: "xhigh", Timeout: 90 * time.Second},
+		MaxRetries:   0,
+		StageTimeout: 150 * time.Second,
+	}
+	if cfg.LLM != want {
+		t.Errorf("explicit LLM settings = %+v, want %+v", cfg.LLM, want)
+	}
+
+	cfg, err = Load(envMap(with(minimalEnv(), "LLM_CONTENT_MODEL", "claude-haiku-5-5", "LLM_CONTENT_EFFORT", "max")))
+	if err != nil {
+		t.Fatalf("Load with only the content call set: %v", err)
+	}
+	if cfg.LLM.Audience.Model != "claude-opus-5-5" || cfg.LLM.Audience.Effort != "medium" {
+		t.Errorf("setting the content call changed the audience call: %+v", cfg.LLM.Audience)
+	}
+}
+
+// Covers: FR-LLM-01, FR-LLM-03
+func TestConfig_RejectsUnsupportedModelOrEffort(t *testing.T) {
+	cases := map[string][]string{
+		"unknown model":                 {"LLM_AUDIENCE_MODEL", "gpt-5"},
+		"date-suffixed model id":        {"LLM_CONTENT_MODEL", "claude-opus-5-5-20260401"},
+		"retired model":                 {"LLM_CONTENT_MODEL", "claude-opus-4-1"},
+		"model id in another case":      {"LLM_AUDIENCE_MODEL", "Claude-Opus-5-5"},
+		"unknown effort":                {"LLM_AUDIENCE_EFFORT", "ultra"},
+		"thinking mode as effort":       {"LLM_CONTENT_EFFORT", "adaptive"},
+		"effort in another case":        {"LLM_CONTENT_EFFORT", "High"},
+		"retries below zero":            {"LLM_MAX_RETRIES", "-1"},
+		"retries above the cap":         {"LLM_MAX_RETRIES", "6"},
+		"attempt timeout is not a time": {"LLM_AUDIENCE_TIMEOUT", "forever"},
+		"zero attempt timeout":          {"LLM_CONTENT_TIMEOUT", "0s"},
+		"zero stage timeout":            {"LLM_STAGE_TIMEOUT", "0s"},
+		"attempt timeout above 10 min":  {"LLM_AUDIENCE_TIMEOUT", "10m1s"},
+		"content timeout above 10 min":  {"LLM_CONTENT_TIMEOUT", "11m"},
+		"stage timeout above 30 min":    {"LLM_STAGE_TIMEOUT", "31m"},
+		"display zone that is no zone":  {"DISPLAY_TZ", "Mars/Olympus"},
+		"display zone Local":            {"DISPLAY_TZ", "Local"},
+	}
+	for name, kv := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := Load(envMap(with(minimalEnv(), kv...)))
+			if err == nil {
+				t.Fatalf("Load accepted %s=%q", kv[0], kv[1])
+			}
+			if !strings.Contains(err.Error(), kv[0]) {
+				t.Errorf("error does not name %s: %v", kv[0], err)
+			}
+		})
+	}
+
+	// Every supported model accepts every effort level of the effort page.
+	for _, model := range SupportedModels() {
+		for _, effort := range allEfforts {
+			env := with(minimalEnv(), "LLM_AUDIENCE_MODEL", model, "LLM_AUDIENCE_EFFORT", effort)
+			if _, err := Load(envMap(env)); err != nil {
+				t.Errorf("model %s at effort %s was refused: %v", model, effort, err)
+			}
+		}
+	}
+	if got, want := strings.Join(SupportedModels(), ","), "claude-haiku-5-5,claude-opus-5-5,claude-sonnet-5-5"; got != want {
+		t.Errorf("SupportedModels() = %s, want %s", got, want)
+	}
+
+	// An effort that one model does not support fails even though another model accepts
+	// it. Every supported model takes all five levels today, so the table is narrowed
+	// for the test.
+	narrowed := modelEfforts["claude-haiku-5-5"]
+	modelEfforts["claude-haiku-5-5"] = []string{"low", "medium", "high"}
+	t.Cleanup(func() { modelEfforts["claude-haiku-5-5"] = narrowed })
+
+	_, err := Load(envMap(with(minimalEnv(), "LLM_CONTENT_MODEL", "claude-haiku-5-5", "LLM_CONTENT_EFFORT", "xhigh")))
+	if err == nil {
+		t.Fatal("Load accepted an effort the model does not support")
+	}
+	for _, part := range []string{"LLM_CONTENT_EFFORT", "xhigh", "claude-haiku-5-5"} {
+		if !strings.Contains(err.Error(), part) {
+			t.Errorf("error does not mention %q: %v", part, err)
+		}
+	}
+	if _, err := Load(envMap(with(minimalEnv(), "LLM_CONTENT_MODEL", "claude-opus-5-5", "LLM_CONTENT_EFFORT", "xhigh"))); err != nil {
+		t.Errorf("another model should still accept xhigh: %v", err)
+	}
+
+	// Both calls are checked, and every problem is reported at once.
+	_, err = Load(envMap(with(minimalEnv(), "LLM_AUDIENCE_MODEL", "gpt-5", "LLM_CONTENT_EFFORT", "ultra")))
+	if err == nil || !strings.Contains(err.Error(), "LLM_AUDIENCE_MODEL") || !strings.Contains(err.Error(), "LLM_CONTENT_EFFORT") {
+		t.Errorf("want one error naming both bad keys, got %v", err)
 	}
 }
 

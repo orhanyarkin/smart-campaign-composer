@@ -97,7 +97,7 @@ test_hook_blocks_commands_that_print_container_environment() {
 test_hook_blocks_text_that_only_mentions_env() {
   # In doubt it blocks (D-16): the hook does not parse which text is data. A commit
   # message or heredoc that only names .env is blocked too; the message goes in a file
-  # (`git commit -F <file>`) and file contents are written with the Write tool.
+  # (`git commit -F <file>`) and no file is written with a Bash heredoc.
   assert_blocked 'git commit -m "Block reads of .env"' \
     $'git commit -F - <<\'EOF\'\nNever cat .env\nEOF' \
     $'cat > notes.txt <<\'EOF\'\nsource .env\nEOF' "grep -rn '.env' docs/"

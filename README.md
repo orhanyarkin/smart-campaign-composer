@@ -5,9 +5,10 @@ rule and SMS/email copy, a human approves it, and the messages go through a queu
 mock provider while a dashboard shows live status. Vue frontend, Go backend; everything
 runs in Docker.
 
-> **Status:** slice 0 (walking skeleton): the stack, the status page, CI and the
-> tooling are in place; the campaign flow starts in slice 1. "Not done" below lists
-> every requirement that is still open.
+> **Status:** slice 1 (audience) is in review: a brief becomes a validated audience
+> rule, described in plain Turkish and counted per channel on 5,000 seeded users.
+> Content, approval, sending and the dashboard follow in slices 2-7. "Not done" below
+> lists every requirement that is still open.
 
 - Requirements: [`docs/SPEC.md`](docs/SPEC.md) (the case brief is
   [`docs/CASE.md`](docs/CASE.md))
@@ -43,10 +44,26 @@ takes a few minutes.
 docker compose up
 ```
 
-Open http://localhost:8080: the status page shows whether the UI reaches the api
-through nginx, whether the api reaches the database, whether the migrations are
-current, and which LLM provider is active (the mock, unless you configured Claude).
-The same check from a terminal:
+Open http://localhost:8080 and write a brief, for example the CASE sample: "Son 30
+günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim
+hatırlatması gönder." "Kitleyi çıkar" turns it into an audience rule, shows it as one
+plain Turkish sentence with its conditions, and counts the users per channel (consent
+and a contact applied). A brief that asks for something the rule cannot express, such
+as income or gender, is blocked and the screen lists the fields that can be used.
+
+**Demo mode.** With no API key the app uses a demo LLM. It reads the brief with keyword
+rules over a small Turkish vocabulary: city names, "son N gün/hafta/ay", sepet,
+alışveriş or satın alma, ürün görüntüleme, ages ("25-40 yaş", "30 yaş üstü"), "en az N
+kez", SMS and e-posta. It is not language understanding: a brief outside that
+vocabulary comes back as unsupported. To use Claude instead, put
+`LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` in `.env`. Then one audience run makes
+at most `3 × (1 + LLM_MAX_RETRIES)` HTTP requests, 9 by default, and gets at most 3
+billed answers, assuming that a request failing with 429, 5xx or a dropped connection
+is not billed.
+
+http://localhost:8080/durum shows whether the UI reaches the api through nginx, whether
+the api reaches the database, whether the migrations are current, how many users the
+seed loaded, and which LLM provider is active. The same check from a terminal:
 
 ```sh
 make status
@@ -159,15 +176,16 @@ for, and how it is checked (NFR-OPS-05).
 | Item | What it does | Verified by |
 |---|---|---|
 | `.claude/settings.json` `permissions.deny` | Blocks Claude's file tools from `.env`, `.env.*`, `*.pem` and `*.key`, but not `.env.example`. Blocks force pushes. Blocks `gh pr merge` and `git push origin main…` / `HEAD:main…`: the user merges every pull request (D-18). | `test_claude_settings_keeps_secret_deny_rules` (TOOL-01), `test_claude_settings_blocks_merge_and_push_to_main` (TOOL-10) |
-| `.claude/hooks/block-env-bash.sh` (PreToolUse, Bash) | Blocks Bash commands that name `.env` or `.env.*`; `docker compose config`, which prints the interpolated environment; and the commands that print a container's environment, where compose has put the values from `.env` (`docker inspect`, `env` or `printenv` through `docker exec` or `docker compose exec`/`run`, `/proc/*/environ`). It fails closed when jq is missing. **It is a guardrail, not a sandbox** (D-16): a command written to hide the file name (variables, quoting tricks, another interpreter) gets past it. In doubt it blocks, so a command that only mentions the name (an inline commit message, a heredoc, a `grep` pattern) is blocked too; that false alarm is accepted, and avoided by writing file contents with the Write tool and commit messages with `git commit -F <file>`. | `scripts/test/hooks_test.sh` (TOOL-02) |
-| `.claude/hooks/block-push-main.sh` (PreToolUse, Bash) | Blocks a command with `git push` while `main` or a detached HEAD is checked out in the command's directory, or when the command also names main anywhere, switches branch, or pushes every branch (`--all`, `--mirror`, `*`). In doubt it blocks, so Claude runs `git push` as a command of its own. Claude pushes only its work branch and opens a pull request; the rule binds Claude only, so the user can still push to main (for example a session export). It fails closed when jq is missing. A guardrail, not a sandbox: GitHub branch protection would be the real gate, and the user reports it is not available for this private repository on their plan (D-18). | `scripts/test/hooks_test.sh` (TOOL-10) |
+| `.claude/hooks/block-env-bash.sh` (PreToolUse, Bash) | Blocks Bash commands that name `.env` or `.env.*`; `docker compose config`, which prints the interpolated environment; and the commands that print a container's environment, where compose has put the values from `.env` (`docker inspect`, `env` or `printenv` through `docker exec` or `docker compose exec`/`run`, `/proc/*/environ`). It fails closed when jq is missing. **It is a guardrail, not a sandbox** (D-16): a command written to hide the file name (variables, quoting tricks, another interpreter) gets past it. In doubt it blocks, so a command that only mentions the name (an inline commit message, a heredoc, a `grep` pattern) is blocked too; that false alarm is accepted, and avoided by never writing a file with a Bash heredoc and passing commit messages with `git commit -F <file>`. | `scripts/test/hooks_test.sh` (TOOL-02) |
+| `.claude/hooks/block-push-main.sh` (PreToolUse, Bash) | Blocks a command with `git push` while `main` or a detached HEAD is checked out in the command's directory, or when the command also names main anywhere, switches branch, or pushes every branch (`--all`, `--mirror`, `*`). In doubt it blocks, so Claude runs `git push` as a command of its own. Claude pushes only its work branch and opens a pull request; the rule binds Claude only, so the user can still push to main. It fails closed when jq is missing. A guardrail, not a sandbox: GitHub branch protection would be the real gate, but on GitHub Free it is available only in public repositories (GitHub's "About protected branches", https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches, checked 2026-11-29). It is turned on when this repository goes public (D-18). | `scripts/test/hooks_test.sh` (TOOL-10) |
 | `.claude/hooks/format.sh` (PostToolUse, Edit and Write) | Runs gofmt on `.go` files and the pinned prettier (`web/node_modules/.bin/prettier`) on `.ts` and `.vue` files. Other files are untouched. A missing tool is reported with an install hint, never skipped silently. CI lint stays the gate. | `scripts/test/hooks_test.sh` (TOOL-03) |
 | `.claude/claude-security-guidance.md` | The threat model and security rules, read by the `security-guidance` plugin. Kept in sync with SPEC §7.3 and under 8 KB. | `test_security_guidance_under_8kb` (TOOL-07) |
 | `CLAUDE.md` | Project instructions: source documents, invariants, commands. | Proof `CLAUDE.md#make verify` (TOOL-06) |
-| `.claude/agents/slice-reviewer.md` | An independent reviewer, run from slice 1 on at the end of each slice before its pull request is opened, in a fresh context. It checks the slice against its SPEC IDs, CLAUDE.md, the security guidance and whether each test proves its claim, and reports findings by severity. It has only Read, Grep and Glob, so it cannot edit files or run commands; the main agent fixes the findings and posts each one, with its outcome, on the pull request (D-18). | `test_reviewer_agent_is_read_only`, `test_reviewer_agent_prompt_covers_the_review_scope` (TOOL-09) |
+| `.claude/agents/slice-reviewer.md` | An independent reviewer, run from slice 1 on at the end of each slice before its draft pull request is marked ready, in a fresh context. It checks the slice against its SPEC IDs, CLAUDE.md, the security guidance, whether each test proves its claim and whether the slice holds code its IDs do not need, and reports findings by severity. It has only Read, Grep and Glob, so it cannot edit files or run commands; the main agent fixes the findings and posts each one, with its outcome, on the pull request (D-18). | `test_reviewer_agent_is_read_only`, `test_reviewer_agent_prompt_covers_the_review_scope` (TOOL-09) |
 | Plugin `gopls-lsp` | Go language server: definitions, references and diagnostics in `backend/`. | Row kept only while used (TOOL-04) |
 | Plugin `go` (go-skills) | Go guidance for writing and reviewing the backend. | Row kept only while used (TOOL-04) |
 | Plugin `vue-best-practices` | Vue 3 Composition API and TypeScript guidance for `web/`. | Row kept only while used (TOOL-04) |
+| `.claude/skills/ui-taste/SKILL.md` | The project's visual rules for every change under `web/src`: the "Tezgah" direction (steps, no cards, one accent, the rule sentence ahead of the counts), the design tokens, the shared components, Vue motion, the accessibility rules of NFR-A11Y-01, a don't list and a screenshot checklist. Adapted from the user's personal ui-taste skill, without its third-party screenshots. | `test_ui_taste_skill_tokens_match_web_tokens`: its tokens equal `web/src/styles/tokens.css` (TOOL-08) |
 | Plugin `frontend-design` | Visual design guidance, planned for the UI foundation in slice 1. | Row kept only while used (TOOL-04) |
 | Plugin `context7` | Current library documentation while writing code against a pinned version. | Row kept only while used (TOOL-04) |
 | Plugin `security-guidance` | Reviews edits against `.claude/claude-security-guidance.md`. | Row kept only while used (TOOL-04) |
@@ -180,27 +198,6 @@ Every requirement that is still open, with the slice planned to close it
 (`docs/PLAN.md`). `scripts/trace-check` fails when an open requirement is missing from
 this list, and each slice removes its own IDs when it closes them.
 
-- FR-AUD-01 (planned: S1)
-- FR-AUD-02 (planned: S1)
-- FR-AUD-03 (planned: S1)
-- FR-AUD-04 (planned: S1)
-- FR-AUD-05 (planned: S1)
-- FR-AUD-06 (planned: S1)
-- FR-AUD-07 (planned: S1)
-- FR-AUD-08 (planned: S1)
-- FR-AUD-09 (planned: S1)
-- FR-AUD-11 (planned: S1)
-- FR-BRF-01 (planned: S1)
-- FR-CNT-08 (planned: S1)
-- FR-LLM-03 (planned: S1)
-- FR-SEED-01 (planned: S1)
-- FR-UI-01 (planned: S1)
-- FR-UI-02 (planned: S1)
-- NFR-REL-04 (planned: S1)
-- TOOL-08 (planned: S1)
-- NFR-SEC-06 (planned: S1)
-- NFR-OPS-01 (planned: S1)
-- DEL-01 (planned: S1)
 - FR-CNT-01 (planned: S2)
 - FR-CNT-02 (planned: S2)
 - FR-CNT-04 (planned: S2)
@@ -220,6 +217,7 @@ this list, and each slice removes its own IDs when it closes them.
 - FR-APR-01 (planned: S4)
 - FR-APR-03 (planned: S4)
 - FR-APR-05 (planned: S4)
+- FR-AUD-05 (planned: S4)
 - FR-AUD-10 (planned: S4)
 - FR-BRF-02 (planned: S4)
 - FR-CNT-03 (planned: S4)

@@ -16,5 +16,9 @@ export default defineConfig({
     environment: 'jsdom',
     // Playwright specs live in web/e2e and must not be picked up by vitest.
     include: ['src/**/*.test.ts'],
+    // Vitest replaces CSS with an empty string unless css.include matches the id, and
+    // that holds for `?raw` imports too. The token and style tests read CSS source with
+    // `?raw`, so only those ids are processed; component CSS stays off in tests.
+    css: { include: [/[?&]raw(?:&|$)/] },
   },
 })

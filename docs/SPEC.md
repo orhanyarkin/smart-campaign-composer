@@ -198,16 +198,23 @@ by one newline.
 - **Stack:** see D-11 in `DECISIONS.md`.
 - **Tables:** `users`, `user_events`, `cities`, `campaigns`, `generations` (with
   attempts), `approvals`, `deliveries` (also the queue), `worker_heartbeat`,
-  `channel_state`.
+  `channel_state`, `seed_state` (the seed's anchor, FR-SEED-01).
 - **API (planned):**
   - `POST /api/campaigns` and `PUT /api/campaigns/{id}/brief`
-  - `POST /api/campaigns/{id}/audience`
+  - `POST /api/campaigns/{id}/audience` and `GET /api/campaigns/{id}/audience` (the
+    stored rule, described and counted again without the LLM)
   - `POST /api/campaigns/{id}/content/generate` (SSE response) and
     `PUT /api/campaigns/{id}/content`
   - `POST /api/campaigns/{id}/approve`
   - `GET /api/campaigns/{id}`, `GET /api/campaigns/{id}/events` (SSE dashboard) and
     `GET /api/segment/catalog`
   - On every process: `/healthz`, `/readyz`, `/metrics`.
+  - The audience call answers 200 with the preview, or with `blocked` and the catalog
+    when the rule lists unsupported criteria. A run that ends without a rule answers
+    the error envelope: 422 `generation_failed` or `llm_refused`, 503
+    `llm_unavailable`, 504 `llm_timeout`, with `details.attempts`; a client that went
+    away gets no answer. 409 `campaign_approved` after approval, 409 `brief_changed`
+    when the brief was edited during the run (slice 1).
 
 ## 6. Functional requirements
 
@@ -225,7 +232,9 @@ by one newline.
 - Accept:
   - Before approval, an edit sets `draft` and discards the rule and the content.
   - After approval, an edit -> 409.
-- Tests: `TestUpdateBrief_DiscardsRuleAndContent`, `TestUpdateBrief_RejectedAfterApproval`
+- Tests: `TestUpdateBrief_DiscardsRuleAndContent`, `TestUpdateBrief_RejectedAfterApproval`,
+  `TestAudience_BriefEditedDuringRunIsNotOverwritten` (a run saves only over the brief
+  revision it started from)
 - Code: `internal/campaign`
 
 ### 6.2 Audience (FR-AUD)
@@ -238,8 +247,9 @@ by one newline.
   - truncated or invalid JSON.
 - Tests: `TestRuleDecode_RejectsUnknownField`, `TestRuleDecode_RejectsUnsupportedVersion`,
   `TestRuleDecode_RejectsUnknownEnum`, `TestRuleDecode_RejectsStringForInteger`,
-  `TestRuleDecode_RejectsTruncatedJSON`, `TestRuleDecode_AcceptsSampleBriefRule`
-- Code: `internal/segment/rule.go`
+  `TestRuleDecode_RejectsTruncatedJSON`, `TestRuleDecode_AcceptsSampleBriefRule`,
+  `TestRuleSchema_MatchesTheDecoder`
+- Code: `internal/segment/rule.go`, `internal/segment/schema.go`
 
 **FR-AUD-02 Whitelisted fields, operators and values.**
 - Whitelist v1:
@@ -250,7 +260,11 @@ by one newline.
   | `age` | `gte`, `lte`, `between` | integers 18-100, low <= high |
   | events `cart_add`, `purchase`, `product_view` | `at_least` (count 1-100), `none` | `within_days` 1-365 |
 
-  A rule has 1-10 conditions.
+  A rule has 1-10 conditions, or 0-10 when it lists unsupported criteria (it is then
+  blocked anyway, FR-AUD-05). `city` and `age` appear at most once each; event fields may
+  repeat. `requested_channels` lists each channel at most once, and
+  `unsupported_criteria` holds at most 10 items of 1-200 runes. A parameter that the
+  (field, operator) pair does not take must be absent (D-02).
 - Accept: anything outside the whitelist -> field-level error, and no query runs.
 - Tests: `TestSegmentRule_RejectsFieldOutsideWhitelist`,
   `TestSegmentRule_RejectsOperatorNotAllowedForField`,
@@ -268,7 +282,9 @@ by one newline.
   - golangci-lint gosec G201/G202 are errors.
 - Tests: `TestCompileRule_UsesOnlyWhitelistedIdentifiers`,
   `TestCompileRule_SQLTextIndependentOfValues`,
-  `TestAudienceQuery_HostileValueIsBoundNotExecuted` (integration)
+  `TestAudienceQuery_HostileValueIsBoundNotExecuted` (integration),
+  `TestAudience_AgeConditionsCountWholeYears` (integration),
+  `TestAudience_AgeOnLeapDayCountsWholeYears` (integration)
 - Code: `internal/segment/compile.go`
 
 **FR-AUD-04 Code adds the consent filter.**
@@ -279,6 +295,8 @@ by one newline.
 - Tests: `TestSegmentRule_RejectsConsentField`,
   `TestAudienceQuery_AlwaysAppliesChannelConsent`,
   `TestAudienceCount_ExcludesUsersWithoutChannelConsent` (integration)
+- Note (slice 1): the preview query is built and tested here; the freeze query of
+  slice 4 must use the same channel filters, and FR-APR-02 proves it there.
 - Code: `internal/segment/compile.go`
 
 **FR-AUD-05 Unsupported criteria block the flow.**
@@ -289,6 +307,11 @@ by one newline.
 - Tests: `TestAudience_UnsupportedCriteriaBlocksContentAndApproval`,
   `TestAudienceAPI_ReturnsSupportedFieldCatalogWhenBlocked`, vitest
   `AudiencePanel shows unsupported criteria and supported fields`
+- Note (slice 1): slice 1 builds the first two bullets and the panel, but the 409s
+  need the content endpoint (slice 2) and the approve endpoint (slice 4). So this ID
+  closes in slice 4, when the last part of
+  `TestAudience_UnsupportedCriteriaBlocksContentAndApproval` can run (PLAN, the user's
+  decision of 2026-11-29).
 - Code: `internal/campaign`, `web/src/components/AudiencePanel.vue`
 
 **FR-AUD-06 Rolling window on an injected clock.**
@@ -312,7 +335,8 @@ by one newline.
     formatted in `DISPLAY_TZ`.
   - Changing `DISPLAY_TZ` changes only the formatting, not the counts.
 - Tests: `TestAudiencePreview_ReturnsPerChannelCountsAndWindowInDisplayZone`,
-  `TestDisplayZone_ChangesFormattingNotCounts`
+  `TestDisplayZone_ChangesFormattingNotCounts`,
+  `TestAudienceAPI_ShowsTheStoredRuleAfterReload` (a reload recounts the stored rule)
 - Code: `internal/campaign`, `internal/config`
 
 **FR-AUD-09 Code writes the plain-Turkish rule description.**
@@ -338,7 +362,8 @@ attempts.**
   - While the audience call runs, the panel shows the elapsed time against the stage
     limit (FR-LLM-03).
   - "İptal" aborts the request. The backend cancels the LLM call, and the campaign
-    stays in `draft` with no rule.
+    keeps its state: a first run leaves it in `draft` with no rule, and a rerun keeps
+    the rule it had.
   - The audience call does not stream, so the attempt number is not shown while it
     runs.
   - The response carries the number of attempts the rule needed (`attempts`, 1-3). The
@@ -440,21 +465,31 @@ attempts.**
   - On a validation failure, up to 3 attempts. Attempts 2 and 3 include the previous
     field-level errors.
   - A `max_tokens` truncation counts as invalid.
-  - A refusal is not retried; the user sees a clear message.
+  - A refusal is not retried, whether a test client or the API sends it
+    (`stop_reason: "refusal"`); the error is `llm_refused`, and the user sees a clear
+    message without the model's words.
   - Transport errors (429, 5xx, timeout) use the SDK's backoff and do not use up attempts.
+    If they outlast the SDK's retries, the stage ends without a repair attempt:
+    `llm_unavailable` for a connection error, a 429 or 5xx, or a 4xx that rejects the
+    request, and `llm_timeout` for a deadline (FR-LLM-03). A cancel by the caller ends
+    it with `canceled`.
   - When attempts run out, the error is `generation_failed`, nothing is saved, and the
     output is never used unvalidated.
-  - Every failed attempt increments `scc_llm_attempts_total{stage,outcome,reason}`.
+  - Every attempt increments `scc_llm_attempts_total{stage,outcome,reason}`, a valid one
+    as `outcome="valid", reason="none"`, so the failure rate has its denominator.
   - `invalid_json` and `schema_violation` are logged as `llm_output_anomaly` without
     content. Raw output is stored only in the attempt row.
 - Tests: `TestGeneration_RetriesWithValidatorErrorsUpToThreeAttempts`,
   `TestGeneration_FailsAfterThreeInvalidAttemptsWithoutSaving`,
-  `TestGeneration_DoesNotRetryRefusal`,
+  `TestGeneration_DoesNotRetryRefusal`, `TestGeneration_DoesNotRetryRefusalFromTheAPI`,
   `TestGeneration_TreatsMaxTokensTruncationAsInvalid`,
   `TestGeneration_TransportErrorsDoNotConsumeRepairAttempts`,
   `TestGeneration_CountsFailedAttemptsByReason`,
-  `TestGeneration_LogsSchemaViolationAsAnomalyWithoutContent`
-- Code: `internal/llm/generate.go`
+  `TestGeneration_LogsSchemaViolationAsAnomalyWithoutContent`,
+  `TestAudienceAPI_ReturnsAttemptsUsed` (the attempt rows hold the raw output)
+- Code: `internal/llm/generate.go`, `internal/llm/anthropic`, `internal/llm/llmtest`,
+  `internal/campaign/audience.go` (the attempt rows),
+  `internal/store/migrate/sql/0003_campaigns.sql`
 
 **FR-CNT-09 Streaming with field-level deltas.**
 - Accept:
@@ -793,7 +828,10 @@ attempts.**
     `LLM_CONTENT_MODEL`, `LLM_CONTENT_EFFORT`. The defaults come from the eval decision
     (EVAL-03).
   - A model id outside the supported list, or an effort the model does not support,
-    fails at startup.
+    fails at startup. Today all three D-09 models accept all five levels (`low`,
+    `medium`, `high`, `xhigh`, `max`; the effort page of the Claude docs,
+    https://platform.claude.com/docs/en/build-with-claude/effort, checked 2026-11-29),
+    so the per-model table is data, and its test narrows the table to prove the path.
   - The Anthropic adapter sends the structured output schema (`output_config.format`),
     that call's model and its effort, checked against an httptest server with no
     network.
@@ -804,12 +842,18 @@ attempts.**
     after the cached prefix.
   - The adapter uses the official Go SDK (`anthropic-sdk-go/v2`, D-11). Its retry count
     and request timeout are always set from config, never left at the SDK defaults:
-    `LLM_MAX_RETRIES` (default 2), and the request timeout is the call's FR-LLM-03
-    deadline.
+    `LLM_MAX_RETRIES` (default 2, 0-5), and the request timeout is the call's FR-LLM-03
+    deadline. In SDK v2.15.0 the request timeout bounds one HTTP request, and a request
+    that times out is retried (its `internal/requestconfig`), so the adapter also puts
+    the deadline on the call's context, which spans every retry.
+  - Server-side refusal fallback (`fallbacks`) is not sent, although the claude-api
+    skill suggests it for these models: a refusal is final (D-03, S-11).
   - Request bound: SDK retries happen inside one attempt and never start a repair
     attempt (FR-CNT-08). So one stage makes at most `3 × (1 + LLM_MAX_RETRIES)` HTTP
     requests (9 by default) and gets at most 3 billed responses. Requests that fail
     with 429, 5xx or a connection error are assumed not to be billed (assumption).
+    `Messages.New` retries a 5xx or a dropped connection even when the server may have
+    processed the request, so this stays an assumption.
     README states the bound, and the eval estimate prints it (EVAL-01).
 - Tests: `TestConfig_DefaultsToMockLLMWithoutKey`,
   `TestConfig_AnthropicProviderWithoutKeyFailsFast`,
@@ -819,8 +863,9 @@ attempts.**
   `TestAnthropicAdapter_RecordsUsageAndLatencyPerAttempt`,
   `TestAnthropicAdapter_UsesConfiguredRetriesAndTimeout`,
   `TestGeneration_HTTPRequestsPerStageAreBounded`,
-  `TestMockLLM_DemoModeHandlesSampleBrief`
-- Code: `internal/llm/{anthropic,mock}`
+  `TestMockLLM_DemoModeHandlesSampleBrief`, `TestMockLLM_DemoModeReadsItsVocabulary`
+- Code: `internal/config`, `internal/llm/anthropic`, `internal/llm/llmtest` (the
+  scripted test client), `internal/llm/mock` (demo mode)
 
 **FR-LLM-02 Prompt hygiene.**
 - Accept:
@@ -833,11 +878,12 @@ attempts.**
 
 **FR-LLM-03 LLM timeouts.**
 - Accept:
-  - Per attempt: audience 60 s, content 120 s (configurable). The deadline covers one
-    attempt, including its SDK retries.
-  - Per stage: `LLM_STAGE_TIMEOUT` (default 180 s) caps the total time of a stage,
-    across all attempts. An attempt gets whichever is shorter: its own deadline or the
-    time left in the stage.
+  - Per attempt: audience 60 s, content 120 s (`LLM_AUDIENCE_TIMEOUT`,
+    `LLM_CONTENT_TIMEOUT`, 1 s to 10 min). The deadline covers one attempt, including
+    its SDK retries.
+  - Per stage: `LLM_STAGE_TIMEOUT` (default 180 s, up to 30 min) caps the total time of
+    a stage, across all attempts. An attempt gets whichever is shorter: its own deadline
+    or the time left in the stage.
   - Either timeout -> controlled error `llm_timeout`.
 - Tests: `TestGeneration_TimeoutReturnsControlledError`,
   `TestGeneration_SDKRetriesShareTheAttemptDeadline`,
@@ -859,7 +905,7 @@ attempts.**
 
 **FR-OBS-02 Prometheus metrics.**
 - Accept:
-  - Series: `scc_llm_attempts_total`, `scc_llm_request_duration_seconds`,
+  - Series: `scc_llm_attempts_total`, `scc_llm_request_duration_seconds{stage}`,
     `scc_deliveries_total{channel,status}`, `scc_provider_requests_total{channel,result}`,
     `scc_provider_request_duration_seconds`, `scc_queue_depth`, `scc_channel_paused`,
     `scc_http_requests_total{route,code}`.
@@ -903,18 +949,23 @@ attempts.**
   - Slice 1 sets up the foundation from the project ui-taste skill (TOOL-08), and every
     later slice uses it.
   - Design tokens live in one file, `web/src/styles/tokens.css`, as CSS custom
-    properties: colour (OKLCH), type scale, spacing, radius, elevation, and motion
-    durations and easing.
+    properties: colour (OKLCH), type scale, spacing, radius, and motion
+    durations and easing. There are no elevation tokens: the Tezgah direction has no
+    shadows (D-11).
   - The colour tokens are designed for both a light and a dark theme from the start
     (FR-UI-02). Components use semantic tokens (surface, text, accent, status), never a
     theme-specific value.
-  - Shared components live in `web/src/components/ui/`, for example Button, Field,
-    Badge, Panel, Tile, Counter, Banner, and Dialog on the native `<dialog>`. Views
-    compose them and do not restyle them.
+  - Shared components live in `web/src/components/ui/`. Slice 1 has UiButton, UiField,
+    UiSection, UiFigure, UiStatus, UiBanner, UiSteps, UiIcon and ThemeToggle; later
+    slices add a Counter (S2) and a Dialog on the native `<dialog>` (S4). Views compose
+    them and do not restyle them.
   - No UI component library (D-11).
   - A colour, font, spacing or duration literal outside `tokens.css` fails the check.
+  - The visual direction is "Tezgah" (the user's choice, D-11): the flow as steps, no
+    cards, one accent used sparingly, the plain-Turkish rule ahead of the counts.
 - Tests: vitest `styles use only design tokens outside tokens.css`
-- Code: `web/src/styles/`, `web/src/components/ui/`
+- Code: `web/src/styles/` (`tokens.css`, `base.css`, the checks in `tokenMath.ts` and
+  `styleLiterals.ts`), `web/src/components/ui/`, `web/src/views/StatusView.vue`
 
 **FR-UI-02 Light and dark themes, following the system with a manual toggle.**
 - Accept:
@@ -928,8 +979,9 @@ attempts.**
   - README screenshots use the light theme only (A-33).
 - Tests: vitest `theme follows system preference until the user picks one`, vitest
   `ThemeToggle switches theme and remembers the choice`
-- Code: `web/src/styles/tokens.css`, `web/src/composables/useTheme.ts`,
-  `web/src/components/ui/ThemeToggle.vue`, `web/index.html`
+- Code: `web/src/styles/tokens.css`, `web/public/theme-init.js` (before the first paint),
+  `web/src/composables/useTheme.ts`, `web/src/components/ui/ThemeToggle.vue`,
+  `web/src/components/AppHeader.vue`, `web/index.html`
 
 ## 7. Non-functional requirements
 ### 7.1 Reliability (NFR-REL)
@@ -984,10 +1036,11 @@ attempts.**
   - DB down: `/readyz` returns 503, the API returns 503 JSON, and the worker stops
     claiming and resumes when the DB returns.
   - Provider down: retries until they run out, then `failed`.
-  - LLM down: controlled error.
+  - LLM down: controlled error (`llm_unavailable`, FR-CNT-08).
 - Tests: `TestWorker_ResumesAfterDatabaseOutage`,
   `TestSend_ProviderDownExhaustsRetriesThenFails`,
-  `TestGeneration_LLMUnavailableReturnsControlledError`
+  `TestGeneration_LLMUnavailableReturnsControlledError`,
+  `TestAudienceAPI_LLMFailuresReturnControlledErrors`
 - Code: `internal/sender`, `internal/llm`
 
 ### 7.2 Concurrency and repeated requests (NFR-CON)
@@ -1081,7 +1134,8 @@ attempts.**
   - Exactly two functions may pass non-constant SQL. Each is listed by name in the test
     and in D-13, and adding another needs a change to this requirement and to D-13 in
     the same commit:
-    - the segment-compiler function that runs a compiled rule (slice 1);
+    - `CountAudience` in `internal/segment`, which runs a compiled rule. Its SQL comes
+      only from the compiler's constant fragments, with every value bound (FR-AUD-03);
     - `applyOne` in `internal/store/migrate`, which runs one migration file. Its SQL
       comes only from the `.sql` files embedded in the binary, whose checksums the
       runner records (NFR-REL-04), and never from a request, the brief or the LLM.
@@ -1094,7 +1148,7 @@ attempts.**
   `TestSQLGuard_RejectsSprintfSQL`, `TestSQLGuard_RejectsSQLFromAVariable`,
   `TestSQLGuard_AcceptsConstantSQL`, `TestSQLGuard_AcceptsQuotedIdentifiersOnlyInPgtest`,
   `TestSQLGuard_AllowsOnlyTheListedFunctions`
-- Code: `internal/store/sqlguard_test.go` (planned, slice 1)
+- Code: `internal/store/sqlguard_test.go`. Its list holds `CountAudience` and `applyOne`.
 
 **NFR-SEC-07 The container images are scanned for known vulnerabilities (D-15).**
 - Accept:
@@ -1193,11 +1247,8 @@ attempts.**
   `status page shows the seeded users and the mock LLM`,
   `test_ci_readme_smoke_runs_without_overrides_or_caches`. Proof:
   `.github/workflows/ci.yml#readme-smoke`
-- Note (slice 0): the stack comes up healthy from a clean clone, but the seed job is a
-  skeleton, so "seed data is loaded" is not met yet. This ID stays open until slice 1
-  loads the seed (FR-SEED-01) and adds the second e2e test above (PLAN S1).
-- Code: `compose.yaml`, `internal/httpapi/status.go`, `web/src/views/StatusView.vue`,
-  `web/e2e/status.spec.ts`
+- Code: `compose.yaml`, `internal/httpapi/status.go`, `internal/seed`, `cmd/seed`,
+  `web/src/views/StatusView.vue`, `web/e2e/status.spec.ts`
 
 **NFR-OPS-02 Every README command runs.**
 - Accept:
@@ -1300,8 +1351,8 @@ is verified.
   - In doubt it blocks (D-16). It looks at the whole command text and does not try to
     tell data from code, so a command that only names `.env` (an inline commit message,
     a heredoc, a search pattern) is blocked too. That false alarm is accepted and is
-    avoided by how commands are written (CLAUDE.md): file contents through the Write
-    tool, commit messages through `git commit -F <file>`.
+    avoided by how commands are written (CLAUDE.md): no file is written with a Bash
+    heredoc, commit messages go through `git commit -F <file>`.
   - It fails closed: if `jq` is missing, it blocks with a message saying jq is needed.
   - README states the limit: it is a guardrail, not a sandbox.
 - Tests: `test_hook_blocks_cat_env`, `test_hook_blocks_source_env`,
@@ -1361,7 +1412,7 @@ is verified.
   - Token names and values in the skill, for both themes, match
     `web/src/styles/tokens.css`. A test fails when they drift.
 - Tests: `test_ui_taste_skill_tokens_match_web_tokens` (runs in `make test`)
-- Code: `.claude/skills/ui-taste/`, `scripts/test/`
+- Code: `.claude/skills/ui-taste/SKILL.md`, `scripts/test/ui_taste_test.sh`
 
 **TOOL-09 Independent read-only reviewer agent (S-16, D-14).**
 - Accept:
@@ -1372,9 +1423,12 @@ is verified.
     https://code.claude.com/docs/en/sub-agents, checked 2026-11-29.)
   - It checks the slice against its SPEC IDs, the CLAUDE.md rules and the security
     guidance, checks that the docs are in sync, and checks that each test proves what it
-    claims. It reports findings by severity and fixes nothing.
-  - From slice 1 on it runs at the end of every slice, before the pull request is
-    opened, in a fresh context that did not write the code. The main agent fixes each
+    claims. It also asks whether the slice holds code its IDs do not need (unneeded
+    complexity, the user's addition after slice 1), and it does not count a check an
+    invariant or the security guidance asks for as unneeded. It reports findings by
+    severity and fixes nothing.
+  - From slice 1 on it runs at the end of every slice, before the slice's draft pull
+    request is marked ready, in a fresh context that did not write the code. The main agent fixes each
     finding or records why not, and posts every finding with its outcome as a comment on
     the pull request (PLAN §2, TOOL-10).
 - Tests: `test_reviewer_agent_is_read_only`,
@@ -1418,8 +1472,7 @@ is verified.
 **DEL-01 `docker compose up` with seed data and the mock provider.**
 - Tests: e2e `status page shows the seeded users and the mock LLM`. Proof:
   `.github/workflows/ci.yml#readme-smoke`
-- Note (slice 0): the mock provider runs, but the seed is a skeleton. This ID closes in
-  slice 1 with the seed data, as NFR-OPS-01 does.
+- Code: `internal/seed`, `cmd/seed`, `compose.yaml`
 
 **DEL-02 `make test`.** Proof: `.github/workflows/ci.yml#make test`
 
@@ -1688,8 +1741,10 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
 - **A-26 Regenerate:** starting a generation clears the current content. The UI asks for
   confirmation if the content was edited.
 - **A-27 Content edits:** an edit carries `base_content_hash`; a stale hash -> 409.
-- **A-28 Integration test DB:** real Postgres from the compose `test` profile, one
-  database per package from a template DB. No testcontainers.
+- **A-28 Integration test DB:** real Postgres from the compose `test` profile. Each test
+  gets its own database, copied from a template database that holds the migrations; the
+  template is built once per set of migrations (`pgtest.NewDatabase`). Tests of the
+  migrations themselves start from an empty database. No testcontainers.
 - **A-29 Where tests run:** `make test` runs entirely in containers.
 - **A-30 Eval set:** 26 cases (8 rule extraction, 8 unsupported criteria, 4 injection,
   6 numeric facts). The "zero" gates in A-41 need enough cases to tell models apart,
@@ -1730,8 +1785,9 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
 - **A-37 Create idempotency:** `POST /api/campaigns` takes an `Idempotency-Key` header.
   The UI generates one per form submission.
 - **A-38 Numeric bounds:**
-  - Rule: `within_days` 1-365, `count` 1-100, `in` lists at most 20, 1-10 conditions,
-    `age` 18-100.
+  - Rule: `within_days` 1-365, `count` 1-100, `in` lists at most 20, 1-10 conditions
+    (0-10 with unsupported criteria), `age` 18-100, `unsupported_criteria` at most 10
+    items of 1-200 runes.
   - Lengths: brief 2000 and email body 2000.
   - Retry: 3 LLM attempts, and 5 provider attempts plus 20 rate-limit retries.
 - **A-39 Footer example values:**

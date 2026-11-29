@@ -1,0 +1,298 @@
+<script setup lang="ts">
+// The audience step (SPEC §4.1 step 2). "Kitleyi çıkar" asks Claude for a rule, which the
+// backend validates and counts. The panel shows, in this order: the rule as one plain
+// Turkish sentence, the conditions to check one by one, then the count per channel at a
+// moderate size (Tezgah). While Claude works it shows the elapsed time against the stage
+// limit and "İptal", which aborts the request and with it the LLM call (FR-AUD-11). A
+// brief the whitelist cannot fully express is blocked with what was not understood and
+// the supported fields (FR-AUD-05). A campaign that already has a rule shows it again on
+// load, counted anew without the LLM, so a reload keeps the result.
+//
+// Screen readers hear one short sentence per state change, from a visually hidden live
+// region: never the timer, which changes every second, and never a banner, which is an
+// alert of its own (NFR-A11Y-01).
+import { computed, onScopeDispose, shallowRef } from 'vue'
+import {
+  ApiError,
+  generateAudience,
+  showAudience,
+  type Campaign,
+  type Preview,
+} from '../api/campaigns'
+import { formatDuration, useElapsed } from '../composables/useElapsed'
+import UiBanner from './ui/UiBanner.vue'
+import UiButton from './ui/UiButton.vue'
+import UiFigure from './ui/UiFigure.vue'
+
+const {
+  campaignId,
+  stageSeconds,
+  hasRule = false,
+} = defineProps<{
+  campaignId: string
+  stageSeconds: number
+  hasRule?: boolean
+}>()
+const emit = defineEmits<{ updated: [campaign: Campaign]; editBrief: [] }>()
+
+type State =
+  | { kind: 'idle'; note?: string }
+  | { kind: 'loading' }
+  | { kind: 'running' }
+  | { kind: 'ready'; preview: Preview }
+  | { kind: 'blocked'; preview: Preview }
+  | { kind: 'failed'; message: string }
+
+const state = shallowRef<State>({ kind: hasRule ? 'loading' : 'idle' })
+const elapsed = useElapsed()
+let inFlight: AbortController | undefined
+
+function settle(preview: Preview) {
+  state.value = preview.blocked ? { kind: 'blocked', preview } : { kind: 'ready', preview }
+}
+
+async function loadStored() {
+  const request = new AbortController()
+  inFlight = request
+  try {
+    settle(await showAudience(campaignId, request.signal))
+  } catch {
+    if (!request.signal.aborted) {
+      state.value = { kind: 'idle' }
+    }
+  } finally {
+    if (inFlight === request) {
+      inFlight = undefined
+    }
+  }
+}
+
+if (hasRule) {
+  void loadStored()
+}
+
+async function run() {
+  inFlight?.abort()
+  const request = new AbortController()
+  inFlight = request
+  state.value = { kind: 'running' }
+  elapsed.start()
+  try {
+    const preview = await generateAudience(campaignId, request.signal)
+    settle(preview)
+    emit('updated', preview.campaign)
+  } catch (error) {
+    if (request.signal.aborted) {
+      state.value = { kind: 'idle', note: 'İptal edildi. Kampanya olduğu gibi kaldı.' }
+    } else {
+      state.value = {
+        kind: 'failed',
+        message: error instanceof ApiError ? error.message : 'Beklenmeyen bir hata oluştu.',
+      }
+    }
+  } finally {
+    elapsed.stop()
+    if (inFlight === request) {
+      inFlight = undefined
+    }
+  }
+}
+
+function cancel() {
+  inFlight?.abort()
+}
+
+onScopeDispose(cancel)
+
+const counts = new Intl.NumberFormat('tr-TR')
+
+function dateTime(iso: string, zone: string) {
+  return new Intl.DateTimeFormat('tr-TR', {
+    dateStyle: 'long',
+    timeStyle: 'short',
+    timeZone: zone,
+  }).format(new Date(iso))
+}
+
+const progress = computed(
+  () => `${formatDuration(elapsed.seconds.value)} / ${formatDuration(stageSeconds)}`,
+)
+
+// What the live region says. Blocked and failed are left to their banners, which are
+// alerts and are read at once.
+const announcement = computed(() => {
+  const s = state.value
+  switch (s.kind) {
+    case 'running':
+      return 'Claude kuralı çıkarıyor.'
+    case 'ready':
+      return s.preview.counts
+        ? `Kitle hazır: SMS ${counts.format(s.preview.counts.sms)} kişi, e-posta ${counts.format(s.preview.counts.email)} kişi.`
+        : ''
+    case 'idle':
+      return s.note ?? ''
+    default:
+      return ''
+  }
+})
+</script>
+
+<template>
+  <div class="audience-panel">
+    <p class="visually-hidden" aria-live="polite">{{ announcement }}</p>
+    <div class="audience-live">
+      <template v-if="state.kind === 'idle'">
+        <p class="t-body t-muted audience-intro">
+          Claude brief'ten bir kitle kuralı çıkarır. Kural, kanal başına kişi sayısıyla birlikte
+          burada görünür.
+        </p>
+        <p v-if="state.note" class="t-sm t-muted">{{ state.note }}</p>
+      </template>
+
+      <p v-else-if="state.kind === 'loading'" class="t-sm t-muted">Kayıtlı kitle yükleniyor…</p>
+
+      <p v-else-if="state.kind === 'running'" class="t-body audience-running">
+        <span>Claude kuralı çıkarıyor</span>
+        <span class="t-num t-muted">{{ progress }}</span>
+      </p>
+
+      <template
+        v-else-if="state.kind === 'ready' && state.preview.description && state.preview.counts"
+      >
+        <p class="t-lead audience-sentence">{{ state.preview.description.sentence }}</p>
+        <ul class="audience-conditions t-body">
+          <li v-for="(line, i) in state.preview.description.conditions" :key="i">{{ line }}</li>
+        </ul>
+        <dl class="audience-counts">
+          <UiFigure label="SMS" :value="counts.format(state.preview.counts.sms)" unit="kişi">
+            izinli, telefonu kayıtlı
+          </UiFigure>
+          <UiFigure label="E-posta" :value="counts.format(state.preview.counts.email)" unit="kişi">
+            izinli, e-postası kayıtlı
+          </UiFigure>
+        </dl>
+        <div class="audience-meta t-sm t-muted">
+          <p v-if="state.preview.as_of">
+            {{ dateTime(state.preview.as_of, state.preview.zone) }} itibarıyla sayıldı. Onayda
+            yeniden sayılır.
+          </p>
+          <p v-for="w in state.preview.windows ?? []" :key="w.days">
+            Son {{ w.days }} gün: {{ dateTime(w.start, state.preview.zone) }} ile
+            {{ dateTime(w.end, state.preview.zone) }} arası ({{ state.preview.zone }}).
+          </p>
+          <p v-if="state.preview.attempts > 0">
+            {{ state.preview.attempts }}. denemede doğrulandı.
+          </p>
+          <p v-else>Kayıtlı kural, şimdi yeniden sayıldı.</p>
+        </div>
+      </template>
+
+      <template v-else-if="state.kind === 'blocked'">
+        <UiBanner tone="warning" title="Brief'in bir kısmı kitle kuralına çevrilemedi">
+          <ul class="audience-unsupported">
+            <li v-for="(item, i) in state.preview.unsupported_criteria" :key="i">{{ item }}</li>
+          </ul>
+          <p>Brief'i aşağıdaki alanlarla yeniden yazın; kitle yeniden çıkarılabilir.</p>
+        </UiBanner>
+        <div class="audience-catalog-block">
+          <p class="t-label">Kullanılabilen alanlar</p>
+          <dl class="audience-catalog">
+            <div
+              v-for="f in state.preview.catalog ?? []"
+              :key="f.field"
+              class="audience-catalog-row"
+            >
+              <dt class="t-label">{{ f.label }}</dt>
+              <dd class="t-sm t-muted">{{ f.description }}</dd>
+            </div>
+          </dl>
+        </div>
+      </template>
+
+      <UiBanner v-else-if="state.kind === 'failed'" tone="danger" :title="state.message">
+        <p>Kampanya olduğu gibi kaldı. Yeniden deneyebilirsiniz.</p>
+      </UiBanner>
+    </div>
+
+    <div class="audience-actions">
+      <UiButton v-if="state.kind === 'running'" variant="ghost" @click="cancel">İptal</UiButton>
+      <UiButton v-else-if="state.kind === 'idle'" variant="primary" @click="run"
+        >Kitleyi çıkar</UiButton
+      >
+      <UiButton v-else-if="state.kind === 'blocked'" variant="primary" @click="emit('editBrief')"
+        >Brief'i düzenle</UiButton
+      >
+      <UiButton v-else-if="state.kind !== 'loading'" icon="refresh-cw" @click="run"
+        >Kitleyi yeniden çıkar</UiButton
+      >
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.audience-panel {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.audience-live {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.audience-intro,
+.audience-sentence {
+  max-width: var(--measure);
+}
+
+.audience-running {
+  display: flex;
+  gap: var(--space-3);
+  align-items: baseline;
+}
+
+.audience-conditions,
+.audience-unsupported {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: var(--space-6);
+}
+
+.audience-counts {
+  max-width: var(--measure);
+  margin: 0;
+}
+
+.audience-meta {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.audience-catalog-block {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.audience-catalog {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.audience-catalog-row {
+  align-items: baseline;
+  display: grid;
+  grid-template-columns: var(--label-width) 1fr;
+  gap: var(--space-4);
+}
+
+.audience-catalog-row dd {
+  margin: 0;
+}
+
+.audience-actions {
+  display: flex;
+  gap: var(--space-3);
+}
+</style>

@@ -1,6 +1,6 @@
-// Command seed loads the deterministic seed data and exits. In slice 0 it is a job
-// skeleton: it checks that the migrations are current and loads nothing yet. Slice 1
-// adds the 5,000 users and the re-anchoring (FR-SEED-01).
+// Command seed loads the deterministic seed data on the first start, re-anchors the
+// event times on every later start (FR-SEED-01), and exits. It runs after migrate and
+// before the api and the worker (compose.yaml).
 package main
 
 import (
@@ -11,8 +11,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/clock"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/config"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/obs"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/seed"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/store"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/store/migrate"
 )
@@ -48,6 +50,15 @@ func run() int {
 		logger.Error("the migrations are not current; run migrate first", "error", err)
 		return 1
 	}
-	logger.Info("seed: nothing to load yet; slice 1 adds the users (FR-SEED-01)")
+	res, err := seed.Load(ctx, pool, seed.DefaultRNGSeed, clock.System{}.Now())
+	if err != nil {
+		logger.Error("loading the seed", "error", err)
+		return 1
+	}
+	if res.Loaded {
+		logger.Info("seed loaded", "users", res.Users)
+	} else {
+		logger.Info("seed already loaded; event times re-anchored", "users", res.Users, "shift", res.Shift.String())
+	}
 	return 0
 }
