@@ -1,0 +1,375 @@
+package llm_test
+
+// These tests run the repair loop over the real Anthropic adapter and an httptest
+// server, so they count HTTP requests: what the SDK retries inside an attempt, and what
+// the loop starts as a new attempt (FR-LLM-01, FR-LLM-03, FR-CNT-08, NFR-REL-05). No test
+// here needs a key or a network.
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/clock"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/config"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm/anthropic"
+)
+
+// reply is one scripted HTTP answer.
+type reply struct {
+	status int
+	// text is the model text of a 200 answer.
+	text string
+}
+
+func answer(text string) reply { return reply{status: http.StatusOK, text: text} }
+func httpErr(code int) reply   { return reply{status: code} }
+
+// llmServer plays one reply per request, in order; once the script is used up it
+// repeats the last reply. It counts the requests and keeps their retry counts.
+type llmServer struct {
+	*httptest.Server
+	mu         sync.Mutex
+	script     []reply
+	retryCount []string
+	served200  int
+}
+
+func newLLMServer(t *testing.T, script ...reply) *llmServer {
+	t.Helper()
+	s := &llmServer{script: script}
+	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		n := len(s.retryCount)
+		s.retryCount = append(s.retryCount, r.Header.Get("X-Stainless-Retry-Count"))
+		rep := s.script[min(n, len(s.script)-1)]
+		if rep.status == http.StatusOK {
+			s.served200++
+		}
+		s.mu.Unlock()
+
+		w.Header().Set("Content-Type", "application/json")
+		if rep.status != http.StatusOK {
+			// A millisecond of backoff instead of the SDK's half second.
+			w.Header().Set("Retry-After-Ms", "1")
+			w.WriteHeader(rep.status)
+			_, _ = w.Write([]byte(`{"type":"error","error":{"type":"api_error","message":"BODY-SENTINEL"}}`))
+			return
+		}
+		body, err := json.Marshal(map[string]any{
+			"id": "msg_test", "type": "message", "role": "assistant", "model": "claude-opus-5-5",
+			"content":     []any{map[string]any{"type": "text", "text": rep.text}},
+			"stop_reason": "end_turn", "stop_sequence": nil,
+			"usage": map[string]any{"input_tokens": 10, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0},
+		})
+		if err != nil {
+			t.Errorf("marshal: %v", err)
+		}
+		_, _ = w.Write(body)
+	}))
+	t.Cleanup(s.Close)
+	return s
+}
+
+func (s *llmServer) requests() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.retryCount)
+}
+
+func (s *llmServer) retryCounts() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.retryCount...)
+}
+
+func (s *llmServer) billed() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.served200
+}
+
+// httpHarness is a Generator over the real adapter.
+type httpHarness struct {
+	gen  *llm.Generator
+	logs *bytes.Buffer
+}
+
+func newHTTPHarness(t *testing.T, baseURL string, retries int, stageTimeout time.Duration) *httpHarness {
+	t.Helper()
+	clk := clock.System{}
+	client, err := anthropic.New(anthropic.Options{
+		APIKey:     config.NewSecret("test-key-that-no-service-accepts"),
+		MaxRetries: retries,
+		Clock:      clk,
+		BaseURL:    baseURL,
+	})
+	if err != nil {
+		t.Fatalf("anthropic.New: %v", err)
+	}
+	logs := &bytes.Buffer{}
+	gen, err := llm.NewGenerator(llm.Options{
+		Client:       client,
+		Clock:        clk,
+		Logger:       slog.New(slog.NewJSONHandler(logs, nil)),
+		StageTimeout: stageTimeout,
+	})
+	if err != nil {
+		t.Fatalf("NewGenerator: %v", err)
+	}
+	return &httpHarness{gen: gen, logs: logs}
+}
+
+// rejectAll finds a problem with every answer except {"n":3}, and counts the answers.
+type rejectAll struct{ calls atomic.Int32 }
+
+func (v *rejectAll) validate(raw []byte) []llm.FieldError {
+	v.calls.Add(1)
+	if string(raw) == `{"n":3}` {
+		return nil
+	}
+	return []llm.FieldError{{Field: "n", Message: "n must be 3"}}
+}
+
+// Covers: FR-LLM-01
+func TestGeneration_HTTPRequestsPerStageAreBounded(t *testing.T) {
+	for _, retries := range []int{0, 1, 2, 3} {
+		bound := llm.MaxAttempts * (1 + retries)
+
+		t.Run(fmt.Sprintf("worst case with %d retries", retries), func(t *testing.T) {
+			// Every attempt is retried to its limit and then answers with a bad answer:
+			// 429 or 5xx on each try but the last, then a 200 that the validator rejects.
+			var script []reply
+			for range llm.MaxAttempts {
+				for r := range retries {
+					script = append(script, httpErr([]int{http.StatusServiceUnavailable, http.StatusTooManyRequests, 529}[r%3]))
+				}
+				script = append(script, answer(`{"n":0}`))
+			}
+			srv := newLLMServer(t, script...)
+			v := &rejectAll{}
+			h := newHTTPHarness(t, srv.URL, retries, time.Minute)
+
+			res, err := h.gen.Generate(context.Background(), newTask(llm.StageContent, v.validate))
+			if llm.CodeOf(err) != llm.CodeGenerationFailed {
+				t.Fatalf("error = %v, want generation_failed", err)
+			}
+			if got := srv.requests(); got != bound {
+				t.Errorf("the stage made %d HTTP requests, want exactly the bound 3 × (1 + %d) = %d", got, retries, bound)
+			}
+			// At most three answers are billed, whatever the retries did.
+			if got := srv.billed(); got != llm.MaxAttempts || len(res.Attempts) != llm.MaxAttempts || int(v.calls.Load()) != llm.MaxAttempts {
+				t.Errorf("%d answers, %d attempts, %d validations; want %d of each", got, len(res.Attempts), v.calls.Load(), llm.MaxAttempts)
+			}
+		})
+
+		t.Run(fmt.Sprintf("an LLM that keeps failing with %d retries", retries), func(t *testing.T) {
+			// Nothing but 5xx. The stage stops after one attempt's retries; it does not
+			// start a second attempt, which would exceed the bound.
+			srv := newLLMServer(t, httpErr(http.StatusServiceUnavailable))
+			h := newHTTPHarness(t, srv.URL, retries, time.Minute)
+
+			_, err := h.gen.Generate(context.Background(), newTask(llm.StageContent, (&rejectAll{}).validate))
+			if llm.CodeOf(err) != llm.CodeUnavailable {
+				t.Fatalf("error = %v, want llm_unavailable", err)
+			}
+			if got := srv.requests(); got != 1+retries || got > bound {
+				t.Errorf("the stage made %d HTTP requests, want %d (one attempt's retries)", got, 1+retries)
+			}
+		})
+	}
+}
+
+// Covers: FR-LLM-03
+func TestGeneration_TimeoutReturnsControlledError(t *testing.T) {
+	var served atomic.Int32
+	hang := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		served.Add(1)
+		// The server notices a client that went away only after the request body has
+		// been read, so read it, or Close would wait for this handler forever.
+		_, _ = io.Copy(io.Discard, r.Body)
+		<-r.Context().Done() // the model never answers; the client gives up
+	}))
+	t.Cleanup(hang.Close)
+	h := newHTTPHarness(t, hang.URL, 2, time.Minute)
+	v := &rejectAll{}
+
+	task := newTask(llm.StageAudience, v.validate)
+	task.AttemptTimeout = 150 * time.Millisecond
+	res, err := h.gen.Generate(context.Background(), task)
+
+	if got := llm.CodeOf(err); got != llm.CodeTimeout {
+		t.Fatalf("error code = %q (%v), want %q", got, err, llm.CodeTimeout)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("the error does not wrap context.DeadlineExceeded: %v", err)
+	}
+	// A timeout ends the stage: one attempt, one request, nothing validated, no output.
+	if len(res.Attempts) != 1 || res.Attempts[0].Outcome != llm.OutcomeError || res.Attempts[0].Reason != llm.ReasonTimeout {
+		t.Errorf("attempts = %+v", res.Attempts)
+	}
+	if served.Load() != 1 || v.calls.Load() != 0 || res.Output != nil {
+		t.Errorf("%d requests, %d validations, output %q", served.Load(), v.calls.Load(), res.Output)
+	}
+}
+
+// Covers: FR-LLM-03
+func TestGeneration_SDKRetriesShareTheAttemptDeadline(t *testing.T) {
+	// Every request fails with 529 and asks the SDK to wait 300 ms. With 2 retries and a
+	// 500 ms attempt deadline: the first request is at 0 ms, the first retry at 300 ms,
+	// and the second retry would be at 600 ms. If each retry had a deadline of its own,
+	// it would be sent. Under one deadline for the attempt it is not.
+	var served atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		served.Add(1)
+		w.Header().Set("Retry-After-Ms", "300")
+		w.WriteHeader(529)
+		_, _ = w.Write([]byte(`{"type":"error","error":{"type":"overloaded_error","message":"overloaded"}}`))
+	}))
+	t.Cleanup(srv.Close)
+	h := newHTTPHarness(t, srv.URL, 2, time.Minute)
+
+	task := newTask(llm.StageContent, (&rejectAll{}).validate)
+	task.AttemptTimeout = 500 * time.Millisecond
+	res, err := h.gen.Generate(context.Background(), task)
+
+	if got := llm.CodeOf(err); got != llm.CodeTimeout {
+		t.Fatalf("error code = %q (%v), want %q: the retries ran out of the attempt's time", got, err, llm.CodeTimeout)
+	}
+	if got := served.Load(); got != 2 {
+		t.Errorf("the server saw %d requests, want 2: the third try is past the deadline", got)
+	}
+	if len(res.Attempts) != 1 {
+		t.Errorf("%d attempts; the SDK's retries must not start repair attempts", len(res.Attempts))
+	}
+}
+
+// Covers: FR-CNT-08
+func TestGeneration_TransportErrorsDoNotConsumeRepairAttempts(t *testing.T) {
+	// Attempt 1 has two failed tries (529, 429) before its answer; attempt 2 has one
+	// (500). Three transport errors in all. Three repair attempts are still available,
+	// and the third answer is the valid one.
+	srv := newLLMServer(t,
+		httpErr(529), httpErr(http.StatusTooManyRequests), answer(`{"n":1}`),
+		httpErr(http.StatusInternalServerError), answer(`{"n":2}`),
+		answer(`{"n":3}`),
+	)
+	v := &rejectAll{}
+	h := newHTTPHarness(t, srv.URL, 2, time.Minute)
+
+	res, err := h.gen.Generate(context.Background(), newTask(llm.StageContent, v.validate))
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	if string(res.Output) != `{"n":3}` {
+		t.Errorf("Output = %q, want the third answer", res.Output)
+	}
+	if len(res.Attempts) != 3 || v.calls.Load() != 3 {
+		t.Errorf("%d attempts and %d validations, want 3 of each", len(res.Attempts), v.calls.Load())
+	}
+	// The SDK numbers its retries; each attempt starts again at 0.
+	want := []string{"0", "1", "2", "0", "1", "0"}
+	if got := srv.retryCounts(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("retry counts of the 6 requests = %v, want %v", got, want)
+	}
+}
+
+// Covers: NFR-REL-05
+func TestGeneration_LLMUnavailableReturnsControlledError(t *testing.T) {
+	check := func(t *testing.T, res llm.Result, err error, v *rejectAll, wantReason llm.Reason) {
+		t.Helper()
+		if got := llm.CodeOf(err); got != llm.CodeUnavailable {
+			t.Fatalf("error code = %q (%v), want %q", got, err, llm.CodeUnavailable)
+		}
+		if res.Output != nil || v.calls.Load() != 0 {
+			t.Errorf("output %q, %d validations; nothing may be produced", res.Output, v.calls.Load())
+		}
+		if len(res.Attempts) != 1 || res.Attempts[0].Outcome != llm.OutcomeError || res.Attempts[0].Reason != wantReason {
+			t.Errorf("attempts = %+v, want one error attempt with reason %s", res.Attempts, wantReason)
+		}
+	}
+
+	t.Run("5xx on every try", func(t *testing.T) {
+		srv := newLLMServer(t, httpErr(http.StatusServiceUnavailable))
+		v := &rejectAll{}
+		h := newHTTPHarness(t, srv.URL, 2, time.Minute)
+		res, err := h.gen.Generate(context.Background(), newTask(llm.StageAudience, v.validate))
+		check(t, res, err, v, llm.ReasonUnavailable)
+
+		apiErr, ok := errors.AsType[*llm.APIError](err)
+		if !ok || apiErr.Status != http.StatusServiceUnavailable {
+			t.Errorf("the error does not carry the HTTP status: %v", err)
+		}
+		if bytes.Contains([]byte(err.Error()), []byte("BODY-SENTINEL")) || bytes.Contains(h.logs.Bytes(), []byte("BODY-SENTINEL")) {
+			t.Errorf("the response body reached the error or the log: %v", err)
+		}
+		if srv.requests() != 3 {
+			t.Errorf("%d requests, want the first and 2 retries", srv.requests())
+		}
+	})
+
+	t.Run("nothing is listening", func(t *testing.T) {
+		dead := httptest.NewServer(http.NotFoundHandler())
+		url := dead.URL
+		dead.Close()
+		v := &rejectAll{}
+		h := newHTTPHarness(t, url, 0, time.Minute)
+		res, err := h.gen.Generate(context.Background(), newTask(llm.StageAudience, v.validate))
+		check(t, res, err, v, llm.ReasonUnavailable)
+	})
+
+	t.Run("the connection is dropped", func(t *testing.T) {
+		var served atomic.Int32
+		drop := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			served.Add(1)
+			conn, _, err := w.(http.Hijacker).Hijack()
+			if err == nil {
+				_ = conn.Close()
+			}
+		}))
+		t.Cleanup(drop.Close)
+		v := &rejectAll{}
+		h := newHTTPHarness(t, drop.URL, 0, time.Minute)
+		res, err := h.gen.Generate(context.Background(), newTask(llm.StageContent, v.validate))
+		check(t, res, err, v, llm.ReasonUnavailable)
+		if served.Load() != 1 {
+			t.Errorf("%d requests, want 1 with no retries", served.Load())
+		}
+	})
+
+	t.Run("a rejected request is not retried", func(t *testing.T) {
+		srv := newLLMServer(t, httpErr(http.StatusUnauthorized))
+		v := &rejectAll{}
+		h := newHTTPHarness(t, srv.URL, 2, time.Minute)
+		res, err := h.gen.Generate(context.Background(), newTask(llm.StageContent, v.validate))
+		check(t, res, err, v, llm.ReasonRequestRejected)
+		if srv.requests() != 1 {
+			t.Errorf("%d requests, want 1: a 401 is not retried", srv.requests())
+		}
+	})
+
+	// A server that comes back: the same generator works once the LLM is up again.
+	t.Run("the LLM comes back", func(t *testing.T) {
+		srv := newLLMServer(t, httpErr(http.StatusServiceUnavailable), httpErr(http.StatusServiceUnavailable), httpErr(http.StatusServiceUnavailable), answer(`{"n":3}`))
+		v := &rejectAll{}
+		h := newHTTPHarness(t, srv.URL, 2, time.Minute)
+		if _, err := h.gen.Generate(context.Background(), newTask(llm.StageContent, v.validate)); llm.CodeOf(err) != llm.CodeUnavailable {
+			t.Fatalf("first stage: %v, want llm_unavailable", err)
+		}
+		res, err := h.gen.Generate(context.Background(), newTask(llm.StageContent, v.validate))
+		if err != nil || string(res.Output) != `{"n":3}` {
+			t.Errorf("second stage: output %q, error %v", res.Output, err)
+		}
+	})
+}
