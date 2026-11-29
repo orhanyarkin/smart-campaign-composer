@@ -228,6 +228,11 @@ func TestConfig_RejectsUnsupportedModelOrEffort(t *testing.T) {
 		"attempt timeout is not a time": {"LLM_AUDIENCE_TIMEOUT", "forever"},
 		"zero attempt timeout":          {"LLM_CONTENT_TIMEOUT", "0s"},
 		"zero stage timeout":            {"LLM_STAGE_TIMEOUT", "0s"},
+		"attempt timeout above 10 min":  {"LLM_AUDIENCE_TIMEOUT", "10m1s"},
+		"content timeout above 10 min":  {"LLM_CONTENT_TIMEOUT", "11m"},
+		"stage timeout above 30 min":    {"LLM_STAGE_TIMEOUT", "31m"},
+		"display zone that is no zone":  {"DISPLAY_TZ", "Mars/Olympus"},
+		"display zone Local":            {"DISPLAY_TZ", "Local"},
 	}
 	for name, kv := range cases {
 		t.Run(name, func(t *testing.T) {

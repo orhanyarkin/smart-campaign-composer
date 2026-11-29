@@ -33,6 +33,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/campaigns/{id}", a.get)
 	mux.HandleFunc("PUT /api/campaigns/{id}/brief", a.updateBrief)
 	mux.HandleFunc("POST /api/campaigns/{id}/audience", a.audience)
+	mux.HandleFunc("GET /api/campaigns/{id}/audience", a.showAudience)
 	mux.HandleFunc("GET /api/segment/catalog", a.catalog)
 }
 
@@ -158,6 +159,8 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpapi.WriteError(w, http.StatusConflict, "campaign_approved", "Onaylanmış bir kampanya değiştirilemez.", nil)
 	case errors.Is(err, ErrBriefChanged):
 		httpapi.WriteError(w, http.StatusConflict, "brief_changed", "Brief bu sırada değişti; kitleyi yeniden çıkarın.", nil)
+	case errors.Is(err, ErrNoAudience):
+		httpapi.WriteError(w, http.StatusNotFound, "no_audience", "Bu kampanyanın henüz bir kitle kuralı yok.", nil)
 	case errors.Is(err, ErrKeyReused):
 		httpapi.WriteError(w, http.StatusConflict, "idempotency_key_reused", "Bu Idempotency-Key başka bir brief ile kullanılmış.", nil)
 	default:
@@ -171,7 +174,10 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 		case llm.CodeUnavailable:
 			httpapi.WriteError(w, http.StatusServiceUnavailable, string(llm.CodeUnavailable), "Claude'a şu an ulaşılamıyor.", attempts)
 		case llm.CodeCanceled:
-			// The client went away (İptal); there is nobody to answer.
+			// The client went away (İptal); there is nobody to answer. The status is the one
+			// nginx logs for that case, so the access log and the metrics do not count the
+			// cancel as a success.
+			w.WriteHeader(statusClientClosedRequest)
 			a.Logger.InfoContext(r.Context(), "request canceled by the client", "request_id", httpapi.RequestID(r.Context()))
 		default:
 			httpapi.InternalError(w, r, a.Logger, err)
@@ -183,4 +189,18 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 func (a *API) withLimits(c Campaign) Campaign {
 	c.AudienceStageSeconds = int(a.Audience.StageTimeout / time.Second)
 	return c
+}
+
+// statusClientClosedRequest is the status nginx logs when the client closes the
+// connection before the answer (it is not in the HTTP standard).
+const statusClientClosedRequest = 499
+
+func (a *API) showAudience(w http.ResponseWriter, r *http.Request) {
+	p, err := a.Audience.Show(r.Context(), r.PathValue("id"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	p.Campaign = a.withLimits(p.Campaign)
+	httpapi.WriteJSON(w, http.StatusOK, p)
 }

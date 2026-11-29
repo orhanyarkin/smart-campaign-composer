@@ -121,7 +121,7 @@ func compile(r Rule, now time.Time) (string, []any, error) {
 // arguments returns a condition's bound values in the order its fragment uses them.
 func arguments(c Condition, now, today time.Time) ([]any, error) {
 	missing := fmt.Errorf("%w: %s %s lacks a parameter", ErrNotCompilable, c.Field, c.Op)
-	bornBy := func(years int) time.Time { return today.AddDate(-years, 0, 0) }
+	bornBy := func(years int) time.Time { return yearsBefore(today, years) }
 	switch {
 	case c.Field == FieldCity && c.Op == OpEq:
 		if c.Value == nil {
@@ -157,7 +157,7 @@ func arguments(c Condition, now, today time.Time) ([]any, error) {
 		if *c.WithinDays < MinWithinDays || *c.WithinDays > MaxWithinDays {
 			return nil, fmt.Errorf("%w: within_days %d is out of range", ErrNotCompilable, *c.WithinDays)
 		}
-		from := now.Add(-time.Duration(*c.WithinDays) * 24 * time.Hour)
+		from, _ := Window(now, *c.WithinDays)
 		values := []any{string(c.Field), from, now}
 		if c.Op == OpAtLeast {
 			values = append(values, *c.Count)
@@ -192,4 +192,22 @@ func CountAudience(ctx context.Context, db Querier, r Rule, now time.Time) (Coun
 		return Counts{}, fmt.Errorf("counting the audience: %w", err)
 	}
 	return c, nil
+}
+
+// Window is the rolling window of within_days days at now: [now - days*24h, now], both
+// ends included (FR-AUD-06). The compiler counts with it and the preview shows it, so
+// the two cannot drift apart.
+func Window(now time.Time, days int) (start, end time.Time) {
+	return now.Add(-time.Duration(days) * 24 * time.Hour), now
+}
+
+// yearsBefore is the same calendar day years earlier, at midnight UTC. On 29 February
+// it gives 28 February of a year without that day, where time.AddDate would roll over
+// to 1 March and count someone a day early.
+func yearsBefore(day time.Time, years int) time.Time {
+	y, m, d := day.Year()-years, day.Month(), day.Day()
+	if last := time.Date(y, m+1, 0, 0, 0, 0, 0, time.UTC).Day(); d > last {
+		d = last
+	}
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }

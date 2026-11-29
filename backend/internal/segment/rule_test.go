@@ -210,6 +210,13 @@ func TestSegmentRule_RejectsTooManyConditionsOrValues(t *testing.T) {
 		r.UnsupportedCriteria[i] = "gelir"
 	}
 	wantInvalid(t, r, "unsupported_criteria")
+	// A NUL cannot be stored, and a bidirectional override would show other text than it
+	// holds; both are rejected.
+	for _, s := range []string{"gelir\x00", "\u202egelir", "satır\nsonu"} {
+		r = rule(cityIn("İstanbul"))
+		r.UnsupportedCriteria = []string{s}
+		wantInvalid(t, r, "unsupported_criteria[0]")
+	}
 }
 
 // Covers: FR-AUD-02

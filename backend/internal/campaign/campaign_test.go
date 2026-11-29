@@ -183,7 +183,7 @@ func wantError(t *testing.T, rec *httptest.ResponseRecorder, status int, code st
 // Covers: FR-BRF-01
 func TestCreateCampaign_RejectsEmptyOrOverlongBrief(t *testing.T) {
 	h := newHarness(t, options{})
-	for i, brief := range []string{"", "   \n\t ", strings.Repeat("ğ", campaign.MaxBriefRunes+1)} {
+	for i, brief := range []string{"", "   \n\t ", strings.Repeat("ğ", campaign.MaxBriefRunes+1), "a\x00b", "\u202eİstanbul"} {
 		rec := h.do(t.Context(), http.MethodPost, "/api/campaigns", briefJSON(brief), "Idempotency-Key", "k"+string(rune('a'+i)))
 		wantError(t, rec, http.StatusUnprocessableEntity, "invalid_brief")
 	}
@@ -399,9 +399,14 @@ func TestAudience_CancelStopsLLMCallAndKeepsCampaignDraft(t *testing.T) {
 	defer stop()
 	// The scripted call blocks until its context ends; if the cancel did not reach it,
 	// Within fails the test instead of hanging.
+	var rec *httptest.ResponseRecorder
 	llmtest.Within(t, 5*time.Second, "the client's cancel did not stop the LLM call", func(context.Context) {
-		h.do(ctx, http.MethodPost, "/api/campaigns/"+c.ID+"/audience", "")
+		rec = h.do(ctx, http.MethodPost, "/api/campaigns/"+c.ID+"/audience", "")
 	})
+	// The access log and the metrics see 499 (client closed request), not a success.
+	if rec.Code != 499 {
+		t.Errorf("a cancelled run answered %d, want 499", rec.Code)
+	}
 
 	got := decode[campaign.Campaign](t, h.do(t.Context(), http.MethodGet, "/api/campaigns/"+c.ID, ""))
 	if got.Status != campaign.Draft || got.Rule != nil {

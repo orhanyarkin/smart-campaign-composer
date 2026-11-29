@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -67,8 +68,18 @@ var (
 // CleanBrief trims the brief and checks its length (FR-BRF-01).
 func CleanBrief(brief string) (string, error) {
 	brief = strings.TrimSpace(brief)
-	if n := utf8.RuneCountInString(brief); n == 0 || n > MaxBriefRunes || !utf8.ValidString(brief) {
+	if n := utf8.RuneCountInString(brief); n == 0 || n > MaxBriefRunes {
 		return "", ErrInvalidBrief
+	}
+	for _, r := range brief {
+		// Line breaks and tabs are text; other control characters (NUL cannot even be
+		// stored) and format characters such as a bidirectional override are not. The
+		// joiners stay, since emoji sequences use them.
+		switch {
+		case r == '\n' || r == '\r' || r == '\t' || r == '‌' || r == '‍':
+		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r):
+			return "", ErrInvalidBrief
+		}
 	}
 	return brief, nil
 }
@@ -92,7 +103,9 @@ func scan(row pgx.Row) (Campaign, error) {
 		// The stored rule was validated before it was saved; decode it strictly anyway.
 		r, err := segment.Decode(rule)
 		if err != nil {
-			return Campaign{}, fmt.Errorf("campaign %s: stored rule: %w", c.ID, err)
+			// Only validated rules are stored; the decoder's text is left out, since it can
+			// repeat a key the model wrote.
+			return Campaign{}, fmt.Errorf("campaign %s: the stored rule does not decode", c.ID)
 		}
 		c.Rule = &r
 	}

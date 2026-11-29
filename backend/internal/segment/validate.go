@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -134,8 +135,8 @@ func Validate(r Rule, cat Catalog) []FieldError {
 		add("unsupported_criteria", "must list at most "+strconv.Itoa(MaxUnsupported)+" criteria")
 	}
 	for i, s := range r.UnsupportedCriteria {
-		if n := utf8.RuneCountInString(strings.TrimSpace(s)); n == 0 || n > MaxUnsupportedRunes {
-			add("unsupported_criteria["+strconv.Itoa(i)+"]", "must be 1 to "+strconv.Itoa(MaxUnsupportedRunes)+" characters")
+		if n := utf8.RuneCountInString(strings.TrimSpace(s)); n == 0 || n > MaxUnsupportedRunes || !plainText(s) {
+			add("unsupported_criteria["+strconv.Itoa(i)+"]", "must be 1 to "+strconv.Itoa(MaxUnsupportedRunes)+" characters of plain text")
 		}
 	}
 	return errs
@@ -210,19 +211,18 @@ func opNames(ops map[Op]params) []Op {
 }
 
 // opList is opNames as text, for an error message: "at_least, none".
-
 func opList(ops map[Op]params) string {
+	return strings.Join(toStrings(opNames(ops)), ", ")
+}
 
-	names := opNames(ops)
-
-	out := make([]string, len(names))
-
-	for i, op := range names {
-
-		out[i] = string(op)
-
+// plainText reports whether s holds no control or format character, such as NUL or a
+// bidirectional override: such text cannot go into Postgres text or jsonb (NUL), or
+// would show differently from what it says.
+func plainText(s string) bool {
+	for _, r := range s {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return false
+		}
 	}
-
-	return strings.Join(out, ", ")
-
+	return true
 }

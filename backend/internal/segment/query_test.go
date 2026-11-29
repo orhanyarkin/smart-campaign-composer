@@ -253,3 +253,20 @@ func deref(p *int) any {
 	}
 	return *p
 }
+
+// Covers: FR-AUD-03
+func TestAudience_AgeOnLeapDayCountsWholeYears(t *testing.T) {
+	// On 29 February 2028 a year back is 28 February: user 3, born 28 February 1998, is
+	// 30; user 4, born 1 March 1998, is still 29. time.AddDate would land on 1 March and
+	// count user 4 as 30 a day early.
+	leapDay := time.Date(2028, 2, 29, 12, 0, 0, 0, time.UTC)
+	pool := audienceDB(t)
+	add(t, pool, user{id: 3, birthdaySet: true, born: time.Date(1998, 2, 28, 0, 0, 0, 0, time.UTC)})
+	add(t, pool, user{id: 4, birthdaySet: true, born: time.Date(1998, 3, 1, 0, 0, 0, 0, time.UTC)})
+	if got := count(t, pool, rule(segment.Condition{Field: segment.FieldAge, Op: segment.OpGte, Min: intp(30)}), leapDay); got != both(1) {
+		t.Errorf("age gte 30 on 2028-02-29: %+v, want only the user born 1998-02-28", got)
+	}
+	if got := count(t, pool, rule(segment.Condition{Field: segment.FieldAge, Op: segment.OpLte, Max: intp(29)}), leapDay); got != both(1) {
+		t.Errorf("age lte 29 on 2028-02-29: %+v, want only the user born 1998-03-01", got)
+	}
+}

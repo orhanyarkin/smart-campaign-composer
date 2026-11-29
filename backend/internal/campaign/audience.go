@@ -120,18 +120,47 @@ func (a *Audience) Run(ctx context.Context, id string) (Preview, error) {
 
 	rule, err := segment.Decode(res.Output)
 	if err != nil {
-		// The validator accepted this exact output; failing here is a bug, not bad output.
-		return Preview{}, fmt.Errorf("decoding a validated rule: %w", err)
+		// The validator accepted this exact output, so this is a bug, not bad output. The
+		// decoder's text is left out: it can repeat a key the model wrote.
+		return Preview{}, errors.New("campaign: a validated rule did not decode")
 	}
-	p := Preview{Attempts: len(res.Attempts), Zone: a.Zone.String(), UnsupportedCriteria: rule.UnsupportedCriteria}
+	p, err := a.preview(ctx, rule)
+	if err != nil {
+		return Preview{}, err
+	}
+	p.Attempts = len(res.Attempts)
+	// A blocked rule is kept for display and the campaign stays draft (FR-AUD-05).
+	p.Campaign, err = SaveAudience(ctx, a.DB, c.ID, c.BriefRevision, rule, !p.Blocked, a.Clock.Now())
+	return p, err
+}
 
+// ErrNoAudience is a campaign without a stored rule.
+var ErrNoAudience = errors.New("the campaign has no audience rule yet")
+
+// Show recounts the stored rule of campaign id at now, without the LLM, so a reloaded
+// page shows what the last run found (FR-AUD-08). Attempts is 0: the run is not repeated.
+func (a *Audience) Show(ctx context.Context, id string) (Preview, error) {
+	c, err := Get(ctx, a.DB, id)
+	if err != nil {
+		return Preview{}, err
+	}
+	if c.Rule == nil {
+		return Preview{}, ErrNoAudience
+	}
+	p, err := a.preview(ctx, *c.Rule)
+	p.Campaign = c
+	return p, err
+}
+
+// preview describes a validated rule: blocked with the catalog when it lists
+// unsupported criteria, otherwise its description, the counts per channel at now and
+// its windows in the display zone.
+func (a *Audience) preview(ctx context.Context, rule segment.Rule) (Preview, error) {
+	p := Preview{Zone: a.Zone.String(), UnsupportedCriteria: rule.UnsupportedCriteria}
 	if len(rule.UnsupportedCriteria) > 0 {
-		// Blocked: the rule is kept for display and the campaign stays draft (FR-AUD-05).
 		p.Blocked, p.Catalog = true, segment.FieldCatalog()
-		p.Campaign, err = SaveAudience(ctx, a.DB, c.ID, c.BriefRevision, rule, false, a.Clock.Now())
-		return p, err
+		return p, nil
 	}
-
 	now := a.Clock.Now().UTC().Truncate(time.Microsecond)
 	counts, err := segment.CountAudience(ctx, a.DB, rule, now)
 	if err != nil {
@@ -141,8 +170,7 @@ func (a *Audience) Run(ctx context.Context, id string) (Preview, error) {
 	p.Counts, p.Description = &counts, &desc
 	p.AsOf = now.In(a.Zone).Format(time.RFC3339)
 	p.Windows = windows(rule, now, a.Zone)
-	p.Campaign, err = SaveAudience(ctx, a.DB, c.ID, c.BriefRevision, rule, true, now)
-	return p, err
+	return p, nil
 }
 
 // validator checks one answer: strict decoding, then the whitelist (FR-AUD-01, -02). A
@@ -165,7 +193,7 @@ func validator(cat segment.Catalog) llm.Validator {
 	}
 }
 
-// windows returns each distinct event window of the rule, [now - N*24h, now], in zone.
+// windows returns each distinct event window of the rule (segment.Window), in zone.
 func windows(r segment.Rule, now time.Time, zone *time.Location) []Window {
 	var days []int
 	for _, c := range r.Conditions {
@@ -176,8 +204,8 @@ func windows(r segment.Rule, now time.Time, zone *time.Location) []Window {
 	slices.Sort(days)
 	out := make([]Window, 0, len(days))
 	for _, d := range days {
-		start := now.Add(-time.Duration(d) * 24 * time.Hour)
-		out = append(out, Window{Days: d, Start: start.In(zone).Format(time.RFC3339), End: now.In(zone).Format(time.RFC3339)})
+		start, end := segment.Window(now, d)
+		out = append(out, Window{Days: d, Start: start.In(zone).Format(time.RFC3339), End: end.In(zone).Format(time.RFC3339)})
 	}
 	return out
 }

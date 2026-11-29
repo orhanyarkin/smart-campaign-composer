@@ -201,7 +201,8 @@ by one newline.
   `channel_state`, `seed_state` (the seed's anchor, FR-SEED-01).
 - **API (planned):**
   - `POST /api/campaigns` and `PUT /api/campaigns/{id}/brief`
-  - `POST /api/campaigns/{id}/audience`
+  - `POST /api/campaigns/{id}/audience` and `GET /api/campaigns/{id}/audience` (the
+    stored rule, described and counted again without the LLM)
   - `POST /api/campaigns/{id}/content/generate` (SSE response) and
     `PUT /api/campaigns/{id}/content`
   - `POST /api/campaigns/{id}/approve`
@@ -231,7 +232,9 @@ by one newline.
 - Accept:
   - Before approval, an edit sets `draft` and discards the rule and the content.
   - After approval, an edit -> 409.
-- Tests: `TestUpdateBrief_DiscardsRuleAndContent`, `TestUpdateBrief_RejectedAfterApproval`
+- Tests: `TestUpdateBrief_DiscardsRuleAndContent`, `TestUpdateBrief_RejectedAfterApproval`,
+  `TestAudience_BriefEditedDuringRunIsNotOverwritten` (a run saves only over the brief
+  revision it started from)
 - Code: `internal/campaign`
 
 ### 6.2 Audience (FR-AUD)
@@ -280,7 +283,8 @@ by one newline.
 - Tests: `TestCompileRule_UsesOnlyWhitelistedIdentifiers`,
   `TestCompileRule_SQLTextIndependentOfValues`,
   `TestAudienceQuery_HostileValueIsBoundNotExecuted` (integration),
-  `TestAudience_AgeConditionsCountWholeYears` (integration)
+  `TestAudience_AgeConditionsCountWholeYears` (integration),
+  `TestAudience_AgeOnLeapDayCountsWholeYears` (integration)
 - Code: `internal/segment/compile.go`
 
 **FR-AUD-04 Code adds the consent filter.**
@@ -331,7 +335,8 @@ by one newline.
     formatted in `DISPLAY_TZ`.
   - Changing `DISPLAY_TZ` changes only the formatting, not the counts.
 - Tests: `TestAudiencePreview_ReturnsPerChannelCountsAndWindowInDisplayZone`,
-  `TestDisplayZone_ChangesFormattingNotCounts`
+  `TestDisplayZone_ChangesFormattingNotCounts`,
+  `TestAudienceAPI_ShowsTheStoredRuleAfterReload` (a reload recounts the stored rule)
 - Code: `internal/campaign`, `internal/config`
 
 **FR-AUD-09 Code writes the plain-Turkish rule description.**
