@@ -5,10 +5,11 @@ rule and SMS/email copy, a human approves it, and the messages go through a queu
 mock provider while a dashboard shows live status. Vue frontend, Go backend; everything
 runs in Docker.
 
-> **Status:** slice 1 (audience) is in review: a brief becomes a validated audience
-> rule, described in plain Turkish and counted per channel on 5,000 seeded users.
-> Content, approval, sending and the dashboard follow in slices 2-7. "Not done" below
-> lists every requirement that is still open.
+> **Status:** slice 2 (content) is in review: a brief becomes a validated audience
+> rule, counted per channel on 5,000 seeded users, and then an SMS and an email that
+> stream onto the screen field by field and pass the backend's checks before approval
+> opens. The eval, approval, sending and the dashboard follow in slices 3-8. "Not done"
+> below lists every requirement that is still open.
 
 - Requirements: [`docs/SPEC.md`](docs/SPEC.md) (the case brief is
   [`docs/CASE.md`](docs/CASE.md))
@@ -51,15 +52,43 @@ plain Turkish sentence with its conditions, and counts the users per channel (co
 and a contact applied). A brief that asks for something the rule cannot express, such
 as income or gender, is blocked and the screen lists the fields that can be used.
 
+"Mesajları üret" then writes the SMS and the email. The brief stays in view on the
+left; on the right the SMS, the email subject and the email body fill as Claude writes
+them, with the attempt number, the elapsed time against the 3-minute limit and
+"İptal". Each field has a counter of its worst-case length: the audience's longest
+name, the link and the legal footer included (SMS 160, subject 80). Under the SMS a
+line says how many parts it goes out in: Turkish letters cost two units with the
+Turkish character table (155 in one part, 149 per part when split), and a character
+outside the table turns the SMS into Unicode (70 and 67). These numbers come from
+3GPP TS 23.038 as Android's `GsmAlphabet.java` implements it, and Turkish networks turn
+that table on; the sources, checked 2026-11-29, are in SPEC §13 ("SMS encoding"). The
+count is information: operators may bill differently (SPEC S-10). The backend checks the copy
+before anything uses it: the JSON shape, the two variables `{{first_name}}` and
+`{{campaign_url}}`, no link of its own, every percentage, amount and date from the
+brief, the limits, and plain characters (no â, î or û, and in the SMS no typographic
+punctuation, ₺ or emoji). A rejected answer stays on screen with its problems in red
+while Claude gets them back for a second and a third attempt; "Onaya geç" opens only
+after the backend has validated the copy. A preview shows each message as the
+worst-case recipient gets it, footer included.
+
+When a generation ends without copy, the partial text is cleared and the panel says
+what happened, that nothing was saved, and what to do next: Claude could not meet the
+rules in 3 attempts (with the last problems), refused the brief, ran out of time, could
+not be reached, or the connection broke; "İptal" stops it at once. An audience whose
+longest name leaves too little room in the SMS is stopped before any call to Claude.
+
 **Demo mode.** With no API key the app uses a demo LLM. It reads the brief with keyword
 rules over a small Turkish vocabulary: city names, "son N gün/hafta/ay", sepet,
 alışveriş or satın alma, ürün görüntüleme, ages ("25-40 yaş", "30 yaş üstü"), "en az N
 kez", SMS and e-posta. It is not language understanding: a brief outside that
-vocabulary comes back as unsupported. To use Claude instead, put
-`LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` in `.env`. Then one audience run makes
-at most `3 × (1 + LLM_MAX_RETRIES)` HTTP requests, 9 by default, and gets at most 3
-billed answers, assuming that a request failing with 429, 5xx or a dropped connection
-is not billed.
+vocabulary comes back as unsupported. Its copy is a few fixed Turkish sentences around
+the brief's own percentage, amount and date, with the longest SMS variant that fits
+the audience's budget, streamed in small pieces so the screen fills the way it does
+with Claude. To use Claude instead, put `LLM_PROVIDER=anthropic` and
+`ANTHROPIC_API_KEY` in `.env`. Then one audience or content run makes at most
+`3 × (1 + LLM_MAX_RETRIES)` HTTP requests, 9 by default, and gets at most 3 billed
+answers, assuming that a request failing with 429, 5xx or a dropped connection is not
+billed.
 
 http://localhost:8080/durum shows whether the UI reaches the api through nginx, whether
 the api reaches the database, whether the migrations are current, how many users the
@@ -136,7 +165,7 @@ app refuses when `APP_ENV=production`. The API key and the password show as
 | Check | What fails it |
 |---|---|
 | gitleaks | A secret in the working tree (`ai-sessions/` included) or anywhere in the git history. The tree scan skips the local `.env` and `.env.*` files, `.env.example` included; the history scan covers every committed file. |
-| `scripts/scrub-sessions --check` | An email address or token left in a session export |
+| `scripts/scrub-sessions --check` | An email address, a token or a go.sum hash (which gitleaks reads as an API key) left in a session export |
 | govulncheck | A known vulnerability in the backend's Go modules or in the standard library it uses |
 | `npm audit --audit-level=high` | A high or critical advisory in the web dependencies |
 | Trivy (NFR-SEC-07) | A HIGH or CRITICAL vulnerability in an image compose runs: backend, web or db |
@@ -198,19 +227,6 @@ Every requirement that is still open, with the slice planned to close it
 (`docs/PLAN.md`). `scripts/trace-check` fails when an open requirement is missing from
 this list, and each slice removes its own IDs when it closes them.
 
-- FR-CNT-01 (planned: S2)
-- FR-CNT-02 (planned: S2)
-- FR-CNT-04 (planned: S2)
-- FR-CNT-05 (planned: S2)
-- FR-CNT-07 (planned: S2)
-- FR-CNT-09 (planned: S2)
-- FR-CNT-10 (planned: S2)
-- FR-CNT-12 (planned: S2)
-- FR-CNT-13 (planned: S2)
-- FR-CNT-14 (planned: S2)
-- FR-LLM-01 (planned: S2)
-- FR-LLM-02 (planned: S2)
-- NFR-SEC-01 (planned: S2)
 - EVAL-01 (planned: S3)
 - EVAL-02 (planned: S3)
 - EVAL-03 (planned: S3)

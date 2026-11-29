@@ -133,6 +133,26 @@ test_trace_check_fails_on_unknown_id_in_covers() {
 }
 
 # Covers: NFR-TST-04
+# A Go fuzz target counts as a test: named in the spec it proves its ID, and it fails
+# like any test when its comment does not cite an ID.
+test_trace_check_counts_go_fuzz_targets() {
+  new_temp_dir
+  fixture_full_coverage
+  # shellcheck disable=SC2016 # the backticks are SPEC text, not a command
+  sed -i 's/`TestThing_Works`/`TestThing_Works`, `FuzzThing_Holds`/' "$TEST_TMP/docs/SPEC.md"
+  fixture_readme
+  assert_status 1 "$trace_check" --root "$TEST_TMP"
+  assert_contains "$OUTPUT" 'FuzzThing_Holds'
+
+  fixture_go_test backend/thing_test.go FuzzThing_Holds FR-AAA-01
+  assert_status 0 "$trace_check" --root "$TEST_TMP"
+
+  fixture_go_test backend/extra_test.go FuzzExtra_NoCovers ""
+  assert_status 1 "$trace_check" --root "$TEST_TMP"
+  assert_contains "$OUTPUT" 'test "FuzzExtra_NoCovers" has no Covers: comment'
+}
+
+# Covers: NFR-TST-04
 test_trace_check_fails_on_test_without_covers() {
   new_temp_dir
   fixture_full_coverage

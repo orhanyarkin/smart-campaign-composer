@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -75,14 +76,22 @@ func run(args []string) int {
 func newHandler(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, ms []migrate.Migration, clk clock.Clock) (http.Handler, error) {
 	m := obs.NewMetrics()
 	mux := http.NewServeMux()
-	client, err := llmClient(cfg, clk)
+	client, streamer, err := llmClients(cfg, clk)
 	if err != nil {
 		return nil, err
 	}
-	api := &campaign.API{DB: pool, Clock: clk, Logger: logger, Audience: &campaign.Audience{
-		DB: pool, Clock: clk, Logger: logger, Client: client, Metrics: llm.NewMetrics(m.Registry),
-		Call: cfg.LLM.Audience, StageTimeout: cfg.LLM.StageTimeout, Zone: cfg.DisplayZone,
-	}}
+	llmMetrics := llm.NewMetrics(m.Registry)
+	api := &campaign.API{
+		DB: pool, Clock: clk, Logger: logger,
+		Audience: &campaign.Audience{
+			DB: pool, Clock: clk, Logger: logger, Client: client, Metrics: llmMetrics,
+			Call: cfg.LLM.Audience, StageTimeout: cfg.LLM.StageTimeout, Zone: cfg.DisplayZone,
+		},
+		Content: &campaign.Content{
+			DB: pool, Clock: clk, Logger: logger, Client: streamer, Metrics: llmMetrics,
+			Call: cfg.LLM.Content, StageTimeout: cfg.LLM.StageTimeout, Settings: cfg.Content.Settings(),
+		},
+	}
 	api.Register(mux)
 	obs.Register(mux, logger, m, store.ReadinessChecks(pool, ms)...)
 	httpapi.RegisterStatus(mux, logger, httpapi.Status{
@@ -94,17 +103,24 @@ func newHandler(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, ms [
 	return httpapi.Wrap(mux, logger, m, clk), nil
 }
 
-// llmClient returns the LLM for a catalog: the demo LLM by default, which needs the city
-// names of the request, or the Anthropic adapter when LLM_PROVIDER=anthropic (A-06).
-func llmClient(cfg config.Config, clk clock.Clock) (func(segment.Catalog) llm.Client, error) {
+// demoPace is the pause between the demo LLM's streamed pieces, so the copy fills the
+// screen at about the speed Claude writes it.
+const demoPace = 25 * time.Millisecond
+
+// llmClients returns the LLM of both calls: the demo LLM by default, or the Anthropic
+// adapter when LLM_PROVIDER=anthropic (A-06). The audience call gets it per catalog,
+// since the demo needs the city names; the content call streams.
+func llmClients(cfg config.Config, clk clock.Clock) (func(segment.Catalog) llm.Client, llm.Streamer, error) {
 	if cfg.LLMProvider != config.LLMAnthropic {
-		return func(cat segment.Catalog) llm.Client { return mock.NewDemo(cat.Cities) }, nil
+		demo := mock.NewDemo(nil)
+		demo.Pace = demoPace
+		return func(cat segment.Catalog) llm.Client { return mock.NewDemo(cat.Cities) }, demo, nil
 	}
 	c, err := anthropic.New(anthropic.Options{APIKey: cfg.AnthropicAPIKey, MaxRetries: cfg.LLM.MaxRetries, Clock: clk})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return func(segment.Catalog) llm.Client { return c }, nil
+	return func(segment.Catalog) llm.Client { return c }, c, nil
 }
 
 func healthcheck(ctx context.Context, addr string) int {

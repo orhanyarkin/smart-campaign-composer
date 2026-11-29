@@ -286,6 +286,71 @@ test_scrub_fix_masks_an_address_that_follows_a_token_directly() {
 }
 
 # Covers: DEL-06
+# gitleaks reads "oauth2 v0.37.0 h1:<hash>" as an API key, and the export's terminal
+# wraps a hash over two or three lines. The fake hashes are assembled here, 43 base64
+# characters and "=", like a real one.
+test_scrub_masks_go_sum_hashes_on_their_module_lines() {
+  new_temp_dir
+  local h p f="$TEST_TMP/gosum.txt"
+  h="$(repeat_char a 20)$(repeat_char B 23)="
+  # A "+" at index 24, so a wrapped line can start with a hash character "+".
+  p="$(repeat_char c 24)+$(repeat_char D 18)="
+  {
+    printf '%s\n' "      154  golang.org/x/oauth2 v0.37.0 h1:$h"
+    printf '%s\n' "      48  github.com/felixge/httpsnoop v1.0.4 h1:${h:0:24}"
+    printf '%s\n' "          ${h:24}   "
+    printf '%s\n' "      1 +github.com/prometheus/client_golang v1.25.0/go.mod h1:${h:0:30}"
+    printf '%s\n' "        +${h:30}"
+    printf '%s\n' "  1579 -      154  golang.org/x/oauth2 v0.37.0 h1:${h:0:19}"
+    printf '%s\n' "           -${h:19:12}"
+    printf '%s\n' "           ${h:31}"
+    printf '%s\n' "      9  google.golang.org/api v0.189.0-20240101-abc h1:${p:0:24}"
+    printf '%s\n' "          ${p:24}"
+    printf '%s\n' "  golang.org/x/net v0.63.0 h1:$h"
+    printf '%s\n' "    ZZZZ="
+    printf '%s\n' "         +61/go.mod h1:$h"
+    printf '%s\n' "           h1:$h"
+    printf '%s\n' "  golang.org/x/text v0.31.0 h1:${h:0:10}…"
+    printf '%s\n' "  cut off: h1:${h:0:10}…"
+    printf '%s\n' '  --font-size-h1: 1.75rem;'
+    printf '%s\n' 'a:hover, h1:hover { color: red }'
+    printf '%s\n' 'release v1.2.3 h1:'
+  } >"$f"
+  {
+    printf '%s\n' "      154  golang.org/x/oauth2 v0.37.0 h1:<go.sum-hash>"
+    printf '%s\n' "      48  github.com/felixge/httpsnoop v1.0.4 h1:<go.sum-hash>"
+    printf '%s\n' "             "
+    printf '%s\n' "      1 +github.com/prometheus/client_golang v1.25.0/go.mod h1:<go.sum-hash>"
+    printf '%s\n' "        +"
+    printf '%s\n' "  1579 -      154  golang.org/x/oauth2 v0.37.0 h1:<go.sum-hash>"
+    printf '%s\n' "           -"
+    printf '%s\n' "           "
+    printf '%s\n' "      9  google.golang.org/api v0.189.0-20240101-abc h1:<go.sum-hash>"
+    printf '%s\n' "          "
+    printf '%s\n' "  golang.org/x/net v0.63.0 h1:<go.sum-hash>"
+    printf '%s\n' "    ZZZZ="
+    printf '%s\n' "         +61/go.mod h1:<go.sum-hash>"
+    printf '%s\n' "           h1:<go.sum-hash>"
+    printf '%s\n' "  golang.org/x/text v0.31.0 h1:<go.sum-hash>…"
+    printf '%s\n' "  cut off: h1:${h:0:10}…"
+    printf '%s\n' '  --font-size-h1: 1.75rem;'
+    printf '%s\n' 'a:hover, h1:hover { color: red }'
+    printf '%s\n' 'release v1.2.3 h1:'
+  } >"$TEST_TMP/expected.txt"
+
+  assert_status 1 "$scrub" --check "$f"
+  assert_contains "$OUTPUT" "$f:1: go-sum-hash"
+  assert_contains "$OUTPUT" "$f:4: go-sum-hash"
+  assert_contains "$OUTPUT" "$f:9: go-sum-hash"
+  assert_contains "$OUTPUT" "9 findings in 1 of 1 files"
+  assert_status 0 "$scrub" --fix "$f"
+  assert_same_file "$TEST_TMP/expected.txt" "$f" "--fix did not mask exactly the go.sum hashes"
+  assert_status 0 "$scrub" --check "$f"
+  assert_status 0 "$scrub" --fix "$f"
+  assert_contains "$OUTPUT" "nothing to fix"
+}
+
+# Covers: DEL-06
 test_scrub_fix_is_idempotent_and_reports_replacements_per_changed_file() {
   new_temp_dir
   mkdir -p "$TEST_TMP/dir"

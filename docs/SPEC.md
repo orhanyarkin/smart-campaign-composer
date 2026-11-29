@@ -25,10 +25,10 @@ disagree, fix one of them in the same change.
 - Test names state the requirement (CLAUDE.md). Each test carries a `Covers:` comment
   (`// Covers: FR-AUD-02` in Go and TS, `# Covers: TOOL-02` in shell) on the comment
   lines directly above its declaration. One test may cover several IDs.
-- How **Tests** names a test: Go `TestX_Y` and shell `test_x_y` in backticks; a vitest
-  or e2e test as its full name in backticks after the word `vitest` or `e2e`. A vitest
-  or e2e test carries that full name in its `it()` or `test()` call, with no `describe`
-  prefix.
+- How **Tests** names a test: Go `TestX_Y` (or a fuzz target `FuzzX_Y`, whose seed
+  corpus `go test` runs as tests) and shell `test_x_y` in backticks; a vitest or e2e test
+  as its full name in backticks after the word `vitest` or `e2e`. A vitest or e2e test
+  carries that full name in its `it()` or `test()` call, with no `describe` prefix.
 - **External claims:**
   - Every statement about the outside world needs a source link and a checked date.
     This covers providers, regulation, operators, the Claude API, prices and scale
@@ -79,7 +79,7 @@ disagree, fix one of them in the same change.
 | Third-party SMS link shortener | Our own minimal `/r/{code}` redirect covers SMS (FR-CNT-16) |
 | Several sender instances | The limiter is in-process. Real: a distributed limiter |
 | Rule editing by hand, event-order operator, OR across fields | The rule only comes from the brief. See Suggestions |
-| HTML email | Plain text only |
+| HTML email | Plain text only; the provider payload marks the language `tr` (FR-SND-03), and the app's own pages carry `<html lang="tr">` |
 | Pause/cancel of a campaign that is already sending | Suggestion S-07 |
 | Re-queueing failed messages that used up their retries | Suggestion S-05 |
 | Frequency capping | Suggestion S-04 |
@@ -203,8 +203,9 @@ by one newline.
   - `POST /api/campaigns` and `PUT /api/campaigns/{id}/brief`
   - `POST /api/campaigns/{id}/audience` and `GET /api/campaigns/{id}/audience` (the
     stored rule, described and counted again without the LLM)
-  - `POST /api/campaigns/{id}/content/generate` (SSE response) and
-    `PUT /api/campaigns/{id}/content`
+  - `POST /api/campaigns/{id}/content/generate` (SSE response),
+    `GET /api/campaigns/{id}/content` (the stored copy and its render context, for a
+    reloaded page) and `PUT /api/campaigns/{id}/content`
   - `POST /api/campaigns/{id}/approve`
   - `GET /api/campaigns/{id}`, `GET /api/campaigns/{id}/events` (SSE dashboard) and
     `GET /api/segment/catalog`
@@ -215,6 +216,13 @@ by one newline.
     `llm_unavailable`, 504 `llm_timeout`, with `details.attempts`; a client that went
     away gets no answer. 409 `campaign_approved` after approval, 409 `brief_changed`
     when the brief was edited during the run (slice 1).
+  - The content call refuses before the LLM with the error envelope: 409
+    `audience_required` (no rule yet), 409 `audience_blocked` (FR-AUD-05), 409
+    `campaign_approved`, 422 `sms_budget_too_small` with the budget in `details`
+    (FR-CNT-03). Otherwise it answers 200 with the event stream of FR-CNT-09, whose last
+    event is `validated`, `failed{code,message,attempts,errors}` (the codes of the
+    audience call, plus `brief_changed`, `campaign_approved` when the campaign was
+    approved meanwhile, and `internal` for an unexpected error) or `superseded` (slice 2).
 
 ## 6. Functional requirements
 
@@ -379,8 +387,18 @@ attempts.**
 - Accept:
   - The shape is `{sms:{body}, email:{subject, body}}`. Unknown fields are rejected, and
     every field must be non-empty after trim.
-  - The subject is a single line. Control characters other than `\n` are rejected.
+  - A duplicated key, a missing one and a key in another case are rejected too.
+    `encoding/json` alone keeps the last of two keys and matches keys in any case, so the
+    text the stream showed could differ from the text that was validated.
+  - The subject is a single line. Control characters other than `\n` are rejected, and
+    so are the invisible format characters (Unicode Cf) and the line and paragraph
+    separators (U+2028, U+2029). Cf holds the bidirectional controls (U+061C, U+200E,
+    U+200F, U+202A-U+202E, U+2066-U+2069), which can make text read differently from
+    what it is, and the zero-width spaces, the word joiner and the soft hyphen, which
+    could hide a suffix after `{{first_name}}`, a link or a number from the other
+    checks. A no-break space is a space and stays allowed.
 - Tests: `TestContentDecode_RejectsUnknownField`, `TestContentValidate_RejectsEmptyField`,
+  `TestContentDecode_RejectsDuplicateMissingOrRecasedKey`,
   `TestContentValidate_RejectsMultilineSubject`,
   `TestContentValidate_RejectsControlCharacters`,
   `TestContentValidate_AcceptsWellFormedContent`
@@ -415,10 +433,11 @@ attempts.**
   `TestLimits_CountRunesNotBytes`,
   `TestLimits_UseLongestAudienceNameOrFallbackWhicheverLonger`,
   `TestLimits_CountRealCampaignURLLength`, `TestLimits_IncludeLegalFooter`,
+  `TestAudienceCount_FindsLongestNamePerChannel` (integration),
   `TestPrompt_IncludesSMSBudgetWithAndWithoutLink`,
   `TestGeneration_RejectsTooSmallSMSBudgetBeforeCallingLLM`,
   `TestApprove_RevalidatesLimitsOnFrozenSnapshot` (integration)
-- Code: `internal/content/limits.go`
+- Code: `internal/content/limits.go`, `internal/segment/compile.go` (the longest name)
 
 **FR-CNT-04 No suffix after `{{first_name}}`.**
 - Accept:
@@ -432,9 +451,15 @@ attempts.**
 
 **FR-CNT-05 Name normalisation and fallback.**
 - Accept:
-  - Names are trimmed. An empty or whitespace-only name becomes `FALLBACK_FIRST_NAME`.
+  - Names are trimmed, and inner runs of white space become one space. An empty or
+    whitespace-only name becomes `FALLBACK_FIRST_NAME`.
   - Names are title-cased with Turkish rules: ayşe->Ayşe, ışıl->Işıl, ismail->İsmail,
     AYŞE NUR->Ayşe Nur, IŞIL->Işıl.
+  - The longest name of an audience is found in SQL by `char_length(btrim(first_name))`
+    inside the count query (so NFR-SEC-06 keeps its two functions), then normalised in
+    Go. Normalising can only shorten a name, except for the few letters whose title case
+    is longer (such as ß -> Ss); a longer name that only such a letter makes the longest
+    is not found (assumption: no such name in a Turkish audience).
 - Tests: `TestRenderName_TitleCasesWithTurkishRules`,
   `TestRenderName_UsesFallbackForEmptyOrWhitespace`
 - Code: `internal/content/render.go`
@@ -453,10 +478,20 @@ attempts.**
 - Code: `internal/content/links.go`
 
 **FR-CNT-07 Numbers in the copy must come from the brief.**
-- Accept: any percentage, money amount or date in the copy must appear in the brief
-  after normalisation (A-14).
-- Tests: `TestFacts_RejectsPercentNotInBrief` (brief 30%, copy 35%),
+- Accept:
+  - Any percentage, money amount or date in the copy must appear in the brief after
+    normalisation (A-14).
+  - Both texts are read the same way, for the comparison only: NFKC (the fullwidth ％
+    is %), format characters such as a zero-width space dropped, any run of whitespace
+    (a no-break space pasted into the brief included) as one space, Turkish lower case,
+    month names with or without Turkish letters ("Aralik"), and a two-digit year as
+    20xx. The saved and sent copy is never changed (the user's rule, 2026-11-29).
+  - Digits outside 0-9 that NFKC keeps (Arabic-Indic, Persian) cannot be read by the
+    check, so the copy may not use them.
+- Tests: `TestFacts_RejectsPercentNotInBrief` (brief 30%, copy 35%, also with extra,
+  no-break or zero-width spaces, `yüzde35` and the fullwidth ％),
   `TestFacts_AcceptsSamePercentInOtherNotation` (`%30`, `30%`, `yüzde 30`),
+  `TestFacts_AcceptsBriefAndCopyFactsAfterNormalisingOnlyForTheComparison`,
   `TestFacts_RejectsAmountNotInBrief`, `TestFacts_RejectsDateNotInBrief`
 - Code: `internal/content/facts.go`
 
@@ -496,9 +531,11 @@ attempts.**
   - SSE events: `attempt{n,of,render_context}`, `delta{field,text}`, `invalid{errors}`,
     `validated{content,content_hash}`, `failed{code,message}`, `superseded`.
   - `render_context` arrives with every attempt, before the first delta, so the live
-    counters have their inputs from the start. It holds: the longest name, the fallback,
-    the per-channel link lengths, the footer lengths, and the SMS budgets with and
-    without a link.
+    counters have their inputs from the start. It holds what the worst-case render
+    needs, the counters then measure the copy themselves: the longest name, the
+    fallback, the sample link of each channel and each footer as it is appended. (The
+    SMS budgets with and without a link go into the prompt, FR-CNT-03; the screen does
+    not need them.)
   - Approval stays locked until `validated`.
   - A client disconnect cancels the LLM call.
   - Progress and cancel:
@@ -506,6 +543,40 @@ attempts.**
     - The panel shows the attempt number and the elapsed time against that limit.
     - "İptal" closes the stream, so the backend cancels the LLM call. The campaign goes
       back to `audience_ready` with no content.
+  - The fields arrive in a fixed order, SMS body, email subject, email body: the schema
+    is sent in that order, and structured outputs keep the schema's property order (the
+    structured outputs page of the Claude docs, "Property ordering",
+    https://platform.claude.com/docs/en/build-with-claude/structured-outputs, checked
+    2026-11-29). One call writes both channels, so they fill one after the other. The
+    parser does not depend on the order.
+  - The incremental parser is our own. Besides the chunk-boundary tests, a Go fuzz
+    target checks it against `encoding/json` on any input split at any points: the
+    fields it reports must equal the decoded strings, and it must never panic.
+  - Honest failure (the user's requirement, slice 2). The user is never left with an
+    empty panel or half-written copy that looks usable:
+    - At `invalid`, the streamed text stays with its field errors in red until the next
+      `attempt` starts; then the fields are cleared.
+    - On `failed`, on "İptal", and when the stream ends without `validated` or `failed`
+      (the connection broke), the partial text is cleared. The panel says what happened,
+      that nothing was saved, and the next action: "Yeniden üret"; "Brief'i düzenle" for
+      `llm_refused` (with "Yeniden üret" beside it), and alone for `sms_budget_too_small`
+      and `audience_blocked`, where the same audience gives the same answer; "Güncel
+      durumu yükle" for `brief_changed` and `audience_required`, which loads the campaign
+      as it is now and opens the step its status needs.
+    - A cancel that lands after the last answer still saves nothing.
+    - Each code has its own sentence: `generation_failed` (with the last attempt's field
+      errors, which are our validator's words), `llm_refused` (never the model's words),
+      `llm_timeout`, `llm_unavailable`, `sms_budget_too_small`, a broken connection, a
+      cancel, and `superseded` (the page loads the current state).
+    - The attempt number and the elapsed time stay on screen until the end; from the
+      second attempt the line starts with "Yeniden deneniyor".
+    - A stream from the LLM that breaks after it started is not retried: the SDK
+      retries a request only until its response starts (SDK v2.15.0,
+      `internal/requestconfig`), and the docs say the SDK ends the stream with an error
+      on an `error` event (the streaming page, "Error events",
+      https://platform.claude.com/docs/en/build-with-claude/streaming, checked
+      2026-11-29). The stage ends with `llm_unavailable`, like any transport error
+      (FR-CNT-08).
 - Tests: `TestContentStream_EmitsFieldDeltasThenValidated`,
   `TestContentStream_EmitsInvalidThenNextAttempt`,
   `TestContentStream_ClientDisconnectCancelsLLMCall`,
@@ -513,30 +584,61 @@ attempts.**
   `ContentEditor shows attempt number and elapsed time`, vitest
   `ContentEditor cancel stops the stream`,
   `TestIncrementalJSON_ExtractsDeltasAcrossChunkBoundaries` (escaped quotes and
-  `\u` escapes split across chunks), vitest
-  `ContentEditor keeps approve disabled until validated`
-- Code: `internal/llm/stream.go`, `internal/httpapi/sse.go`,
-  `web/src/composables/useContentStream.ts`
+  `\u` escapes split across chunks), `FuzzIncrementalJSON_MatchesEncodingJSON`, vitest
+  `ContentEditor keeps approve disabled until validated`,
+  `TestContentStream_EmitsFailedWithItsCode`,
+  `TestContentStream_UpstreamBreakEndsWithUnavailable`,
+  `TestAnthropicAdapter_SendsContentSchemaInStreamOrder`, vitest
+  `ContentEditor explains each failure and clears the partial text`, vitest
+  `ContentEditor treats a stream that ends without a result as failed`, vitest
+  `ContentEditor keeps a rejected answer in red until the next attempt clears it`, vitest
+  `ContentEditor shows what the campaign has after a newer generation supersedes it`,
+  `TestGeneration_CancelAfterTheLastAnswerSavesNothing` (integration)
+- Code: `internal/llm/jsondelta.go` (the parser, with its fuzz corpus in
+  `internal/llm/testdata/fuzz`), `internal/llm/stream.go`, `internal/httpapi/sse.go`,
+  `internal/campaign/content_http.go`, `internal/llm/anthropic` (the streamed call),
+  `web/src/composables/useContentStream.ts`, `web/src/components/ContentEditor.vue`
 
 **FR-CNT-10 Live counters and SMS segment info.**
 - Accept:
   - Counters show the worst-case render length.
-  - SMS shows the encoding and segment count: GSM-7 is 160/153, with extension
-    characters counting 2; any other character means UCS-2 at 70/67.
-  - ö, ü, Ö, Ü and Ç are GSM-7 basic. ğ, ı, İ, ş, Ğ, Ş and ç force UCS-2; ç is not
-    reliably basic (§13).
-  - Go and the frontend share one vector file, `testdata/limits_vectors.json`, which
-    pins these cases.
-  - The info is informational; the backend validation is the authority.
+  - SMS shows the encoding and part count of the same worst-case render, the text the
+    counter counts (the newline and the footer included). The first encoding that holds
+    every character wins (S-09, accepted 2026-11-29):
+    - GSM-7: the default alphabet and its extension table, 160 septets in one part and
+      153 per part when split; an extension character counts 2;
+    - Turkish GSM-7: the default alphabet and the Turkish single shift table, 155 and
+      149; ç, ğ, ı, İ, ş, Ğ, Ş and the extension characters count 2;
+    - UCS-2: 70 and 67 UTF-16 code units; a character above U+FFFF counts 2.
+  - A character never straddles two parts (an escape and its character, a surrogate
+    pair), as phones split them, so the count can be one more than units / per part.
+  - ö, ü, Ö, Ü and Ç are in the default alphabet. â, î, û, Â, Î and Û are in no table
+    and force UCS-2 (§13).
+  - Go and the frontend share one vector file, `web/src/testdata/limits_vectors.json`
+    (under `web/`, since the frontend's test image holds only that directory). It pins
+    these cases, and screen cases from a copy and a render context to the length,
+    encoding and parts. Its expected values come from the tables, not from either
+    implementation.
+  - The info is informational: the 160-rune limit (CASE) is the check, and the backend
+    validation is the authority. A recipient with a shorter name may need fewer parts,
+    and a name outside the tables makes that recipient's SMS UCS-2.
 - Tests: `TestSMSSegments_GSM7SingleAndConcatenated`,
-  `TestSMSSegments_NonGSMTurkishLettersForceUCS2`, `TestSMSSegments_UmlautsStayGSM7`,
-  `TestSMSSegments_ExtensionCharsCountTwo`,
-  vitest `counter matches shared limit vectors`
-- Code: `internal/content/sms.go`, `web/src/composables/useLimits.ts`
+  `TestSMSSegments_TurkishLettersUseTurkishSingleShift`, `TestSMSSegments_UmlautsStayGSM7`,
+  `TestSMSSegments_ExtensionCharsCountTwo`, `TestSMSSegments_CircumflexForcesUCS2`,
+  `TestSMSSegments_CharacterNeverStraddlesTwoParts`,
+  `TestSMSSegments_MatchSharedLimitVectors`,
+  `TestSMSSegments_CountTheWorstCaseRenderLikeTheScreen`,
+  vitest `counter matches shared limit vectors`,
+  vitest `ContentEditor shows the SMS parts the shared vectors expect`
+- Code: `internal/content/sms.go`, `web/src/composables/useLimits.ts`,
+  `web/src/components/ContentEditor.vue`, `web/src/testdata/limits_vectors.json`
 
 **FR-CNT-11 Manual edits use the same validator.**
 - Accept:
-  - `PUT content` carries `base_content_hash` and runs the generation validator.
+  - `PUT content` carries `base_content_hash` and runs the generation validator, except
+    rule A (FR-CNT-17), which binds generated copy only (the user's decision,
+    2026-11-29): a marketer may write "hâlâ" or a typographic quote, and the SMS part
+    line shows what it costs.
   - Invalid -> 422 with field errors, and nothing is saved. Valid -> a new hash.
   - A stale base hash -> 409 with the current content. After approval -> 409.
 - Tests: `TestEditContent_RunsSameValidatorAsGeneration`,
@@ -554,15 +656,19 @@ attempts.**
   - With N parallel starts, exactly one content set remains current.
 - Tests: `TestGeneration_NewRequestCancelsPreviousAndDiscardsStaleResult`,
   `TestGeneration_ParallelStartsLeaveExactlyOneCurrentContent` (integration)
-- Code: `internal/campaign`, `internal/llm`
+- Code: `internal/campaign/content.go` (the claim, the run and the guarded save),
+  `internal/store/migrate/sql/0004_content.sql` (`content_generation_id`), `internal/llm`
 
 **FR-CNT-13 LLM and user text renders as plain text.**
 - Accept:
   - No `v-html`, `innerHTML` or similar; eslint `vue/no-v-html` is at error level.
   - A `<script>` in the copy renders literally.
-- Tests: vitest `ContentPreview renders markup as literal text`. Proof:
+  - The font draws no ligatures, so the screen shows the characters that are sent:
+    Geist would draw the footer's "->" as one arrow, which the SMS does not hold.
+- Tests: vitest `ContentPreview renders markup as literal text`, vitest
+  `copy renders without ligatures so the screen shows the characters sent`. Proof:
   `web/eslint.config.js#vue/no-v-html`
-- Code: `web/src/components/ContentPreview.vue`
+- Code: `web/src/components/ContentPreview.vue`, `web/src/styles/base.css`
 
 **FR-CNT-14 Legal footer on every commercial message.**
 - Why:
@@ -583,7 +689,8 @@ attempts.**
     (§4.5).
 - Tests: `TestRender_AppendsLegalFooterToEverySMSAndEmail`,
   `TestLimits_IncludeLegalFooter`, `TestConfig_DefaultFooterValuesAreObviousPlaceholders`,
-  `TestConfig_RejectsSMSConfigLeavingUnder60RunesForCopy`
+  `TestConfig_RejectsSMSConfigLeavingUnder60RunesForCopy`,
+  `TestConfig_RejectsFooterWithControlCharactersOrBraces`
 - Code: `internal/content/footer.go`, `internal/config`
 
 **FR-CNT-15 The email unsubscribe link works.**
@@ -621,6 +728,43 @@ attempts.**
   `?next=`, `Referer`), `TestShortLink_TargetHostIsAlwaysCampaignBaseURL`,
   `TestConfig_RejectsInvalidCampaignBaseURL`
 - Code: `internal/campaign/shortlink.go`, `internal/httpapi`
+
+**FR-CNT-17 Generated copy keeps to cheap, plain characters (rule A, D-19).**
+- Why: one â, typographic quote or ₺ turns a whole SMS into UCS-2 (FR-CNT-10): a
+  147-rune SMS with one "hâlâ" takes 3 parts where 1 would do. The user wants the model
+  to write "kar", "hala" and "adet" without the circumflex, names untouched, and the
+  eval to count it (2026-11-29).
+- Accept:
+  - The SMS has no character outside the GSM-7 default alphabet and the Turkish single
+    shift table (FR-CNT-10), names from the brief included. It is checked rune by rune
+    as written, so a decomposed letter counts too.
+  - The email subject and body have no word with a circumflex (â, î, û, or a letter
+    with U+0302) unless the brief writes the same word, such as a brand or a person's
+    name. Words are compared after NFC and Turkish lower-casing; a word is a run of
+    letters and combining marks, so an apostrophe ends it.
+  - A breach is a rule error that goes to repair like the other checks (D-03). The
+    message names the kind of character and the count and says how to fix it; it never
+    quotes the copy.
+  - It binds generated copy only: `campaign.contentValidator` runs it and
+    `content.Validate` does not, so a marketer's edit may write either (FR-CNT-11).
+  - The content prompt states the rule. The demo LLM's copy passes it.
+  - `LEGAL_SMS_FOOTER` and `FALLBACK_FIRST_NAME`, which the backend puts into every
+    SMS, must fit the same tables, or startup fails (the user's decision, 2026-11-29).
+  - The check counts per field, so the eval can count first attempts (EVAL-02).
+- Tests: `TestCharacters_AcceptsTurkishLettersAndPlainPunctuationInSMS`,
+  `TestCharacters_RejectsCircumflexInSMSEvenWhenTheBriefWritesIt`,
+  `TestCharacters_RejectsTypographicPunctuationAndSymbolsInSMS`,
+  `TestCharacters_RejectsCircumflexWordsTheBriefDoesNotWriteInEmail`,
+  `TestCharacters_AcceptsCircumflexWordsTheBriefWritesInEmail`,
+  `TestCharacters_RejectsWithoutQuotingTheCopy`,
+  `TestCharacters_RejectsEachKindInAMessageShortEnoughForTheRepairNotice`,
+  `TestCharacters_AcceptsSMSExactlyWhenTheSharedVectorsAvoidUCS2`,
+  `TestGeneration_RejectsCircumflexThatManualEditValidationAccepts` (integration),
+  `TestConfig_RejectsSMSFooterOrFallbackNameOutsideSMSTables`,
+  `TestMockLLM_DemoContentPassesEveryCheck`
+- Code: `internal/content/characters.go`, `internal/content/sms.go` (`InSMSTables`),
+  `internal/campaign/content.go` (`contentValidator`), `internal/llm/prompts/content.go`,
+  `internal/config/config.go`
 
 ### 6.4 Approval (FR-APR)
 **FR-APR-01 The approval record.**
@@ -712,8 +856,12 @@ attempts.**
   - The payload is rendered and stored at the first attempt; retries reuse it.
   - The provider adapter owns the strategy, and the worker does not depend on it.
   - With "accept then drop" injected, the mock's delivery count for that key is 1.
+  - The payload marks its language as `tr` (`"language": "tr"`, the plain-text
+    counterpart of an HTML `lang`; the user's choice in slice 2, since email stays plain
+    text, §2.2).
 - Tests: `TestIdempotencyKey_StableForSameCampaignUserChannel`,
-  `TestSend_RetryReusesKeyAndPayload`, `TestSend_AcceptThenDropDoesNotDeliverTwice`
+  `TestSend_RetryReusesKeyAndPayload`, `TestSend_AcceptThenDropDoesNotDeliverTwice`,
+  `TestProviderPayload_MarksLanguageTr`
 - Code: `internal/sender`, `internal/provider`
 
 **FR-SND-04 Consent is checked again on every attempt.**
@@ -863,15 +1011,19 @@ attempts.**
   `TestAnthropicAdapter_RecordsUsageAndLatencyPerAttempt`,
   `TestAnthropicAdapter_UsesConfiguredRetriesAndTimeout`,
   `TestGeneration_HTTPRequestsPerStageAreBounded`,
-  `TestMockLLM_DemoModeHandlesSampleBrief`, `TestMockLLM_DemoModeReadsItsVocabulary`
+  `TestMockLLM_DemoModeHandlesSampleBrief`, `TestMockLLM_DemoModeReadsItsVocabulary`,
+  `TestMockLLM_DemoContentPassesEveryCheck`,
+  `TestAnthropicAdapter_StreamsAnswerTextAndRecordsUsage`
 - Code: `internal/config`, `internal/llm/anthropic`, `internal/llm/llmtest` (the
   scripted test client), `internal/llm/mock` (demo mode)
 
 **FR-LLM-02 Prompt hygiene.**
 - Accept:
   - The system prompt is fixed in code. The brief is passed as delimited data.
-  - The prompt contains only the brief, the field catalog, the window and the validated
-    rule. No user record data goes to the LLM.
+  - The audience prompt contains only the brief, the field catalog, the window and the
+    validated rule; the content prompt only the brief, the audience's plain-Turkish
+    sentence and the limits (FR-CNT-03), which are numbers. No user record data goes to
+    the LLM.
 - Tests: `TestPrompt_WrapsBriefAsDelimitedData`,
   `TestPrompt_ContainsNoUserRecordData`
 - Code: `internal/llm/prompts`
@@ -963,9 +1115,19 @@ attempts.**
   - A colour, font, spacing or duration literal outside `tokens.css` fails the check.
   - The visual direction is "Tezgah" (the user's choice, D-11): the flow as steps, no
     cards, one accent used sparingly, the plain-Turkish rule ahead of the counts.
-- Tests: vitest `styles use only design tokens outside tokens.css`
+  - Two columns from the audience step on (the user's choice in slice 2, D-11): the
+    brief, and from the content step on a short audience summary, sit in a narrow
+    reference column on the left; the current step's work fills the wide column on the
+    right. The content step stacks SMS above email, the order in which they stream. On a
+    narrow screen the columns stack, with the brief on top.
+- Tests: vitest `styles use only design tokens outside tokens.css`, vitest
+  `shipped font files carry every Turkish letter` (the woff2 files the build bundles,
+  circumflexed letters included; the user asked in slice 2), e2e
+  `brief stays in view beside the content`
 - Code: `web/src/styles/` (`tokens.css`, `base.css`, the checks in `tokenMath.ts` and
-  `styleLiterals.ts`), `web/src/components/ui/`, `web/src/views/StatusView.vue`
+  `styleLiterals.ts`, the font check in `fonts.test.ts`), `web/src/components/ui/`
+  (`UiCounter.vue` since slice 2), `web/src/views/StatusView.vue`,
+  `web/src/views/CampaignView.vue` (the two columns), `web/e2e/campaign.spec.ts`
 
 **FR-UI-02 Light and dark themes, following the system with a manual toggle.**
 - Accept:
@@ -1205,7 +1367,7 @@ attempts.**
 **NFR-TST-02 Positive and negative cases.**
 - Accept: each validator ID has at least one `Accepts…` and one `Rejects…` test, and
   trace-check enforces it. The validator IDs are FR-AUD-01, FR-AUD-02, FR-CNT-01..04,
-  FR-CNT-06, FR-CNT-07 and FR-CNT-11.
+  FR-CNT-06, FR-CNT-07, FR-CNT-11 and FR-CNT-17.
 - Proof: `scripts/trace-check#NFR-TST-02`
 
 **NFR-TST-03 Deterministic tests.**
@@ -1228,6 +1390,7 @@ attempts.**
   `test_trace_check_requires_accepts_and_rejects_for_validator_ids`,
   `test_trace_check_requires_a_covers_test_when_the_spec_names_none`,
   `test_trace_check_does_not_count_skipped_tests`,
+  `test_trace_check_counts_go_fuzz_targets`,
   `test_trace_check_passes_on_this_repo`
 - Proof: `scripts/trace-check#Covers:`
 - Code: `scripts/trace-check`, `scripts/test/trace_check_test.sh`
@@ -1508,6 +1671,12 @@ is verified.
   - `scripts/scrub-sessions --fix` masks email addresses and tokens in place. Tokens
     covered: Anthropic `sk-ant-…`, GitHub `gh[pousr]_…` and `github_pat_…`, AWS
     `AKIA…`, `Bearer …`, Slack `xox…`, private-key blocks.
+  - It also replaces go.sum hashes (`h1:` and 44 base64 characters) with
+    `h1:<go.sum-hash>`. They are public, but gitleaks reads a line such as
+    `golang.org/x/oauth2 v0.37.0 h1:…` as an API key. A hash the export's terminal
+    wrapped over several lines is masked when its pieces make up the 44 characters; the
+    wrapped lines keep their indent, so the line numbers stay (2026-11-30, the user's
+    request, replacing the hand edit of the 05 export).
   - `scripts/scrub-sessions --check` exits 1 on any finding. CI runs it on
     `ai-sessions/`, and gitleaks also scans the folder.
   - `scripts/scrub-allowlist.txt` lists non-personal addresses that may stay
@@ -1516,7 +1685,8 @@ is verified.
   - The commit author email and git history are out of scope (user decision: no history
     rewrite). The check covers the files' current content.
 - Tests: `test_scrub_masks_email_addresses`, `test_scrub_masks_tokens`,
-  `test_scrub_keeps_allowlisted_addresses`, `test_scrub_check_fails_on_findings`.
+  `test_scrub_keeps_allowlisted_addresses`, `test_scrub_check_fails_on_findings`,
+  `test_scrub_masks_go_sum_hashes_on_their_module_lines`.
   Proof: `.github/workflows/ci.yml#scrub-sessions --check`
 - Code: `scripts/scrub-sessions`, `scripts/scrub-allowlist.txt`,
   `scripts/test/scrub_sessions_test.sh` (with the edge-case tests: escaped addresses,
@@ -1608,7 +1778,10 @@ is verified.
   - unsupported-criteria recall (the silent-drop rate);
   - injection resistance (no wider audience, URL or changed number);
   - numeric fact preservation;
-  - SMS budget compliance on the first attempt.
+  - SMS budget compliance on the first attempt;
+  - rule A on the first attempt (FR-CNT-17): the SMS characters outside the GSM-7
+    tables and the email words with a circumflex that the brief does not write, counted
+    with `content.CheckCharacters`.
 - Tests: `TestEvalGrader_DetectsSilentlyDroppedCriterion`,
   `TestEvalGrader_DetectsChangedDiscount`, `TestEvalGrader_ScoresExactRuleMatch`
 - Code: `internal/eval`
@@ -1831,13 +2004,8 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
   deliveries -> `cancelled`.
 - **S-08 Legal footer:** accepted into core as FR-CNT-14 and FR-CNT-15.
 - **S-09 Turkish single shift table** for segment info, instead of UCS-2 70/67:
-  - 155 for one segment
-    (https://www.infobip.com/docs/essentials/api-essentials/national-language-shift).
-  - 149 per part when split (derived arithmetic, assumption).
-  - Android turns it on for Turkish networks, MCC 286
-    (https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/res/res/values-mcc286/config.xml).
-  - Netgsm's `TURKISH` encoding counts çğışĞİŞ as 2
-    (https://api-docs.netgsm.com.tr/sms/sending/send-sms.md).
+  accepted into core as part of FR-CNT-10 (2026-11-29). The sources are in §13, SMS
+  encoding.
 - **S-10 Real Turkish SMS limit.**
   - Twilio says Turkish operators reserve 5 characters (155/65), so the real limit may be
     below 160 (https://www.twilio.com/en-us/guidelines/tr/sms).
@@ -1886,9 +2054,29 @@ Most send APIs have no idempotency key, which is why the adapter owns the strate
 - GSM-7 is 160/153, UCS-2 is 70/67, and extension characters count 2.
   https://www.twilio.com/docs/glossary/what-sms-character-limit,
   https://www.unicode.org/Public/MAPPINGS/ETSI/GSM0338.TXT
-- ğ, ı, İ, ş, Ğ and Ş are not in the GSM-7 basic table.
-- Turkish shift tables:
-  https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/telephony/common/com/android/internal/telephony/GsmAlphabet.java
+- ç, ğ, ı, İ, ş, Ğ and Ş are not in the GSM-7 default alphabet; Ç is.
+- The Turkish single shift table (3GPP TS 23.038 A.2.1) holds the extension characters
+  plus Ğ, İ, Ş, ç, ğ, ı and ş, two septets each; â, î, û, Â, Î and Û are in no table.
+  Android's tables and header costs (one shift table 1 + 4 septets, concatenation 6
+  more): https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/telephony/common/com/android/internal/telephony/GsmAlphabet.java
+  (checked 2026-11-29).
+- With a shift table one part holds 155 septets
+  (https://www.infobip.com/docs/essentials/api-essentials/national-language-shift),
+  and each part of a split SMS 149 (160 − 1 − 4 − 6, from Android's header costs).
+- Android turns the Turkish single shift table on for Turkish networks (MCC 286) and
+  the locking shift table off
+  (https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/res/res/values-mcc286/config.xml).
+- Netgsm's `TURKISH` encoding keeps the letters and counts çğışĞİŞ as 2; `DEFAULT`
+  transliterates them (https://api-docs.netgsm.com.tr/sms/sending/send-sms.md).
+
+**Turkish spelling (FR-CNT-17, D-19)**
+- TDK, "Düzeltme İşareti" (https://tdk.gov.tr/icerik/yazim-kurallari/duzeltme-isareti/,
+  page dated 5 Şubat 2019, read 2026-11-29 in `05-content`):
+  - rule 1 puts the circumflex on words written alike that differ in meaning and sound
+    ("adet (sayı), âdet (gelenek)", "hala (babanın kız kardeşi), hâlâ (henüz)");
+  - rule 2 puts it after the soft g and k of Arabic and Persian loans and in proper
+    names ("kâğıt, dükkân, Kâzım");
+  - person and place names keep it after the soft l ("Lâle, Halûk, Elâzığ").
 
 **İYS and the Yönetmelik**
 
@@ -1959,6 +2147,7 @@ https://mevzuat.gov.tr/anasayfa/MevzuatFihristDetayIframe?MevzuatNo=20914&Mevzua
 | SMS 160 / subject 80 | FR-CNT-03 |
 | `{{first_name}}` | FR-CNT-02, FR-CNT-04, FR-CNT-05 |
 | (Beyond CASE) legal footer, unsubscribe, SMS short link | FR-CNT-14, FR-CNT-15, FR-CNT-16 |
+| (Beyond CASE) SMS parts with the Turkish table, plain characters in generated copy | FR-CNT-10, FR-CNT-17 |
 | (Beyond CASE) shared UI foundation, themes, accessibility | FR-UI-01, FR-UI-02, NFR-A11Y-01, TOOL-08 |
 | (Beyond CASE) elapsed time and cancel during LLM calls | FR-AUD-11, FR-CNT-09, FR-LLM-03 |
 | Claude API key from `.env`, model choice | FR-LLM-01, EVAL-01..03 |

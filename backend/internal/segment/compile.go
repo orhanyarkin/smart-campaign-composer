@@ -52,8 +52,19 @@ const (
 	EmailFilter = "u.email_consent AND u.email IS NOT NULL"
 )
 
-// countPrefix counts the rule's users per channel in one pass.
-const countPrefix = "SELECT count(*) FILTER (WHERE " + SMSFilter + "), count(*) FILTER (WHERE " + EmailFilter + ") FROM users u WHERE "
+// countPrefix counts the rule's users per channel in one pass, and finds each channel's
+// longest first name by its trimmed length, for the worst-case render of the copy
+// (FR-CNT-03). Ties go to the first name in sort order, so the answer is stable.
+// The aggregate sorts the audience's names; at the seed's size that is nothing, and a
+// much larger audience would want a top-1 query instead.
+const countPrefix = "SELECT count(*) FILTER (WHERE " + SMSFilter + "), count(*) FILTER (WHERE " + EmailFilter + "), " +
+	longestSMSName + ", " + longestEmailName + " FROM users u WHERE "
+
+const (
+	// NULL for an empty audience; the scan makes that "".
+	longestSMSName   = "(array_agg(u.first_name ORDER BY char_length(btrim(u.first_name)) DESC, u.first_name) FILTER (WHERE " + SMSFilter + "))[1]"
+	longestEmailName = "(array_agg(u.first_name ORDER BY char_length(btrim(u.first_name)) DESC, u.first_name) FILTER (WHERE " + EmailFilter + "))[1]"
+)
 
 // Query is a compiled rule: SQL text from the fragments above and its bound arguments.
 type Query struct {
@@ -172,6 +183,15 @@ func arguments(c Condition, now, today time.Time) ([]any, error) {
 type Counts struct {
 	SMS   int `json:"sms"`
 	Email int `json:"email"`
+	// Longest is the longest first name per channel, as stored, for the worst-case render
+	// of the copy (FR-CNT-03). It is user data: it never goes to the LLM (FR-LLM-02), and
+	// the API answer leaves it out.
+	Longest Names `json:"-"`
+}
+
+// Names holds one first name per channel; "" when the channel's audience is empty.
+type Names struct {
+	SMS, Email string
 }
 
 // Querier is a pool, a connection or a transaction.
@@ -188,8 +208,15 @@ func CountAudience(ctx context.Context, db Querier, r Rule, now time.Time) (Coun
 		return Counts{}, err
 	}
 	var c Counts
-	if err := db.QueryRow(ctx, q.SQL, q.Args...).Scan(&c.SMS, &c.Email); err != nil {
+	var sms, email *string
+	if err := db.QueryRow(ctx, q.SQL, q.Args...).Scan(&c.SMS, &c.Email, &sms, &email); err != nil {
 		return Counts{}, fmt.Errorf("counting the audience: %w", err)
+	}
+	if sms != nil {
+		c.Longest.SMS = *sms
+	}
+	if email != nil {
+		c.Longest.Email = *email
 	}
 	return c, nil
 }

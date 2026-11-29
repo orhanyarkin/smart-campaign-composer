@@ -5091,89 +5091,89 @@
       38          golang.org/x/sync v0.23.0 // indirect
       39          golang.org/x/sys v0.48.0 // indirect
   ⎿  Updated backend/go.sum +12 -10
-      48  github.com/felixge/httpsnoop v1.0.4 h1:NFTV2Zj1bL4mc9sqWACXbQFV
-          BBg2W3GPvqp8/ESS2Wg=
-      49  github.com/felixge/httpsnoop v1.0.4/go.mod h1:m8KPJKqk1gH5J9DgR
-          Y2ASl2lWCfGKXixSwevea8zH2U=
-      50  github.com/go-logr/logr v1.2.2/go.mod h1:jdQByPbusPIv2/zmleS9Bj
-          JVeZ6kBagPoEUsqbVz/1A=
-      51 -github.com/go-logr/logr v1.4.2 h1:6pFjapn8bFcIbiKo3XT4j/BhANplG
-         -ihG6tvd+8rYgrY=                                                
-      52 -github.com/go-logr/logr v1.4.2/go.mod h1:9T104GzyrTigFIr8wt5mBr
-         -ctHMim0Nb2HLGrmQ40KvY=                                         
-      51 +github.com/go-logr/logr v1.4.4 h1:tG4xh9yMsRCAiodLVTxyrkzSZ9+o0
-         +L1Kg/+cPVcbP/8=                                                
-      52 +github.com/go-logr/logr v1.4.4/go.mod h1:9T104GzyrTigFIr8wt5mBr
-         +ctHMim0Nb2HLGrmQ40KvY=                                         
-      53  github.com/go-logr/stdr v1.2.2 h1:hSWxHoqTgW2S2qGc0LTAI563KZ5YK
-          YRhT3MFKZMbjag=
-      54  github.com/go-logr/stdr v1.2.2/go.mod h1:mMo/vtBO5dYbehREoey6XU
-          Ky/eSumjCCveDpRre4VKE=
+      48  github.com/felixge/httpsnoop v1.0.4 h1:<go.sum-hash>
+          
+      49  github.com/felixge/httpsnoop v1.0.4/go.mod h1:<go.sum-hash>
+          
+      50  github.com/go-logr/logr v1.2.2/go.mod h1:<go.sum-hash>
+          
+      51 -github.com/go-logr/logr v1.4.2 h1:<go.sum-hash>
+         -                                                
+      52 -github.com/go-logr/logr v1.4.2/go.mod h1:<go.sum-hash>
+         -                                         
+      51 +github.com/go-logr/logr v1.4.4 h1:<go.sum-hash>
+         +                                                
+      52 +github.com/go-logr/logr v1.4.4/go.mod h1:<go.sum-hash>
+         +                                         
+      53  github.com/go-logr/stdr v1.2.2 h1:<go.sum-hash>
+          
+      54  github.com/go-logr/stdr v1.2.2/go.mod h1:<go.sum-hash>
+          
       55  github.com/golang/groupcache v0.0.0-20210331224755-41bb18bfe9da
-           h1:oI5xCqsCo564l8iNU+DwB5epxmsaqB+rhGL0m5jtYqE=
+           h1:<go.sum-hash>
      ...
-      120  github.com/yosida95/uritemplate/v3 v3.0.2/go.mod h1:ILOh0sOhIJ
-           R3+L/8afwt/kE++YT040gmv5BQTMR2HP4=
-      121  go.opencensus.io v0.24.0 h1:y73uSU6J157QMP2kn2r30vwW1A2W2WFwSC
-           GnAVxeaD0=
-      122  go.opencensus.io v0.24.0/go.mod h1:vNK8G9p7aAivkbmorf4v+7Hgx+Z
-           s0yY+0fOtgBfjQKo=
-      123 -go.opentelemetry.io/auto/sdk v1.1.0 h1:cH53jehLUN6UFLY71z+NDOi
-          -NJqDdPRaXzTel0sJySYA=                                         
-      124 -go.opentelemetry.io/auto/sdk v1.1.0/go.mod h1:3wSPjt5PWp2RhlCc
-          -mmOial7AvC4DQqZb7a7wCow3W8A=                                  
-      123 +go.opentelemetry.io/auto/sdk v1.2.1 h1:jXsnJ4Lmnqd11kwkBV2LgLo
-          +FMZKizbCi5fNZ/ipaZ64=                                         
-      124 +go.opentelemetry.io/auto/sdk v1.2.1/go.mod h1:KRTj+aOaElaLi+wW
-          +1kO/DZRXwkF4C5xPbEe3ZiIhN7Y=                                  
+      120  github.com/yosida95/uritemplate/v3 v3.0.2/go.mod h1:<go.sum-hash>
+           
+      121  go.opencensus.io v0.24.0 h1:<go.sum-hash>
+           
+      122  go.opencensus.io v0.24.0/go.mod h1:<go.sum-hash>
+           
+      123 -go.opentelemetry.io/auto/sdk v1.1.0 h1:<go.sum-hash>
+          -                                         
+      124 -go.opentelemetry.io/auto/sdk v1.1.0/go.mod h1:<go.sum-hash>
+          -                                  
+      123 +go.opentelemetry.io/auto/sdk v1.2.1 h1:<go.sum-hash>
+          +                                         
+      124 +go.opentelemetry.io/auto/sdk v1.2.1/go.mod h1:<go.sum-hash>
+          +                                  
       125  go.opentelemetry.io/contrib/instrumentation/google.golang.org/
-           grpc/otelgrpc v0.49.0 h1:4Pp6oUg3+e/6M4C0A/3kJ2VYa++dsWVTtGgLV
-           j5xtHg=
+           grpc/otelgrpc v0.49.0 h1:<go.sum-hash>
+           
       126  go.opentelemetry.io/contrib/instrumentation/google.golang.org/
-           grpc/otelgrpc v0.49.0/go.mod h1:Mjt1i1INqiaoZOMGR1RIUJN+i3ChKo
-           FRqzrRQhlkbs0=
+           grpc/otelgrpc v0.49.0/go.mod h1:<go.sum-hash>
+           
       127  go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp
-           v0.49.0 h1:jq9TW8u3so/bN+JPT166wjOI6/vQPF6Xe7nMNIltagk=
+           v0.49.0 h1:<go.sum-hash>
       128  go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp
-           v0.49.0/go.mod h1:p8pYQP+m5XfbZm9fxtSKAbM6oIllS7s2AfxrChvc7iw=
-      129 -go.opentelemetry.io/otel v1.33.0 h1:/FerN9bax5LoK51X/sI0SVYrjS
-          -E0/yUL7DpxW4K3FWw=                                            
-      130 -go.opentelemetry.io/otel v1.33.0/go.mod h1:SUUkR6csvUQl+yjReHu
-          -5uM3EtVV7MBm5FHKRlNx4I8I=                                     
-      131 -go.opentelemetry.io/otel/metric v1.33.0 h1:r+JOocAyeRVXD8lZpjd
-          -QjzMadVZp2M4WmQ+5WtEnklQ=                                     
-      132 -go.opentelemetry.io/otel/metric v1.33.0/go.mod h1:L9+Fyctbp6HF
-          -TddIxClbQkjtubW6O9QS3Ann/M82u6M=                              
-      129 +go.opentelemetry.io/otel v1.47.0 h1:j7ALJ/zgkS7Z6aeJW09p8VC980
-          +4bC+PpeTfCD4XPnOM=                                            
-      130 +go.opentelemetry.io/otel v1.47.0/go.mod h1:8wS9O2qfXrYrzp6hIF/
-          +HOYJJf/wIhFPhR2xLuP+iXQU=                                     
-      131 +go.opentelemetry.io/otel/log v1.47.0 h1:cOTS1CcLbSQeZKanGJ+0Jp
-          +F/+t4PELi3O3bbl2lqCcI=                                        
-      132 +go.opentelemetry.io/otel/log v1.47.0/go.mod h1:9byitSQ5pLC6Ppq
-          +wGXjqdMKya6ZTswHRZh2vvXT33nw=                                 
-      133 +go.opentelemetry.io/otel/metric v1.47.0 h1:4PptaldXx3Eat1XjMZ6
-          +8pPJEs5wrhlemctZE9a3UdWY=                                     
-      134 +go.opentelemetry.io/otel/metric v1.47.0/go.mod h1:ADGSXxRrXM6b
-          +jbvLo535EstVFlPpPYZm4LBKixjDHwU=                              
-      135  go.opentelemetry.io/otel/sdk v1.33.0 h1:iax7M131HuAm9QkZotNHEf
-           stof92xM+N8sr3uHXc2IM=
-      136  go.opentelemetry.io/otel/sdk v1.33.0/go.mod h1:A1Q5oi7/9XaMlIW
-           zPSxLRWOI8nG3FnzHJNbiENQuihM=
-      135 -go.opentelemetry.io/otel/trace v1.33.0 h1:cCJuF7LRjUFso9LPnEAH
-          -JDB2pqzp+hbO8eu1qqW2d/s=                                      
-      136 -go.opentelemetry.io/otel/trace v1.33.0/go.mod h1:uIcdVUZMpTAmz
-          -0tI1z04GoVSezK37CbGV4fr1f2nBck=                               
-      137 +go.opentelemetry.io/otel/trace v1.47.0 h1:JOjX/Oci8K94QHddo+bb
-          +fya/Ai/nf6/dt9ZfrFNWSrM=                                      
-      138 +go.opentelemetry.io/otel/trace v1.47.0/go.mod h1:jNaSLa2PZEYFG
-          +6fRjJABAu+bw4FS08uDmPg28lTghu0=                               
-      139  go.uber.org/goleak v1.3.0 h1:2K3zAYmnTNqV73imy9J1T3WC+gmCePx2h
-           EGkimedGto=
-      140  go.uber.org/goleak v1.3.0/go.mod h1:CoHD4mav9JJNrW/WLlf7HGZPjd
-           w8EucARQHekz1X6bE=
-      141  go.yaml.in/yaml/v2 v2.4.4 h1:tuyd0P+2Ont/d6e2rl3be67goVK4R6deV
-           xCUX5vyPaQ=
+           v0.49.0/go.mod h1:<go.sum-hash>
+      129 -go.opentelemetry.io/otel v1.33.0 h1:<go.sum-hash>
+          -                                            
+      130 -go.opentelemetry.io/otel v1.33.0/go.mod h1:<go.sum-hash>
+          -                                     
+      131 -go.opentelemetry.io/otel/metric v1.33.0 h1:<go.sum-hash>
+          -                                     
+      132 -go.opentelemetry.io/otel/metric v1.33.0/go.mod h1:<go.sum-hash>
+          -                              
+      129 +go.opentelemetry.io/otel v1.47.0 h1:<go.sum-hash>
+          +                                            
+      130 +go.opentelemetry.io/otel v1.47.0/go.mod h1:<go.sum-hash>
+          +                                     
+      131 +go.opentelemetry.io/otel/log v1.47.0 h1:<go.sum-hash>
+          +                                        
+      132 +go.opentelemetry.io/otel/log v1.47.0/go.mod h1:<go.sum-hash>
+          +                                 
+      133 +go.opentelemetry.io/otel/metric v1.47.0 h1:<go.sum-hash>
+          +                                     
+      134 +go.opentelemetry.io/otel/metric v1.47.0/go.mod h1:<go.sum-hash>
+          +                              
+      135  go.opentelemetry.io/otel/sdk v1.33.0 h1:<go.sum-hash>
+           
+      136  go.opentelemetry.io/otel/sdk v1.33.0/go.mod h1:<go.sum-hash>
+           
+      135 -go.opentelemetry.io/otel/trace v1.33.0 h1:<go.sum-hash>
+          -                                      
+      136 -go.opentelemetry.io/otel/trace v1.33.0/go.mod h1:<go.sum-hash>
+          -                               
+      137 +go.opentelemetry.io/otel/trace v1.47.0 h1:<go.sum-hash>
+          +                                      
+      138 +go.opentelemetry.io/otel/trace v1.47.0/go.mod h1:<go.sum-hash>
+          +                               
+      139  go.uber.org/goleak v1.3.0 h1:<go.sum-hash>
+           
+      140  go.uber.org/goleak v1.3.0/go.mod h1:<go.sum-hash>
+           
+      141  go.yaml.in/yaml/v2 v2.4.4 h1:<go.sum-hash>
+           
 
 ● The upgrade pulled in one more indirect module, otel/log, so the count is now
   1 direct and 17 indirect. Running govulncheck and the tests.

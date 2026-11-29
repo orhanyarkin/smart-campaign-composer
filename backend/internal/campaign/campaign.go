@@ -1,5 +1,5 @@
-// Package campaign holds the campaign: its brief, its state and its audience rule, and
-// the HTTP API over them (FR-BRF, FR-AUD; SPEC §4.2 for the states).
+// Package campaign holds the campaign: its brief, its state, its audience rule and its
+// copy, and the HTTP API over them (FR-BRF, FR-AUD, FR-CNT; SPEC §4.2 for the states).
 package campaign
 
 import (
@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/content"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/segment"
 )
 
@@ -45,8 +46,11 @@ type Campaign struct {
 	// Rule is the last validated audience rule, or nil.
 	Rule              *segment.Rule `json:"rule"`
 	RequestedChannels []string      `json:"requested_channels"`
-	CreatedAt         time.Time     `json:"created_at"`
-	UpdatedAt         time.Time     `json:"updated_at"`
+	// Content is the last validated copy, or nil; ContentHash names it (FR-CNT-11).
+	Content     *content.Content `json:"content"`
+	ContentHash string           `json:"content_hash,omitempty"`
+	CreatedAt   time.Time        `json:"created_at"`
+	UpdatedAt   time.Time        `json:"updated_at"`
 	// AudienceStageSeconds is how long an audience run may take (LLM_STAGE_TIMEOUT), so
 	// the screen can show the elapsed time against it (FR-AUD-11). The API sets it; it is
 	// not stored.
@@ -88,12 +92,12 @@ func CleanBrief(brief string) (string, error) {
 // without a query.
 var uuidText = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
-const columns = "id::text, brief, status, brief_revision, audience_rule, requested_channels, created_at, updated_at"
+const columns = "id::text, brief, status, brief_revision, audience_rule, requested_channels, content, coalesce(content_hash, ''), created_at, updated_at"
 
 func scan(row pgx.Row) (Campaign, error) {
 	var c Campaign
-	var rule []byte
-	if err := row.Scan(&c.ID, &c.Brief, &c.Status, &c.BriefRevision, &rule, &c.RequestedChannels, &c.CreatedAt, &c.UpdatedAt); err != nil {
+	var rule, copyJSON []byte
+	if err := row.Scan(&c.ID, &c.Brief, &c.Status, &c.BriefRevision, &rule, &c.RequestedChannels, &copyJSON, &c.ContentHash, &c.CreatedAt, &c.UpdatedAt); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Campaign{}, ErrNotFound
 		}
@@ -108,6 +112,14 @@ func scan(row pgx.Row) (Campaign, error) {
 			return Campaign{}, fmt.Errorf("campaign %s: the stored rule does not decode", c.ID)
 		}
 		c.Rule = &r
+	}
+	if copyJSON != nil {
+		// Only validated copy is stored; it decodes strictly like any other.
+		copyText, err := content.Decode(copyJSON)
+		if err != nil {
+			return Campaign{}, fmt.Errorf("campaign %s: the stored content does not decode", c.ID)
+		}
+		c.Content = &copyText
 	}
 	return c, nil
 }
@@ -149,7 +161,7 @@ func Get(ctx context.Context, db *pgxpool.Pool, id string) (Campaign, error) {
 	return scan(db.QueryRow(ctx, byIDSQL, id))
 }
 
-const updateBriefSQL = "UPDATE campaigns SET brief = $2, status = 'draft', audience_rule = NULL, " +
+const updateBriefSQL = "UPDATE campaigns SET brief = $2, status = 'draft', audience_rule = NULL, " + clearContent + ", " +
 	"requested_channels = '{}', brief_revision = brief_revision + 1, updated_at = $3 " +
 	"WHERE id = $1::uuid AND status IN ('draft', 'audience_ready', 'content_ready') RETURNING " + columns
 
@@ -166,7 +178,11 @@ func UpdateBrief(ctx context.Context, db *pgxpool.Pool, id, brief string, now ti
 	return c, err
 }
 
-const saveAudienceSQL = "UPDATE campaigns SET status = $3, audience_rule = $4, requested_channels = $5, updated_at = $6 " +
+// clearContent drops the copy and stops a running content generation from saving: a
+// new brief or audience makes both outdated (A-26, A-36, FR-CNT-12).
+const clearContent = "content = NULL, content_hash = NULL, content_generation_id = NULL"
+
+const saveAudienceSQL = "UPDATE campaigns SET status = $3, audience_rule = $4, requested_channels = $5, " + clearContent + ", updated_at = $6 " +
 	"WHERE id = $1::uuid AND brief_revision = $2 AND status IN ('draft', 'audience_ready', 'content_ready') RETURNING " + columns
 
 // SaveAudience stores a validated rule. ready is true when the rule can be used, and the

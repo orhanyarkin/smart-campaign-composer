@@ -6,7 +6,8 @@ come from the spec interview (`ai-sessions/01-spec`, interview log rounds 1-9). 
 the budget rules in D-09 come from the planning session (`ai-sessions/02-plan`). D-12 to
 D-15 come from slice 0 (`ai-sessions/03-skeleton`), and its follow-up session
 (`ai-sessions/03b-skeleton`) changed D-13, added to D-11 and D-15, and added D-16. D-17
-and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
+and D-18 come from the work before slice 1 in `ai-sessions/04-audience`. D-19 comes from
+slice 2 (`ai-sessions/05-content`, built in `05b-content`).
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -40,6 +41,7 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
 | D-16 | The `.env` Bash hook stays simple: in doubt it blocks | accepted |
 | D-17 | CI: each command runs once, Go caches in lint and test, Trivy in its own job, readme-smoke stays cold | accepted |
 | D-18 | Every change goes through a pull request that the user merges | accepted |
+| D-19 | Generated copy: GSM-7 characters in SMS, no circumflex in email (rule A) | accepted |
 
 ---
 
@@ -447,8 +449,10 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
   - The redirect endpoint is new attack surface. FR-CNT-16 and NFR-SEC-05 guard it
     against open redirects.
   - One long name shrinks the budget for the whole audience.
-  - Turkish letters force UCS-2 (70/67 per segment). The UI shows the segment count as
-    information only; S-09 and S-10 cover the real Turkish limits.
+  - Turkish letters cost two septets each with the Turkish single shift table (155 in
+    one part, 149 per part; S-09, accepted 2026-11-29), and a circumflex forces UCS-2
+    (70/67). The UI shows the parts as information only; S-10 covers the real Turkish
+    limit.
 - **Spec:** FR-CNT-03, FR-CNT-10, FR-CNT-14, FR-CNT-15, FR-CNT-16, FR-SND-05, NFR-SEC-05,
   §4.5, A-11, A-13, A-39, A-40, S-09, S-10, S-14.
 
@@ -687,8 +691,11 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
     - pgx;
     - `anthropic-sdk-go/v2`;
     - `client_golang`;
-    - `golang.org/x/text` for Turkish casing (A-16);
-    - `golang.org/x/net` for the public suffix list (A-15).
+    - `golang.org/x/text` for Turkish casing (A-16): v0.44.0 (2026-11-09), added in
+      slice 2;
+    - `golang.org/x/net` for the public suffix list (A-15): v0.63.0 (2026-11-17), added
+      in slice 2, only its `publicsuffix` package. Versions and dates from
+      `go list -m golang.org/x/text@latest golang.org/x/net@latest`, checked 2026-11-29.
   - Frontend routing: vue-router 4.6.5 (2026-11-13, the `v4-latest` tag, one
     dependency), not 5.5.3, which pulls 16 dependencies for file-based routing we do
     not use. Composables instead of Pinia.
@@ -770,6 +777,42 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
     (2026-11-29; the pages read were not recorded, so this stays an assumption) found
     the same linear flow ending in a review, per-channel reachable counts, and no
     plain-language rule summary anywhere, which is this app's addition.
+  - Layout (slice 2, the user's choice): two columns from the audience step on. A narrow
+    reference column on the left holds the brief, and from the content step on a short
+    audience summary; the wide column on the right holds the current step's work. The
+    content step stacks SMS above email, the order they stream in. Below 64rem (1024 px)
+    the columns stack, brief first.
+    - How it was lost once: direction B was drawn with the brief left and the audience
+      right, in a throwaway preview that was deleted before the commit. This entry, the
+      ui-taste skill and the session notes recorded every other trait of B but not the
+      two columns, so the next session (`04b-audience`) built one column without anyone
+      deciding it. The layout is now written here, in the skill and in FR-UI-01.
+    - Why two columns: the brief is the reference the copy is checked against (FR-CNT-07
+      numbers), so it stays in view while the marketer reads an error or the copy.
+      Stacked, the brief scrolls away exactly then.
+    - What the tools and design systems do (pages read 2026-11-29): in CRM tools the AI
+      prompt is a passing panel tied to one field, and its text is applied into the
+      field (Insider's SMS Text Generator side modal,
+      https://academy.insiderone.com/docs/sms-text-generator; Netmera's Content
+      Optimizer, https://user.netmera.com/netmera-user-guide/ai-features/content-optimizer;
+      Braze Operator "opens in a side panel",
+      https://www.braze.com/docs/user_guide/brazeai/operator/). Whole-message tools go
+      from the brief to a draft and then to their normal editor (HubSpot,
+      https://knowledge.hubspot.com/marketing-email/generate-marketing-emails-with-ai-email-creation;
+      Klaviyo Composer, https://help.klaviyo.com/hc/en-us/articles/52308788113307). None
+      of the pages read says where the prompt sits afterwards, and none shows SMS and
+      email edited on one screen. Their brief is not checked against the copy; ours is.
+      The design systems support a narrow reference column beside the work: "give 70% of
+      the space to the main content, 30% to the supporting content", stacked below on
+      compact widths (https://developer.android.com/develop/adaptive-apps/guides/canonical-layouts);
+      a side panel when "the user needs to reference the affected information", with
+      single-column fields (https://carbondesignsystem.com/patterns/forms-pattern/);
+      "two-thirds and one-third" (https://design-system.service.gov.uk/styles/layout/).
+    - Why SMS above email, not side by side: the fields fill in that order (FR-CNT-09),
+      and the email body keeps a full measure (`--measure`, 65ch), which it would lose
+      next to the SMS inside the right column.
+    - Cost: the content column is narrower than the page, and the brief column repeats
+      a text the marketer already wrote.
   - Repo tooling (slice 0): one toolbox image, `tools/Dockerfile` on
     `golang:1.27.4-trixie`, runs the tests, the linters and the repo scripts. It adds
     jq and shellcheck from the Debian packages. The shell tests use our own small runner
@@ -1299,3 +1342,56 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
     (https://code.claude.com/docs/en/permissions, "Wildcard patterns", checked
     2026-11-29). The hook alone would let that push pass.
 - **Spec:** TOOL-10, TOOL-09, D-14, NFR-OPS-05.
+
+## D-19 Generated copy: GSM-7 characters in SMS, no circumflex in email (rule A)
+- **Status:** accepted, 2026-11-29. Slice 2 (`ai-sessions/05-content`), the user's
+  decision; built in `05b-content`.
+- **Context:**
+  - The user asked that the model write words such as "kar", "hala" and "adet"
+    without the circumflex, leave person and brand names alone, keep the fonts able to
+    show it, and make it measurable for the S3 eval. Their own observation: the apps
+    they looked at write "kar zarar" and "hala" without it.
+  - With the Turkish single shift table (S-09, FR-CNT-10), ç, ğ, ı, İ, ş, Ğ and Ş cost
+    two septets, but â, î, û, typographic punctuation, ₺ and emoji are in no table, and
+    one of them turns the whole SMS into UCS-2 (70/67 instead of 155/149): a 147-rune
+    SMS with one "hâlâ" takes 3 parts where 1 would do.
+  - TDK's "Düzeltme İşareti" rule 1 puts the circumflex on words that are written alike
+    but differ in meaning and sound ("adet, âdet", "hala, hâlâ"), and proper names keep
+    theirs (SPEC §13, Turkish spelling).
+- **Options considered:**
+  - A: the SMS has no character outside the tables; the email writes no circumflex,
+    names exempt. **(chosen by the user)**
+  - B: the SMS rule of A; the email follows TDK. *(raised, not chosen)*
+  - C: only the circumflex is banned, only in the SMS; the email follows TDK. *(raised,
+    not chosen)*
+  - D: no rule. *(raised, not chosen)*
+  - Enforcement: a rule error with repair like the other checks (D-03) **(chosen)**,
+    against a prompt line alone or a silent transliteration in the backend *(not
+    raised)*, which would change validated copy behind the marketer's back.
+  - Scope: generated copy only **(chosen)**, not the marketer's own edits (S4).
+  - The repair message names the kind and the count, never the model's words
+    **(chosen)**, as the audience rule's messages already do (`internal/segment`).
+- **Decision:**
+  - SMS: no character outside the GSM-7 default alphabet and the Turkish single shift
+    table, checked rune by rune as written; names from the brief are not exempt.
+  - Email subject and body: no word with a circumflex unless the brief writes the same
+    word, compared after NFC and Turkish lower-casing.
+  - `campaign.contentValidator` runs it; `content.Validate`, which a manual edit runs,
+    does not (the exception is written into FR-CNT-11). The content prompt states the
+    rule, and `LEGAL_SMS_FOOTER` and `FALLBACK_FIRST_NAME` must fit the tables at
+    startup (the fallback name added by the user on 2026-11-29, in `05b-content`).
+  - `content.CheckCharacters` counts per field, so EVAL-02 counts first attempts.
+- **Why:**
+  - SMS: a cost rule. With it, a 160-character SMS never needs more than 2 parts
+    because of its copy, only because of a name.
+  - Email: a style rule. The two messages of one campaign sit side by side, so the same
+    word is not written two ways.
+- **Cost:**
+  - It goes against TDK rule 1. "hala" can mean "aunt" or "still", and "kar" "snow" or
+    "profit"; the reader has only the context. The user knows and accepted it.
+  - A brand with a circumflex loses it in the SMS ("Lâl" becomes "Lal").
+  - A name that the brief writes without a circumflex but the model writes with one is
+    rejected, and a repair attempt is spent.
+  - A marketer's edit may bring the circumflex back; the SMS part line then shows the
+    price.
+- **Spec:** FR-CNT-17, FR-CNT-10, FR-CNT-11, EVAL-02, S-09.

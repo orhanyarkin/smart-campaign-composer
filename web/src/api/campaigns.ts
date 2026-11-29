@@ -1,4 +1,4 @@
-// Client for the campaign API (FR-BRF, FR-AUD). An error answer is the envelope
+// Client for the campaign API (FR-BRF, FR-AUD, FR-CNT). An error answer is the envelope
 // {code, message, details}; its message is Turkish and safe to show.
 
 export interface Campaign {
@@ -8,6 +8,8 @@ export interface Campaign {
   brief_revision: number
   rule: unknown
   requested_channels: string[]
+  content: ContentCopy | null
+  content_hash?: string
   /** How long an audience run may take (LLM_STAGE_TIMEOUT). */
   audience_stage_seconds: number
 }
@@ -53,37 +55,52 @@ export class ApiError extends Error {
   }
 }
 
+/** Sends a request. Not reaching the server is an ApiError with status 0. */
+async function send(path: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(path, init)
+  } catch (error) {
+    if (init.signal?.aborted) {
+      throw init.signal.reason
+    }
+    throw new ApiError(
+      0,
+      'network',
+      'Sunucuya ulaşılamadı. Bağlantıyı kontrol edip yeniden deneyin.',
+      { cause: String(error) },
+    )
+  }
+}
+
+/** The error envelope of a refused request, `{code, message, details}`, as an ApiError. */
+function refused(status: number, data: unknown): ApiError {
+  const e = (typeof data === 'object' && data !== null ? data : {}) as Record<string, unknown>
+  return new ApiError(
+    status,
+    typeof e.code === 'string' ? e.code : 'error',
+    typeof e.message === 'string' ? e.message : 'Beklenmeyen bir hata oluştu.',
+    typeof e.details === 'object' && e.details !== null
+      ? (e.details as Record<string, unknown>)
+      : {},
+  )
+}
+
 async function call<T>(
   method: string,
   path: string,
   options: { body?: unknown; headers?: Record<string, string>; signal?: AbortSignal } = {},
 ): Promise<T> {
   const { body, headers = {}, signal } = options
-  let response: Response
-  try {
-    response = await fetch(path, {
-      method,
-      headers: {
-        Accept: 'application/json',
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-        ...headers,
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal,
-    })
-  } catch (error) {
-    if (signal?.aborted) {
-      throw signal.reason
-    }
-    throw new ApiError(
-      0,
-      'network',
-      'Sunucuya ulaşılamadı. Bağlantıyı kontrol edip yeniden deneyin.',
-      {
-        cause: String(error),
-      },
-    )
-  }
+  const response = await send(path, {
+    method,
+    headers: {
+      Accept: 'application/json',
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...headers,
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
+  })
 
   let data: unknown
   try {
@@ -96,15 +113,7 @@ async function call<T>(
     )
   }
   if (!response.ok) {
-    const e = (typeof data === 'object' && data !== null ? data : {}) as Record<string, unknown>
-    throw new ApiError(
-      response.status,
-      typeof e.code === 'string' ? e.code : 'error',
-      typeof e.message === 'string' ? e.message : 'Beklenmeyen bir hata oluştu.',
-      typeof e.details === 'object' && e.details !== null
-        ? (e.details as Record<string, unknown>)
-        : {},
-    )
+    throw refused(response.status, data)
   }
   return data as T
 }
@@ -134,6 +143,69 @@ export function showAudience(id: string, signal?: AbortSignal): Promise<Preview>
 /** Runs the audience step. Aborting `signal` cancels the LLM call on the server too. */
 export function generateAudience(id: string, signal?: AbortSignal): Promise<Preview> {
   return call('POST', `/api/campaigns/${encodeURIComponent(id)}/audience`, { signal })
+}
+
+/** One set of copy (FR-CNT-01). Bodies may hold {{first_name}} and {{campaign_url}}. */
+export interface ContentCopy {
+  sms: { body: string }
+  email: { subject: string; body: string }
+}
+
+/** The field paths, in the order they stream (FR-CNT-09). */
+export const CONTENT_FIELDS = ['sms.body', 'email.subject', 'email.body'] as const
+export type ContentField = (typeof CONTENT_FIELDS)[number]
+
+export function fieldText(c: ContentCopy, field: ContentField): string {
+  switch (field) {
+    case 'sms.body':
+      return c.sms.body
+    case 'email.subject':
+      return c.email.subject
+    case 'email.body':
+      return c.email.body
+  }
+}
+
+/** What the worst-case counters count with (FR-CNT-03, FR-CNT-09). */
+export interface RenderContext {
+  longest_name: string
+  fallback: string
+  sms_link: string
+  email_link: string
+  /** As appended: the SMS footer starts with its newline. */
+  sms_footer: string
+  email_footer: string
+}
+
+export interface ContentView {
+  content: ContentCopy | null
+  content_hash?: string
+  render_context: RenderContext
+}
+
+/** The stored copy and its render context, without the LLM (after a reload). */
+export function getContent(id: string, signal?: AbortSignal): Promise<ContentView> {
+  return call('GET', `/api/campaigns/${encodeURIComponent(id)}/content`, { signal })
+}
+
+/**
+ * Starts a content generation and returns the open event stream. What the server
+ * refuses before the LLM (no audience, a blocked one, an SMS budget too small) is an
+ * ApiError. Aborting `signal` closes the stream, which cancels the LLM call.
+ */
+export async function startContentStream(
+  id: string,
+  signal: AbortSignal,
+): Promise<ReadableStream<Uint8Array>> {
+  const response = await send(`/api/campaigns/${encodeURIComponent(id)}/content/generate`, {
+    method: 'POST',
+    headers: { Accept: 'text/event-stream' },
+    signal,
+  })
+  if (!response.ok || !response.body) {
+    throw refused(response.status, await response.json().catch(() => ({})))
+  }
+  return response.body
 }
 
 /** Counts runes, as the API does, not UTF-16 code units. */

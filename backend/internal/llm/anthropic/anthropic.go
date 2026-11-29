@@ -1,6 +1,6 @@
-// Package anthropic is the llm.Client adapter over the official Go SDK
-// (github.com/anthropics/anthropic-sdk-go/v2, D-11). It makes one non-streaming
-// Messages call per attempt.
+// Package anthropic is the llm.Client and llm.Streamer adapter over the official Go SDK
+// (github.com/anthropics/anthropic-sdk-go/v2, D-11). It makes one Messages call per
+// attempt: a plain one for the audience, a streamed one for the content (FR-CNT-09).
 //
 // What the request carries, and where each choice comes from:
 //   - output_config.format (json_schema) and output_config.effort: the structured
@@ -32,6 +32,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	sdk "github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
@@ -60,7 +61,7 @@ type Client struct {
 	maxRetries int
 }
 
-var _ llm.Client = (*Client)(nil)
+var _ llm.Streamer = (*Client)(nil)
 
 // New builds the adapter. It ignores ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL, profiles and
 // every other source the SDK would read by default, so the key is the one that config
@@ -100,7 +101,49 @@ func (c *Client) Complete(ctx context.Context, req llm.Request) (llm.Response, e
 	ctx, cancel := context.WithTimeout(ctx, req.Timeout)
 	defer cancel()
 
-	params := sdk.MessageNewParams{
+	started := c.clock.Now()
+	msg, err := c.sdk.Messages.New(ctx, params(req), c.options(req)...)
+	latency := c.clock.Now().Sub(started)
+	if err != nil {
+		return llm.Response{}, apiError(err)
+	}
+	return response(msg, latency), nil
+}
+
+// Stream makes the same call as Complete over a stream, and hands the answer's text
+// to onText as it arrives. Thinking comes first and is not passed on. The request
+// retries only until the response starts (SDK v2.15.0, internal/requestconfig); a stream
+// that breaks after that, or an error event in it, ends the call with an error.
+func (c *Client) Stream(ctx context.Context, req llm.Request, onText func(string)) (llm.Response, error) {
+	if err := checkRequest(req); err != nil {
+		return llm.Response{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, req.Timeout)
+	defer cancel()
+
+	started := c.clock.Now()
+	stream := c.sdk.Messages.NewStreaming(ctx, params(req), c.options(req)...)
+	defer func() { _ = stream.Close() }() // the call already has its answer or its error
+	var msg sdk.Message
+	for stream.Next() {
+		event := stream.Current()
+		if err := msg.Accumulate(event); err != nil {
+			return llm.Response{}, err
+		}
+		if d, ok := event.AsAny().(sdk.ContentBlockDeltaEvent); ok {
+			if text, ok := d.Delta.AsAny().(sdk.TextDelta); ok && onText != nil {
+				onText(text.Text)
+			}
+		}
+	}
+	if err := stream.Err(); err != nil {
+		return llm.Response{}, apiError(err)
+	}
+	return response(&msg, c.clock.Now().Sub(started)), nil
+}
+
+func params(req llm.Request) sdk.MessageNewParams {
+	return sdk.MessageNewParams{
 		Model:     sdk.Model(req.Model),
 		MaxTokens: int64(req.MaxTokens),
 		System: []sdk.TextBlockParam{{
@@ -113,22 +156,27 @@ func (c *Client) Complete(ctx context.Context, req llm.Request) (llm.Response, e
 			Format: sdk.JSONOutputFormatParam{Schema: req.Schema},
 		},
 	}
+}
 
-	started := c.clock.Now()
-	msg, err := c.sdk.Messages.New(ctx, params,
-		option.WithMaxRetries(c.maxRetries),
-		option.WithRequestTimeout(req.Timeout),
-	)
-	latency := c.clock.Now().Sub(started)
-	if err != nil {
-		if apiErr, ok := errors.AsType[*sdk.Error](err); ok {
-			return llm.Response{}, &llm.APIError{Status: apiErr.StatusCode, RequestID: apiErr.RequestID}
-		}
-		return llm.Response{}, err
+// options sets the retries and the per-request timeout of every call from config, never
+// the SDK's defaults.
+func (c *Client) options(req llm.Request) []option.RequestOption {
+	return []option.RequestOption{option.WithMaxRetries(c.maxRetries), option.WithRequestTimeout(req.Timeout)}
+}
+
+// apiError turns an HTTP error answer into *llm.APIError, with the status and request id
+// and nothing of the body. Any other error passes as it is.
+func apiError(err error) error {
+	if apiErr, ok := errors.AsType[*sdk.Error](err); ok {
+		return &llm.APIError{Status: apiErr.StatusCode, RequestID: apiErr.RequestID}
 	}
+	return err
+}
 
-	// Thinking blocks come before the answer (thinking is on by default on these
-	// models), so the answer is the text blocks, not the first block.
+// response reads the answer of a message. Thinking blocks come before the answer
+// (thinking is on by default on these models), so the answer is the text blocks, not
+// the first block.
+func response(msg *sdk.Message, latency time.Duration) llm.Response {
 	var text strings.Builder
 	for _, block := range msg.Content {
 		if tb, ok := block.AsAny().(sdk.TextBlock); ok {
@@ -145,7 +193,7 @@ func (c *Client) Complete(ctx context.Context, req llm.Request) (llm.Response, e
 			OutputTokens:             msg.Usage.OutputTokens,
 		},
 		Latency: latency,
-	}, nil
+	}
 }
 
 // checkRequest refuses a request that would leave a default in place: with no timeout

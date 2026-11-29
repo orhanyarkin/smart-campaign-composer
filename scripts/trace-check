@@ -11,8 +11,9 @@
 # that is not in the spec, or "Not done" names an unknown ID. An ID that is listed in
 # "Not done" but already proven is reported as a burn-down candidate.
 #
-# Tests are found in *_test.go (func TestX), web/**/*.{test,spec}.ts (it/test calls,
-# full name in the call) and scripts/test/*_test.sh (test_x functions). `Covers:` sits on
+# Tests are found in *_test.go (func TestX, and fuzz targets func FuzzX, whose seed
+# corpus `go test` runs as tests), web/**/*.{test,spec}.ts (it/test calls, full name in
+# the call) and scripts/test/*_test.sh (test_x functions). `Covers:` sits on
 # the comment lines directly above the declaration. A vitest/Playwright test declared
 # with `.skip` or `.todo` (`it.skip`, `test.todo`, ...) proves nothing, so it is not
 # counted, and `describe.skip` (or `test.describe.skip`) is an error, since it would
@@ -54,7 +55,7 @@ readme="$root/README.md"
 }
 
 # NFR-TST-02: the validator IDs from SPEC §7.4. Each needs an Accepts… and a Rejects… test.
-validator_ids="FR-AUD-01 FR-AUD-02 FR-CNT-01 FR-CNT-02 FR-CNT-03 FR-CNT-04 FR-CNT-06 FR-CNT-07 FR-CNT-11"
+validator_ids="FR-AUD-01 FR-AUD-02 FR-CNT-01 FR-CNT-02 FR-CNT-03 FR-CNT-04 FR-CNT-06 FR-CNT-07 FR-CNT-11 FR-CNT-17"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -87,7 +88,7 @@ function extract(s, mode,    i, j, pre, c) {
     j = index(s, "`"); if (j == 0) return
     c = substr(s, 1, j - 1); s = substr(s, j + 1)
     if (mode == "tests") {
-      if (c ~ /^Test[A-Za-z0-9_]+$/ || c ~ /^test_[a-z0-9_]+$/ || pre ~ /(vitest|e2e) *$/)
+      if (c ~ /^(Test|Fuzz)[A-Za-z0-9_]+$/ || c ~ /^test_[a-z0-9_]+$/ || pre ~ /(vitest|e2e) *$/)
         print "test\t" id "\t" c
     } else if (index(c, "#") > 1) {
       print "proof\t" id "\t" c
@@ -163,7 +164,7 @@ while IFS= read -r rel; do
       if ($0 ~ /Covers:/) add_covers($0)
       next
     }
-    rel ~ /_test\.go$/ && /^func Test[A-Za-z0-9_]*\(/ {
+    rel ~ /_test\.go$/ && /^func (Test|Fuzz)[A-Za-z0-9_]*\(/ {
       name = $0; sub(/^func /, "", name); sub(/\(.*/, "", name)
       if (name != "TestMain") emit(name); else reset()
       next

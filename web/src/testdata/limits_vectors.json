@@ -1,0 +1,257 @@
+{
+  "about": "Shared by internal/content (Go) and useLimits.ts (vitest), FR-CNT-10. sms: a text as sent, its encoding, its length in septets (gsm7, gsm7_turkish) or UTF-16 code units (ucs2) and its parts; a text is either text or pieces, each piece repeated times. screen: a copy rendered for the worst-case name with the short link and the default footer, as the SMS counter on the screen counts it. Expected values come from the tables of 3GPP TS 23.038 (6.2.1, 6.2.1.1, A.2.1), not from either implementation.",
+  "sms": [
+    { "name": "empty text has no part", "text": "", "encoding": "gsm7", "units": 0, "parts": 0 },
+    {
+      "name": "160 basic characters fit one part",
+      "pieces": [{ "text": "a", "times": 160 }],
+      "encoding": "gsm7",
+      "units": 160,
+      "parts": 1
+    },
+    {
+      "name": "161 basic characters take two parts",
+      "pieces": [{ "text": "a", "times": 161 }],
+      "encoding": "gsm7",
+      "units": 161,
+      "parts": 2
+    },
+    {
+      "name": "306 basic characters fill two parts of 153",
+      "pieces": [{ "text": "a", "times": 306 }],
+      "encoding": "gsm7",
+      "units": 306,
+      "parts": 2
+    },
+    {
+      "name": "307 basic characters take three parts",
+      "pieces": [{ "text": "a", "times": 307 }],
+      "encoding": "gsm7",
+      "units": 307,
+      "parts": 3
+    },
+    {
+      "name": "every basic character counts one septet",
+      "text": "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà",
+      "encoding": "gsm7",
+      "units": 127,
+      "parts": 1
+    },
+    {
+      "name": "every extension character counts two septets",
+      "text": "\f^{}\\[~]|€",
+      "encoding": "gsm7",
+      "units": 20,
+      "parts": 1
+    },
+    {
+      "name": "80 euro signs fit one part",
+      "pieces": [{ "text": "€", "times": 80 }],
+      "encoding": "gsm7",
+      "units": 160,
+      "parts": 1
+    },
+    {
+      "name": "an extension character never straddles two parts",
+      "pieces": [
+        { "text": "a", "times": 152 },
+        { "text": "€", "times": 1 },
+        { "text": "a", "times": 152 }
+      ],
+      "encoding": "gsm7",
+      "units": 306,
+      "parts": 3
+    },
+    {
+      "name": "Ö, Ü, Ç, ö and ü stay GSM-7",
+      "text": "Özgür Ümit Çelik, gülümse",
+      "encoding": "gsm7",
+      "units": 25,
+      "parts": 1
+    },
+    {
+      "name": "lowercase ç needs the Turkish table",
+      "text": "ç",
+      "encoding": "gsm7_turkish",
+      "units": 2,
+      "parts": 1
+    },
+    {
+      "name": "every Turkish letter of the single shift table counts two septets",
+      "text": "ĞİŞçğış",
+      "encoding": "gsm7_turkish",
+      "units": 14,
+      "parts": 1
+    },
+    {
+      "name": "the Turkish table keeps the extension characters at two septets",
+      "text": "ş€[",
+      "encoding": "gsm7_turkish",
+      "units": 6,
+      "parts": 1
+    },
+    {
+      "name": "155 septets with the Turkish table fit one part",
+      "pieces": [
+        { "text": "ş", "times": 1 },
+        { "text": "a", "times": 153 }
+      ],
+      "encoding": "gsm7_turkish",
+      "units": 155,
+      "parts": 1
+    },
+    {
+      "name": "156 septets with the Turkish table take two parts",
+      "pieces": [
+        { "text": "ş", "times": 1 },
+        { "text": "a", "times": 154 }
+      ],
+      "encoding": "gsm7_turkish",
+      "units": 156,
+      "parts": 2
+    },
+    {
+      "name": "298 septets with the Turkish table fill two parts of 149",
+      "pieces": [
+        { "text": "ş", "times": 1 },
+        { "text": "a", "times": 296 }
+      ],
+      "encoding": "gsm7_turkish",
+      "units": 298,
+      "parts": 2
+    },
+    {
+      "name": "a Turkish letter never straddles two parts",
+      "pieces": [
+        { "text": "a", "times": 148 },
+        { "text": "ş", "times": 1 },
+        { "text": "a", "times": 148 }
+      ],
+      "encoding": "gsm7_turkish",
+      "units": 298,
+      "parts": 3
+    },
+    { "name": "outside the tables: â", "text": "â", "encoding": "ucs2", "units": 1, "parts": 1 },
+    { "name": "outside the tables: î", "text": "î", "encoding": "ucs2", "units": 1, "parts": 1 },
+    { "name": "outside the tables: û", "text": "û", "encoding": "ucs2", "units": 1, "parts": 1 },
+    { "name": "outside the tables: Â", "text": "Â", "encoding": "ucs2", "units": 1, "parts": 1 },
+    { "name": "outside the tables: Î", "text": "Î", "encoding": "ucs2", "units": 1, "parts": 1 },
+    { "name": "outside the tables: Û", "text": "Û", "encoding": "ucs2", "units": 1, "parts": 1 },
+    { "name": "outside the tables: ₺", "text": "₺", "encoding": "ucs2", "units": 1, "parts": 1 },
+    { "name": "outside the tables: ’", "text": "’", "encoding": "ucs2", "units": 1, "parts": 1 },
+    { "name": "outside the tables: “", "text": "“", "encoding": "ucs2", "units": 1, "parts": 1 },
+    { "name": "outside the tables: ”", "text": "”", "encoding": "ucs2", "units": 1, "parts": 1 },
+    { "name": "outside the tables: –", "text": "–", "encoding": "ucs2", "units": 1, "parts": 1 },
+    { "name": "outside the tables: —", "text": "—", "encoding": "ucs2", "units": 1, "parts": 1 },
+    { "name": "outside the tables: …", "text": "…", "encoding": "ucs2", "units": 1, "parts": 1 },
+    {
+      "name": "outside the tables: backtick",
+      "text": "`",
+      "encoding": "ucs2",
+      "units": 1,
+      "parts": 1
+    },
+    { "name": "outside the tables: tab", "text": "\t", "encoding": "ucs2", "units": 1, "parts": 1 },
+    {
+      "name": "a decomposed ş is outside the tables",
+      "text": "s\u0327",
+      "encoding": "ucs2",
+      "units": 2,
+      "parts": 1
+    },
+    {
+      "name": "70 UTF-16 units fit one part",
+      "pieces": [{ "text": "â", "times": 70 }],
+      "encoding": "ucs2",
+      "units": 70,
+      "parts": 1
+    },
+    {
+      "name": "71 UTF-16 units take two parts",
+      "pieces": [{ "text": "â", "times": 71 }],
+      "encoding": "ucs2",
+      "units": 71,
+      "parts": 2
+    },
+    {
+      "name": "134 UTF-16 units fill two parts of 67",
+      "pieces": [{ "text": "â", "times": 134 }],
+      "encoding": "ucs2",
+      "units": 134,
+      "parts": 2
+    },
+    {
+      "name": "135 UTF-16 units take three parts",
+      "pieces": [{ "text": "â", "times": 135 }],
+      "encoding": "ucs2",
+      "units": 135,
+      "parts": 3
+    },
+    {
+      "name": "an emoji counts two UTF-16 units",
+      "text": "😀",
+      "encoding": "ucs2",
+      "units": 2,
+      "parts": 1
+    },
+    {
+      "name": "a surrogate pair never straddles two parts",
+      "pieces": [
+        { "text": "â", "times": 66 },
+        { "text": "😀", "times": 1 },
+        { "text": "â", "times": 66 }
+      ],
+      "encoding": "ucs2",
+      "units": 134,
+      "parts": 3
+    }
+  ],
+  "screen": {
+    "render_context": {
+      "longest_name": "",
+      "fallback": "Değerli müşterimiz",
+      "sms_link": "http://localhost:8080/r/xxxxxxxx",
+      "email_link": "",
+      "sms_footer": "\nRET:ORNEK->0000 MERSIS:0000000000000000",
+      "email_footer": ""
+    },
+    "cases": [
+      {
+        "name": "demo copy of the CASE brief, İstanbul audience with the 30-rune name",
+        "longest_name": "Şükriye Gülçiçek Ayşegül Özlem",
+        "copy": "{{first_name}}, Sepetindeki ürünler seni bekliyor, %30 indirim: {{campaign_url}}",
+        "length": 152,
+        "encoding": "gsm7_turkish",
+        "units": 156,
+        "parts": 2
+      },
+      {
+        "name": "demo copy of the CASE brief, the fallback name is the longest",
+        "longest_name": "Muhammed Emin",
+        "copy": "{{first_name}}, Sepetindeki ürünler seni bekliyor, %30 indirim: {{campaign_url}}",
+        "length": 140,
+        "encoding": "gsm7_turkish",
+        "units": 142,
+        "parts": 1
+      },
+      {
+        "name": "copy with many Turkish letters",
+        "longest_name": "Ayşe",
+        "copy": "{{first_name}}, kışlık ürünlerde %30 indirim başladı, kaçırma: {{campaign_url}}",
+        "length": 139,
+        "encoding": "gsm7_turkish",
+        "units": 148,
+        "parts": 1
+      },
+      {
+        "name": "one circumflex turns the whole SMS into UCS-2",
+        "longest_name": "Ayşe",
+        "copy": "{{first_name}}, hâlâ karar veremedin mi? Sepetindekilerde %30 indirim: {{campaign_url}}",
+        "length": 147,
+        "encoding": "ucs2",
+        "units": 147,
+        "parts": 3
+      }
+    ]
+  }
+}

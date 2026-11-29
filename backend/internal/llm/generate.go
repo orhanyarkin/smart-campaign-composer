@@ -111,6 +111,12 @@ func NewGenerator(o Options) (*Generator, error) {
 //
 // The returned error is a *Error. The Result carries the attempts either way.
 func (g *Generator) Generate(ctx context.Context, task Task) (Result, error) {
+	return g.run(ctx, task, nil)
+}
+
+// run is the loop of Generate and GenerateStream. With emit, each attempt streams and
+// reports its progress (stream.go).
+func (g *Generator) run(ctx context.Context, task Task, emit func(Event)) (Result, error) {
 	if err := task.check(); err != nil {
 		return Result{}, err
 	}
@@ -135,9 +141,12 @@ func (g *Generator) Generate(ctx context.Context, task Task) (Result, error) {
 		}
 
 		att := Attempt{Number: n, Budget: budget}
+		if emit != nil {
+			emit(Event{Kind: EventAttempt, Attempt: n, Budget: budget})
+		}
 		actx, cancel := context.WithTimeout(ctx, budget)
 		started := g.clock.Now()
-		resp, callErr := g.client.Complete(actx, req)
+		resp, callErr := g.call(actx, req, emit, n)
 		cancel()
 		att.Latency = g.clock.Now().Sub(started)
 
@@ -153,6 +162,9 @@ func (g *Generator) Generate(ctx context.Context, task Task) (Result, error) {
 		}
 		g.report(ctx, task.Stage, att)
 		res.Attempts = append(res.Attempts, att)
+		if emit != nil && att.Outcome == OutcomeInvalid {
+			emit(Event{Kind: EventInvalid, Attempt: n, Errors: att.Errors})
+		}
 
 		switch {
 		case failure != nil:

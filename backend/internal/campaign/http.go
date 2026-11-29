@@ -3,6 +3,7 @@ package campaign
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/clock"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/content"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/httpapi"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/segment"
@@ -22,6 +24,7 @@ type API struct {
 	Clock    clock.Clock
 	Logger   *slog.Logger
 	Audience *Audience
+	Content  *Content
 }
 
 // maxBodyBytes bounds a request body. A brief is at most 2000 runes, 8 KB in UTF-8.
@@ -34,6 +37,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/campaigns/{id}/brief", a.updateBrief)
 	mux.HandleFunc("POST /api/campaigns/{id}/audience", a.audience)
 	mux.HandleFunc("GET /api/campaigns/{id}/audience", a.showAudience)
+	mux.HandleFunc("POST /api/campaigns/{id}/content/generate", a.generateContent)
+	mux.HandleFunc("GET /api/campaigns/{id}/content", a.showContent)
 	mux.HandleFunc("GET /api/segment/catalog", a.catalog)
 }
 
@@ -120,7 +125,7 @@ func (a *API) updateBrief(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) audience(w http.ResponseWriter, r *http.Request) {
 	// The run may take the whole stage limit, longer than the server's write timeout.
-	_ = http.NewResponseController(w).SetWriteDeadline(a.Clock.Now().Add(a.Audience.StageTimeout + 15*time.Second))
+	httpapi.ExtendWriteDeadline(w, a.Audience.StageTimeout+15*time.Second)
 	p, err := a.Audience.Run(r.Context(), r.PathValue("id"))
 	if err != nil {
 		a.fail(w, r, err)
@@ -148,6 +153,7 @@ func (a *API) catalog(w http.ResponseWriter, r *http.Request) {
 // generic 500, logged with the request id.
 func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var runErr *RunError
+	var budgetErr *BudgetError
 	attempts := map[string]any(nil)
 	if errors.As(err, &runErr) {
 		attempts = map[string]any{"attempts": runErr.Attempts}
@@ -163,6 +169,14 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpapi.WriteError(w, http.StatusNotFound, "no_audience", "Bu kampanyanın henüz bir kitle kuralı yok.", nil)
 	case errors.Is(err, ErrKeyReused):
 		httpapi.WriteError(w, http.StatusConflict, "idempotency_key_reused", "Bu Idempotency-Key başka bir brief ile kullanılmış.", nil)
+	case errors.Is(err, ErrAudienceRequired):
+		httpapi.WriteError(w, http.StatusConflict, "audience_required", "Önce kitleyi çıkarın.", nil)
+	case errors.Is(err, ErrAudienceBlocked):
+		httpapi.WriteError(w, http.StatusConflict, "audience_blocked", "Kitle desteklenmeyen ölçütler içeriyor; önce brief'i düzenleyin.", nil)
+	case errors.As(err, &budgetErr):
+		httpapi.WriteError(w, http.StatusUnprocessableEntity, "sms_budget_too_small",
+			fmt.Sprintf("Kitledeki en uzun isimle SMS'e %d karakter kalıyor; en az %d gerekli.", budgetErr.WithoutLink, content.MinSMSBudget),
+			map[string]any{"budget_without_link": budgetErr.WithoutLink, "min": content.MinSMSBudget})
 	default:
 		switch runCode(err) {
 		case llm.CodeGenerationFailed:
