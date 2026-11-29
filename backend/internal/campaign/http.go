@@ -1,0 +1,179 @@
+package campaign
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/clock"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/httpapi"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/segment"
+)
+
+// API serves the campaign routes.
+type API struct {
+	DB       *pgxpool.Pool
+	Clock    clock.Clock
+	Logger   *slog.Logger
+	Audience *Audience
+}
+
+// maxBodyBytes bounds a request body. A brief is at most 2000 runes, 8 KB in UTF-8.
+const maxBodyBytes = 64 << 10
+
+// Register adds the campaign routes and the catalog to mux.
+func (a *API) Register(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/campaigns", a.create)
+	mux.HandleFunc("GET /api/campaigns/{id}", a.get)
+	mux.HandleFunc("PUT /api/campaigns/{id}/brief", a.updateBrief)
+	mux.HandleFunc("POST /api/campaigns/{id}/audience", a.audience)
+	mux.HandleFunc("GET /api/segment/catalog", a.catalog)
+}
+
+type briefBody struct {
+	Brief string `json:"brief"`
+}
+
+// readBrief decodes {"brief": ...} strictly and checks the brief. It writes the error
+// answer itself and reports whether the handler can go on.
+func readBrief(w http.ResponseWriter, r *http.Request) (string, bool) {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	dec.DisallowUnknownFields()
+	var body briefBody
+	if err := dec.Decode(&body); err != nil || !errors.Is(dec.Decode(&struct{}{}), io.EOF) {
+		httpapi.WriteError(w, http.StatusBadRequest, "invalid_body", "İstek gövdesi {\"brief\": \"...\"} biçiminde bir JSON olmalı.", nil)
+		return "", false
+	}
+	brief, err := CleanBrief(body.Brief)
+	if err != nil {
+		httpapi.WriteError(w, http.StatusUnprocessableEntity, "invalid_brief", "Brief 1 ile 2000 karakter arasında olmalı.",
+			map[string]any{"max_runes": MaxBriefRunes})
+		return "", false
+	}
+	return brief, true
+}
+
+// The Idempotency-Key of a create (A-37): printable ASCII, 1 to 200 characters.
+func validKey(k string) bool {
+	if k == "" || len(k) > 200 {
+		return false
+	}
+	for i := range len(k) {
+		if k[i] < 0x21 || k[i] > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+func (a *API) create(w http.ResponseWriter, r *http.Request) {
+	key := r.Header.Get("Idempotency-Key")
+	if !validKey(key) {
+		httpapi.WriteError(w, http.StatusBadRequest, "idempotency_key_required",
+			"İstek, 1 ile 200 karakter arasında yazdırılabilir ASCII bir Idempotency-Key başlığı taşımalı.", nil)
+		return
+	}
+	brief, ok := readBrief(w, r)
+	if !ok {
+		return
+	}
+	c, created, err := Create(r.Context(), a.DB, key, brief, a.Clock.Now())
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	httpapi.WriteJSON(w, status, c)
+}
+
+func (a *API) get(w http.ResponseWriter, r *http.Request) {
+	c, err := Get(r.Context(), a.DB, r.PathValue("id"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, c)
+}
+
+func (a *API) updateBrief(w http.ResponseWriter, r *http.Request) {
+	brief, ok := readBrief(w, r)
+	if !ok {
+		return
+	}
+	c, err := UpdateBrief(r.Context(), a.DB, r.PathValue("id"), brief, a.Clock.Now())
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, c)
+}
+
+func (a *API) audience(w http.ResponseWriter, r *http.Request) {
+	// The run may take the whole stage limit, longer than the server's write timeout.
+	_ = http.NewResponseController(w).SetWriteDeadline(a.Clock.Now().Add(a.Audience.StageTimeout + 15*time.Second))
+	p, err := a.Audience.Run(r.Context(), r.PathValue("id"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, p)
+}
+
+type catalogBody struct {
+	Fields []segment.FieldInfo `json:"fields"`
+	Cities []string            `json:"cities"`
+}
+
+func (a *API) catalog(w http.ResponseWriter, r *http.Request) {
+	cat, err := segment.LoadCatalog(r.Context(), a.DB)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, catalogBody{Fields: segment.FieldCatalog(), Cities: cat.Cities})
+}
+
+// fail maps an error to the error envelope (NFR-REL-01). Anything it does not know is a
+// generic 500, logged with the request id.
+func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
+	var runErr *RunError
+	attempts := map[string]any(nil)
+	if errors.As(err, &runErr) {
+		attempts = map[string]any{"attempts": runErr.Attempts}
+	}
+	switch {
+	case errors.Is(err, ErrNotFound):
+		httpapi.WriteError(w, http.StatusNotFound, "not_found", "Kampanya bulunamadı.", nil)
+	case errors.Is(err, ErrApproved):
+		httpapi.WriteError(w, http.StatusConflict, "campaign_approved", "Onaylanmış bir kampanya değiştirilemez.", nil)
+	case errors.Is(err, ErrBriefChanged):
+		httpapi.WriteError(w, http.StatusConflict, "brief_changed", "Brief bu sırada değişti; kitleyi yeniden çıkarın.", nil)
+	case errors.Is(err, ErrKeyReused):
+		httpapi.WriteError(w, http.StatusConflict, "idempotency_key_reused", "Bu Idempotency-Key başka bir brief ile kullanılmış.", nil)
+	default:
+		switch runCode(err) {
+		case llm.CodeGenerationFailed:
+			httpapi.WriteError(w, http.StatusUnprocessableEntity, string(llm.CodeGenerationFailed), "Claude 3 denemede geçerli bir kural üretemedi.", attempts)
+		case llm.CodeRefused:
+			httpapi.WriteError(w, http.StatusUnprocessableEntity, string(llm.CodeRefused), "Claude bu brief için kural üretmeyi reddetti.", attempts)
+		case llm.CodeTimeout:
+			httpapi.WriteError(w, http.StatusGatewayTimeout, string(llm.CodeTimeout), "Claude zamanında yanıt vermedi.", attempts)
+		case llm.CodeUnavailable:
+			httpapi.WriteError(w, http.StatusServiceUnavailable, string(llm.CodeUnavailable), "Claude'a şu an ulaşılamıyor.", attempts)
+		case llm.CodeCanceled:
+			// The client went away (İptal); there is nobody to answer.
+			a.Logger.InfoContext(r.Context(), "request canceled by the client", "request_id", httpapi.RequestID(r.Context()))
+		default:
+			httpapi.InternalError(w, r, a.Logger, err)
+		}
+	}
+}

@@ -16,6 +16,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	// The zone database is built into the binary, so DISPLAY_TZ works in an image
+	// without tzdata.
+	_ "time/tzdata"
 )
 
 // Env says where the process runs.
@@ -63,6 +66,10 @@ type Config struct {
 	LLMProvider     LLMProvider
 	AnthropicAPIKey Secret
 	LLM             LLM
+
+	// DisplayZone formats times for the marketer (FR-AUD-08). It never changes what is
+	// counted: windows are computed in UTC.
+	DisplayZone *time.Location
 }
 
 // LLM holds the model, effort and time limits of the two LLM calls (FR-LLM-01,
@@ -158,6 +165,7 @@ func Load(lookup Lookup) (Config, error) {
 			MaxRetries:   r.intIn("LLM_MAX_RETRIES", 2, 0, 5),
 			StageTimeout: r.durationIn("LLM_STAGE_TIMEOUT", 180*time.Second, time.Second, 30*time.Minute),
 		},
+		DisplayZone: r.zone("DISPLAY_TZ", "Europe/Istanbul"),
 	}
 
 	if cfg.LLMProvider == LLMAnthropic && !cfg.AnthropicAPIKey.IsSet() {
@@ -207,6 +215,7 @@ func (c Config) LogValue() slog.Value {
 		slog.Any("postgres_password", c.Postgres.Password),
 		slog.String("llm_provider", string(c.LLMProvider)),
 		slog.Any("anthropic_api_key", c.AnthropicAPIKey),
+		slog.String("display_tz", c.DisplayZone.String()),
 		slog.String("llm_audience_model", c.LLM.Audience.Model),
 		slog.String("llm_audience_effort", c.LLM.Audience.Effort),
 		slog.Duration("llm_audience_timeout", c.LLM.Audience.Timeout),
@@ -290,6 +299,20 @@ func (r *reader) durationIn(key string, def, lo, hi time.Duration) time.Duration
 		return def
 	}
 	return d
+}
+
+// zone reads an IANA time zone name, such as Europe/Istanbul.
+func (r *reader) zone(key, def string) *time.Location {
+	name, ok := r.get(key)
+	if !ok {
+		name = def
+	}
+	loc, err := time.LoadLocation(name)
+	if err != nil || name == "" || name == "Local" {
+		r.fail("%s=%q must be an IANA time zone name such as Europe/Istanbul", key, name)
+		loc, _ = time.LoadLocation(def)
+	}
+	return loc
 }
 
 // llmCall reads <prefix>_MODEL, <prefix>_EFFORT and <prefix>_TIMEOUT. A model outside

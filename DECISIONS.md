@@ -115,6 +115,15 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
     `unsupported_criteria`. It is decoded strictly: unknown fields, unknown enums and
     wrong types are rejected, never coerced. Keys are matched exactly, since
     `encoding/json` alone would accept `Field` for `field`.
+  - Enum values, city names included, are matched exactly too (the user's decision,
+    2026-11-29). The structured outputs page says the capitalization of `enum` values
+    is not guaranteed, "typically in the first letter of a word following a space", and
+    suggests comparing them without regard to case
+    (https://platform.claude.com/docs/en/build-with-claude/structured-outputs, checked
+    2026-11-29). Our enum values have no spaces, and a case-insensitive match of
+    Turkish city names would need Turkish case rules (`i`/`İ`, `ı`/`I`) and could open
+    new mistakes. A capitalization slip costs one repair attempt, and the eval counts
+    such repairs.
   - Each condition has `field` and `op` and names its parameters, so every value has one
     JSON type (slice 1, `internal/segment/rule.go`): `value` for `city eq`, `values` for
     `city in`, `min` and `max` for `age` (`gte` takes `min`, `lte` takes `max`,

@@ -92,6 +92,7 @@ services:
       LLM_AUDIENCE_TIMEOUT: ${LLM_AUDIENCE_TIMEOUT:-60s}
       LLM_CONTENT_TIMEOUT: ${LLM_CONTENT_TIMEOUT:-120s}
       LLM_STAGE_TIMEOUT: ${LLM_STAGE_TIMEOUT:-180s}
+      DISPLAY_TZ: ${DISPLAY_TZ:-Europe/Istanbul}
     ports:
       - "127.0.0.1:8081:8081"
     healthcheck:

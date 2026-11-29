@@ -208,6 +208,12 @@ by one newline.
   - `GET /api/campaigns/{id}`, `GET /api/campaigns/{id}/events` (SSE dashboard) and
     `GET /api/segment/catalog`
   - On every process: `/healthz`, `/readyz`, `/metrics`.
+  - The audience call answers 200 with the preview, or with `blocked` and the catalog
+    when the rule lists unsupported criteria. A run that ends without a rule answers
+    the error envelope: 422 `generation_failed` or `llm_refused`, 503
+    `llm_unavailable`, 504 `llm_timeout`, with `details.attempts`; a client that went
+    away gets no answer. 409 `campaign_approved` after approval, 409 `brief_changed`
+    when the brief was edited during the run (slice 1).
 
 ## 6. Functional requirements
 
@@ -1021,7 +1027,8 @@ attempts.**
   - LLM down: controlled error (`llm_unavailable`, FR-CNT-08).
 - Tests: `TestWorker_ResumesAfterDatabaseOutage`,
   `TestSend_ProviderDownExhaustsRetriesThenFails`,
-  `TestGeneration_LLMUnavailableReturnsControlledError`
+  `TestGeneration_LLMUnavailableReturnsControlledError`,
+  `TestAudienceAPI_LLMFailuresReturnControlledErrors`
 - Code: `internal/sender`, `internal/llm`
 
 ### 7.2 Concurrency and repeated requests (NFR-CON)
