@@ -23,15 +23,16 @@ runs in Docker.
 - Every piece of work starts from an up-to-date `main` on its own branch, made with
   `git switch -c <name>`: `s<N>-<name>` for a slice (`s1-audience`), a short kebab-case
   name otherwise (`ci-speed`). Never commit on `main`, and never push to it.
-- Commit on the branch as the work goes. When it is done and `make verify` is green,
-  push the branch (`git push -u origin <name>` the first time) and open a pull request
-  with `gh pr create --body-file <file>`; it targets `main` by default, so it needs no
-  `--base`. The description says what changed and why, the SPEC IDs it closes and
-  starts, how it was verified, and any measurements. CI runs on the pull request.
-- A slice opens its pull request early, as a draft (`gh pr create --draft`), so CI runs
-  on every push. Push after each logical step with `make verify` green, not after every
-  small commit (CI minutes). The description is updated as the slice goes; the pull
-  request is marked ready (`gh pr ready`) when the slice is done.
+- Commit on the branch as the work goes. Push it (`git push -u origin <name>` the first
+  time) and open a pull request with `gh pr create --body-file <file>`; it targets
+  `main` by default, so it needs no `--base`. The description says what changed and
+  why, the SPEC IDs it closes and starts, how it was verified, and any measurements. CI
+  runs on the pull request.
+- When: a slice opens its pull request early, as a draft (`gh pr create --draft`), so
+  CI runs on every push. It pushes after each logical step with `make verify` green,
+  not after every small commit (CI minutes), keeps the description current, and marks
+  the pull request ready (`gh pr ready`) when the slice is done. Other work opens its
+  pull request when it is done and `make verify` is green.
 - At the end of a slice, run the `slice-reviewer` before marking the pull request ready
   (or, without a draft, before opening it). Fix each finding or write down why it
   stays, then post all of them as one comment (`gh pr comment --body-file <file>`): a
@@ -94,9 +95,8 @@ Everything runs in containers; `make help` lists the targets.
   `git commit -F <file>`; no `-m` text and no heredoc.
 - The `.env` hook blocks, in doubt, any Bash command whose text names `.env`, including
   a commit message, a heredoc or a search pattern (D-16); the heredoc and commit rules
-  above avoid
-  those false alarms. It also blocks `docker inspect` and `env`/`printenv` in a
-  container; use `docker compose ps` for health.
+  above avoid those false alarms. It also blocks `docker inspect` and `env`/`printenv`
+  in a container; use `docker compose ps` for health.
 - If the hook blocks a Bash command, do the job with Read, Grep, Edit or Write when they
   can (their deny rules still apply). Ask the user before any other Bash workaround.
 
@@ -126,5 +126,5 @@ Everything runs in containers; `make help` lists the targets.
   `trace` and `readme-smoke`. `.github/dependabot.yml`: weekly dependency updates.
 - `.claude/`: `settings.json`, `hooks/` (`block-env-bash.sh`, `block-push-main.sh`,
   `format.sh`), `agents/slice-reviewer.md` (run it at the end of each slice, before
-  opening the pull request), `skills/ui-taste/` (the project's UI rules and tokens),
-  `claude-security-guidance.md`.
+  marking the pull request ready), `skills/ui-taste/` (the project's UI rules and
+  tokens), `claude-security-guidance.md`.

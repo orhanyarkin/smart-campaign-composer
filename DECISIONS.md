@@ -767,8 +767,9 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
     the current step, the primary action, the focus ring and links; the plain-Turkish
     rule leads and the counts are moderate, after the user asked for exactly that. A
     check of the public docs of Insider, Braze, Klaviyo, Customer.io and Netmera
-    (2026-11-29) found the same linear flow ending in a review, per-channel reachable
-    counts, and no plain-language rule summary anywhere, which is this app's addition.
+    (2026-11-29; the pages read were not recorded, so this stays an assumption) found
+    the same linear flow ending in a review, per-channel reachable counts, and no
+    plain-language rule summary anywhere, which is this app's addition.
   - Repo tooling (slice 0): one toolbox image, `tools/Dockerfile` on
     `golang:1.27.4-trixie`, runs the tests, the linters and the repo scripts. It adds
     jq and shellcheck from the Debian packages. The shell tests use our own small runner

@@ -415,7 +415,7 @@ func TestAudience_CancelStopsLLMCallAndKeepsCampaignDraft(t *testing.T) {
 	}
 }
 
-// Covers: FR-AUD-11
+// Covers: FR-AUD-11, FR-CNT-08
 func TestAudienceAPI_ReturnsAttemptsUsed(t *testing.T) {
 	invalid := strings.Replace(sampleRule, `"within_days":30}]`, `"within_days":400}]`, 1)
 	h := newHarness(t, options{}, llmtest.Answer(invalid), llmtest.Answer(sampleRule))

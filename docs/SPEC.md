@@ -291,6 +291,8 @@ by one newline.
 - Tests: `TestSegmentRule_RejectsConsentField`,
   `TestAudienceQuery_AlwaysAppliesChannelConsent`,
   `TestAudienceCount_ExcludesUsersWithoutChannelConsent` (integration)
+- Note (slice 1): the preview query is built and tested here; the freeze query of
+  slice 4 must use the same channel filters, and FR-APR-02 proves it there.
 - Code: `internal/segment/compile.go`
 
 **FR-AUD-05 Unsupported criteria block the flow.**
@@ -355,7 +357,8 @@ attempts.**
   - While the audience call runs, the panel shows the elapsed time against the stage
     limit (FR-LLM-03).
   - "İptal" aborts the request. The backend cancels the LLM call, and the campaign
-    stays in `draft` with no rule.
+    keeps its state: a first run leaves it in `draft` with no rule, and a rerun keeps
+    the rule it had.
   - The audience call does not stream, so the attempt number is not shown while it
     runs.
   - The response carries the number of attempts the rule needed (`attempts`, 1-3). The
@@ -477,8 +480,11 @@ attempts.**
   `TestGeneration_TreatsMaxTokensTruncationAsInvalid`,
   `TestGeneration_TransportErrorsDoNotConsumeRepairAttempts`,
   `TestGeneration_CountsFailedAttemptsByReason`,
-  `TestGeneration_LogsSchemaViolationAsAnomalyWithoutContent`
-- Code: `internal/llm/generate.go`, `internal/llm/anthropic`, `internal/llm/llmtest`
+  `TestGeneration_LogsSchemaViolationAsAnomalyWithoutContent`,
+  `TestAudienceAPI_ReturnsAttemptsUsed` (the attempt rows hold the raw output)
+- Code: `internal/llm/generate.go`, `internal/llm/anthropic`, `internal/llm/llmtest`,
+  `internal/campaign/audience.go` (the attempt rows),
+  `internal/store/migrate/sql/0003_campaigns.sql`
 
 **FR-CNT-09 Streaming with field-level deltas.**
 - Accept:
@@ -938,8 +944,9 @@ attempts.**
   - Slice 1 sets up the foundation from the project ui-taste skill (TOOL-08), and every
     later slice uses it.
   - Design tokens live in one file, `web/src/styles/tokens.css`, as CSS custom
-    properties: colour (OKLCH), type scale, spacing, radius, elevation, and motion
-    durations and easing.
+    properties: colour (OKLCH), type scale, spacing, radius, and motion
+    durations and easing. There are no elevation tokens: the Tezgah direction has no
+    shadows (D-11).
   - The colour tokens are designed for both a light and a dark theme from the start
     (FR-UI-02). Components use semantic tokens (surface, text, accent, status), never a
     theme-specific value.
