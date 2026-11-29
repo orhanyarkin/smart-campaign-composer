@@ -450,21 +450,28 @@ attempts.**
   - On a validation failure, up to 3 attempts. Attempts 2 and 3 include the previous
     field-level errors.
   - A `max_tokens` truncation counts as invalid.
-  - A refusal is not retried; the user sees a clear message.
+  - A refusal is not retried, whether a test client or the API sends it
+    (`stop_reason: "refusal"`); the error is `llm_refused`, and the user sees a clear
+    message without the model's words.
   - Transport errors (429, 5xx, timeout) use the SDK's backoff and do not use up attempts.
+    If they outlast the SDK's retries, the stage ends without a repair attempt:
+    `llm_unavailable` for a connection error, a 429 or 5xx, or a 4xx that rejects the
+    request, and `llm_timeout` for a deadline (FR-LLM-03). A cancel by the caller ends
+    it with `canceled`.
   - When attempts run out, the error is `generation_failed`, nothing is saved, and the
     output is never used unvalidated.
-  - Every failed attempt increments `scc_llm_attempts_total{stage,outcome,reason}`.
+  - Every attempt increments `scc_llm_attempts_total{stage,outcome,reason}`, a valid one
+    as `outcome="valid", reason="none"`, so the failure rate has its denominator.
   - `invalid_json` and `schema_violation` are logged as `llm_output_anomaly` without
     content. Raw output is stored only in the attempt row.
 - Tests: `TestGeneration_RetriesWithValidatorErrorsUpToThreeAttempts`,
   `TestGeneration_FailsAfterThreeInvalidAttemptsWithoutSaving`,
-  `TestGeneration_DoesNotRetryRefusal`,
+  `TestGeneration_DoesNotRetryRefusal`, `TestGeneration_DoesNotRetryRefusalFromTheAPI`,
   `TestGeneration_TreatsMaxTokensTruncationAsInvalid`,
   `TestGeneration_TransportErrorsDoNotConsumeRepairAttempts`,
   `TestGeneration_CountsFailedAttemptsByReason`,
   `TestGeneration_LogsSchemaViolationAsAnomalyWithoutContent`
-- Code: `internal/llm/generate.go`
+- Code: `internal/llm/generate.go`, `internal/llm/anthropic`, `internal/llm/llmtest`
 
 **FR-CNT-09 Streaming with field-level deltas.**
 - Accept:
@@ -803,7 +810,10 @@ attempts.**
     `LLM_CONTENT_MODEL`, `LLM_CONTENT_EFFORT`. The defaults come from the eval decision
     (EVAL-03).
   - A model id outside the supported list, or an effort the model does not support,
-    fails at startup.
+    fails at startup. Today all three D-09 models accept all five levels (`low`,
+    `medium`, `high`, `xhigh`, `max`; the effort page of the Claude docs,
+    https://platform.claude.com/docs/en/build-with-claude/effort, checked 2026-11-29),
+    so the per-model table is data, and its test narrows the table to prove the path.
   - The Anthropic adapter sends the structured output schema (`output_config.format`),
     that call's model and its effort, checked against an httptest server with no
     network.
@@ -814,12 +824,18 @@ attempts.**
     after the cached prefix.
   - The adapter uses the official Go SDK (`anthropic-sdk-go/v2`, D-11). Its retry count
     and request timeout are always set from config, never left at the SDK defaults:
-    `LLM_MAX_RETRIES` (default 2), and the request timeout is the call's FR-LLM-03
-    deadline.
+    `LLM_MAX_RETRIES` (default 2, 0-5), and the request timeout is the call's FR-LLM-03
+    deadline. In SDK v2.15.0 the request timeout bounds one HTTP request, and a request
+    that times out is retried (its `internal/requestconfig`), so the adapter also puts
+    the deadline on the call's context, which spans every retry.
+  - Server-side refusal fallback (`fallbacks`) is not sent, although the claude-api
+    skill suggests it for these models: a refusal is final (D-03, S-11).
   - Request bound: SDK retries happen inside one attempt and never start a repair
     attempt (FR-CNT-08). So one stage makes at most `3 × (1 + LLM_MAX_RETRIES)` HTTP
     requests (9 by default) and gets at most 3 billed responses. Requests that fail
     with 429, 5xx or a connection error are assumed not to be billed (assumption).
+    `Messages.New` retries a 5xx or a dropped connection even when the server may have
+    processed the request, so this stays an assumption.
     README states the bound, and the eval estimate prints it (EVAL-01).
 - Tests: `TestConfig_DefaultsToMockLLMWithoutKey`,
   `TestConfig_AnthropicProviderWithoutKeyFailsFast`,
@@ -830,7 +846,8 @@ attempts.**
   `TestAnthropicAdapter_UsesConfiguredRetriesAndTimeout`,
   `TestGeneration_HTTPRequestsPerStageAreBounded`,
   `TestMockLLM_DemoModeHandlesSampleBrief`
-- Code: `internal/llm/{anthropic,mock}`
+- Code: `internal/config`, `internal/llm/anthropic`, `internal/llm/llmtest` (the
+  scripted test client), `internal/llm/mock` (demo mode)
 
 **FR-LLM-02 Prompt hygiene.**
 - Accept:
@@ -843,11 +860,12 @@ attempts.**
 
 **FR-LLM-03 LLM timeouts.**
 - Accept:
-  - Per attempt: audience 60 s, content 120 s (configurable). The deadline covers one
-    attempt, including its SDK retries.
-  - Per stage: `LLM_STAGE_TIMEOUT` (default 180 s) caps the total time of a stage,
-    across all attempts. An attempt gets whichever is shorter: its own deadline or the
-    time left in the stage.
+  - Per attempt: audience 60 s, content 120 s (`LLM_AUDIENCE_TIMEOUT`,
+    `LLM_CONTENT_TIMEOUT`, 1 s to 10 min). The deadline covers one attempt, including
+    its SDK retries.
+  - Per stage: `LLM_STAGE_TIMEOUT` (default 180 s, up to 30 min) caps the total time of
+    a stage, across all attempts. An attempt gets whichever is shorter: its own deadline
+    or the time left in the stage.
   - Either timeout -> controlled error `llm_timeout`.
 - Tests: `TestGeneration_TimeoutReturnsControlledError`,
   `TestGeneration_SDKRetriesShareTheAttemptDeadline`,
@@ -869,7 +887,7 @@ attempts.**
 
 **FR-OBS-02 Prometheus metrics.**
 - Accept:
-  - Series: `scc_llm_attempts_total`, `scc_llm_request_duration_seconds`,
+  - Series: `scc_llm_attempts_total`, `scc_llm_request_duration_seconds{stage}`,
     `scc_deliveries_total{channel,status}`, `scc_provider_requests_total{channel,result}`,
     `scc_provider_request_duration_seconds`, `scc_queue_depth`, `scc_channel_paused`,
     `scc_http_requests_total{route,code}`.
@@ -999,7 +1017,7 @@ attempts.**
   - DB down: `/readyz` returns 503, the API returns 503 JSON, and the worker stops
     claiming and resumes when the DB returns.
   - Provider down: retries until they run out, then `failed`.
-  - LLM down: controlled error.
+  - LLM down: controlled error (`llm_unavailable`, FR-CNT-08).
 - Tests: `TestWorker_ResumesAfterDatabaseOutage`,
   `TestSend_ProviderDownExhaustsRetriesThenFails`,
   `TestGeneration_LLMUnavailableReturnsControlledError`

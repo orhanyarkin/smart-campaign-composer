@@ -178,9 +178,13 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
     validates.
   - Up to 3 attempts. Attempts 2 and 3 get the previous field errors.
     - A `max_tokens` truncation counts as invalid.
-    - A refusal is not retried; the user sees a clear message.
+    - A refusal is not retried; the user sees a clear message (`llm_refused`). The
+      adapter sends no server-side refusal fallback (`fallbacks`), although the
+      claude-api skill suggests one for these models: a fallback would answer with
+      another model, and a refusal here is final (slice 1, the user's decision).
     - Transport errors (429, 5xx, timeout) use the SDK backoff and do not use up
-      attempts.
+      attempts. If they outlast the SDK's retries, the stage ends: `llm_unavailable`
+      or `llm_timeout`, and `canceled` when the caller cancels (FR-CNT-08).
     - The SDK retry count and timeout are set explicitly, so one stage makes at most
       `3 × (1 + LLM_MAX_RETRIES)` requests (D-11).
     - Time is capped twice: each attempt has its own deadline (audience 60 s, content

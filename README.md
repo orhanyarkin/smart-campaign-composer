@@ -184,8 +184,6 @@ this list, and each slice removes its own IDs when it closes them.
 - FR-AUD-08 (planned: S1)
 - FR-AUD-11 (planned: S1)
 - FR-BRF-01 (planned: S1)
-- FR-CNT-08 (planned: S1)
-- FR-LLM-03 (planned: S1)
 - FR-CNT-01 (planned: S2)
 - FR-CNT-02 (planned: S2)
 - FR-CNT-04 (planned: S2)
