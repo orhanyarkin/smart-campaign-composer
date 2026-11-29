@@ -94,13 +94,13 @@ func Validate(r Rule, cat Catalog) []FieldError {
 			if strings.Contains(strings.ToLower(string(c.Field)), consentLikeFieldNames) {
 				add(path+".field", "consent is not part of a rule; code adds it to every query")
 			} else {
-				add(path+".field", strconv.Quote(string(c.Field))+" is not a supported field")
+				add(path+".field", "is not a supported field; supported: "+strings.Join(toStrings(Fields), ", "))
 			}
 			continue
 		}
 		p, ok := ops[c.Op]
 		if !ok {
-			add(path+".op", strconv.Quote(string(c.Op))+" is not allowed for "+string(c.Field)+"; allowed: "+opList(ops))
+			add(path+".op", "this operator is not allowed for "+string(c.Field)+"; allowed: "+opList(ops))
 			continue
 		}
 		if !c.Field.IsEvent() {
@@ -122,10 +122,10 @@ func Validate(r Rule, cat Catalog) []FieldError {
 	}
 	for i, ch := range r.RequestedChannels {
 		if !slices.Contains(Channels, ch) {
-			add("requested_channels["+strconv.Itoa(i)+"]", strconv.Quote(string(ch))+" is not a channel")
+			add("requested_channels["+strconv.Itoa(i)+"]", "is not a channel; use sms or email")
 		}
 		if seenChannel[ch] {
-			add("requested_channels["+strconv.Itoa(i)+"]", strconv.Quote(string(ch))+" is listed twice")
+			add("requested_channels["+strconv.Itoa(i)+"]", "this channel is listed twice")
 		}
 		seenChannel[ch] = true
 	}
@@ -168,7 +168,7 @@ func validateParams(path string, c Condition, p params, cat Catalog, add func(pa
 		for i, v := range c.Values {
 			checkCity(path+".values["+strconv.Itoa(i)+"]", v, cat, add)
 			if slices.Index(c.Values, v) < i {
-				add(path+".values["+strconv.Itoa(i)+"]", strconv.Quote(v)+" is listed twice")
+				add(path+".values["+strconv.Itoa(i)+"]", "this city is listed twice")
 			}
 		}
 	}
@@ -187,7 +187,7 @@ func validateParams(path string, c Condition, p params, cat Catalog, add func(pa
 
 func checkCity(path, name string, cat Catalog, add func(path, msg string)) {
 	if !slices.Contains(cat.Cities, name) {
-		add(path, strconv.Quote(name)+" is not a known city; use the exact name from the list")
+		add(path, "is not a known city; use the exact name from the list")
 	}
 }
 

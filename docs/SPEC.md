@@ -238,8 +238,9 @@ by one newline.
   - truncated or invalid JSON.
 - Tests: `TestRuleDecode_RejectsUnknownField`, `TestRuleDecode_RejectsUnsupportedVersion`,
   `TestRuleDecode_RejectsUnknownEnum`, `TestRuleDecode_RejectsStringForInteger`,
-  `TestRuleDecode_RejectsTruncatedJSON`, `TestRuleDecode_AcceptsSampleBriefRule`
-- Code: `internal/segment/rule.go`
+  `TestRuleDecode_RejectsTruncatedJSON`, `TestRuleDecode_AcceptsSampleBriefRule`,
+  `TestRuleSchema_MatchesTheDecoder`
+- Code: `internal/segment/rule.go`, `internal/segment/schema.go`
 
 **FR-AUD-02 Whitelisted fields, operators and values.**
 - Whitelist v1:
@@ -845,7 +846,7 @@ attempts.**
   `TestAnthropicAdapter_RecordsUsageAndLatencyPerAttempt`,
   `TestAnthropicAdapter_UsesConfiguredRetriesAndTimeout`,
   `TestGeneration_HTTPRequestsPerStageAreBounded`,
-  `TestMockLLM_DemoModeHandlesSampleBrief`
+  `TestMockLLM_DemoModeHandlesSampleBrief`, `TestMockLLM_DemoModeReadsItsVocabulary`
 - Code: `internal/config`, `internal/llm/anthropic`, `internal/llm/llmtest` (the
   scripted test client), `internal/llm/mock` (demo mode)
 
