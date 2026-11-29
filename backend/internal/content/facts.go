@@ -123,10 +123,18 @@ func (f Facts) Date() string {
 	return f.dates[0].String()
 }
 
+// otherDigit is a decimal digit outside 0-9 that NFKC leaves as it is, such as the
+// Arabic-Indic ٣. The patterns read only 0-9, so a number in such digits could not be
+// checked; the copy may not use them.
+func otherDigit(r rune) bool { return r > unicode.MaxASCII && unicode.IsDigit(r) }
+
 // checkFacts reports every fact of the copy that the brief does not state.
 func checkFacts(c Content, brief Facts) []Problem {
 	var out []Problem
 	for _, field := range Fields {
+		if strings.ContainsFunc(factText(c.Text(field)), otherDigit) {
+			out = append(out, Problem{field, "0-9 dışında rakam var; sayıları 0-9 rakamlarıyla yazın"})
+		}
 		got := ExtractFacts(c.Text(field))
 		for _, p := range got.percents {
 			if !slices.Contains(brief.percents, p) {

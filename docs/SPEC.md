@@ -486,6 +486,8 @@ attempts.**
     (a no-break space pasted into the brief included) as one space, Turkish lower case,
     month names with or without Turkish letters ("Aralik"), and a two-digit year as
     20xx. The saved and sent copy is never changed (the user's rule, 2026-11-29).
+  - Digits outside 0-9 that NFKC keeps (Arabic-Indic, Persian) cannot be read by the
+    check, so the copy may not use them.
 - Tests: `TestFacts_RejectsPercentNotInBrief` (brief 30%, copy 35%, also with extra,
   no-break or zero-width spaces, `yüzde35` and the fullwidth ％),
   `TestFacts_AcceptsSamePercentInOtherNotation` (`%30`, `30%`, `yüzde 30`),

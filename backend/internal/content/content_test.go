@@ -271,6 +271,14 @@ func TestFacts_RejectsPercentNotInBrief(t *testing.T) {
 		c.Email.Body = "Merhaba {{first_name}}, " + form + " indirim seni bekliyor: {{campaign_url}}"
 		mustProblem(t, c, check(""), FieldEmailBody, "%35")
 	}
+	// Digits the check cannot read (Arabic-Indic, Persian) are refused, not skipped.
+	for _, digits := range []string{string([]rune{0x0663, 0x0665}), string([]rune{0x06F3, 0x06F5})} {
+		for _, form := range []string{"%" + digits, digits + " TL"} {
+			c := good()
+			c.Email.Body = "Merhaba {{first_name}}, " + form + " indirim seni bekliyor: {{campaign_url}}"
+			mustProblem(t, c, check(""), FieldEmailBody, "0-9 dışında rakam")
+		}
+	}
 }
 
 // Covers: FR-CNT-07
