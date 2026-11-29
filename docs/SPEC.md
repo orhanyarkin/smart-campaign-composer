@@ -289,6 +289,11 @@ by one newline.
 - Tests: `TestAudience_UnsupportedCriteriaBlocksContentAndApproval`,
   `TestAudienceAPI_ReturnsSupportedFieldCatalogWhenBlocked`, vitest
   `AudiencePanel shows unsupported criteria and supported fields`
+- Note (slice 1): slice 1 builds the first two bullets and the panel, but the 409s
+  need the content endpoint (slice 2) and the approve endpoint (slice 4). So this ID
+  closes in slice 4, when the last part of
+  `TestAudience_UnsupportedCriteriaBlocksContentAndApproval` can run (PLAN, the user's
+  decision of 2026-11-29).
 - Code: `internal/campaign`, `web/src/components/AudiencePanel.vue`
 
 **FR-AUD-06 Rolling window on an injected clock.**

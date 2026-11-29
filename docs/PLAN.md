@@ -65,10 +65,10 @@ order the work is done, what each slice closes, and when a slice counts as done.
 | — | Plan, decisions, SPEC v2 | `02-plan` | DEL-04 |
 | S0 | Walking skeleton | `03-skeleton` | 21 IDs |
 | — | Faster CI and the pull-request workflow, before S1 | `04-audience` | TOOL-10 |
-| S1 | Audience and UI foundation | `04-audience` | 21 IDs |
+| S1 | Audience and UI foundation | `04-audience` | 20 IDs |
 | S2 | Streamed, validated content | `05-content` | 13 IDs |
 | S3 | Eval and model choice | `06-eval` | 3 IDs |
-| S4 | Review, edit, approve | `07-approval` | 11 IDs |
+| S4 | Review, edit, approve | `07-approval` | 12 IDs |
 | S5 | Send, happy path | `08-send` | 12 IDs |
 | S6 | Failures and recovery | `09-failures` | 11 IDs |
 | S7 | Live dashboard | `10-dashboard` | 5 IDs |
@@ -186,12 +186,15 @@ order the work is done, what each slice closes, and when a slice counts as done.
     - `AudiencePanel`, with the elapsed time and "İptal" while Claude works, and a
       small note with the attempt count once the rule is validated;
     - requested channels are stored.
-- **Closes:** FR-BRF-01, FR-AUD-01, FR-AUD-02, FR-AUD-03, FR-AUD-04, FR-AUD-05,
-  FR-AUD-06, FR-AUD-07, FR-AUD-08, FR-AUD-09, FR-AUD-11, FR-SEED-01, FR-LLM-03,
-  FR-CNT-08, NFR-REL-04, FR-UI-01, FR-UI-02, TOOL-08, NFR-SEC-06, NFR-OPS-01, DEL-01.
+- **Closes:** FR-BRF-01, FR-AUD-01, FR-AUD-02, FR-AUD-03, FR-AUD-04, FR-AUD-06,
+  FR-AUD-07, FR-AUD-08, FR-AUD-09, FR-AUD-11, FR-SEED-01, FR-LLM-03, FR-CNT-08,
+  NFR-REL-04, FR-UI-01, FR-UI-02, TOOL-08, NFR-SEC-06, NFR-OPS-01, DEL-01.
 - **Starts:**
   - FR-BRF-02 (edit back to `draft`), FR-AUD-10 (requested channels stored), and
     FR-LLM-01 and FR-LLM-02 (adapter and prompt for the audience call);
+  - FR-AUD-05 (the campaign stays in `draft`, the response lists the criteria and the
+    catalog, and `AudiencePanel` shows both). Its test also needs the 409s from content
+    generation (S2) and approval (S4), so it closes in S4 (the user's decision, 2026-11-29);
   - NFR-SEC-01 (the audience attack rows) and NFR-REL-05 (LLM down);
   - NFR-CON-02 (parallel create);
   - NFR-A11Y-01 (contrast, reduced motion, keyboard on the brief and audience);
@@ -237,6 +240,7 @@ order the work is done, what each slice closes, and when a slice counts as done.
   - FR-CNT-03 (limits; the re-check on the frozen snapshot comes in S4);
   - FR-CNT-06 (links; the manual-edit path comes in S4);
   - FR-CNT-15 and FR-CNT-16 (their link lengths are counted);
+  - FR-AUD-05 (content generation for a blocked campaign -> 409);
   - NFR-CON-02 (parallel generate), NFR-A11Y-01 (the `ContentEditor` live region).
 - **Done when:**
   - "Mesajları üret" fills the fields live, with counters.
@@ -292,8 +296,9 @@ order the work is done, what each slice closes, and when a slice counts as done.
   - Unsubscribe tokens and the unsubscribe endpoint.
   - `ApprovalPanel` and `ApprovalSummary`: a 409 shows the current content, and both
     counts are shown.
-- **Closes:** FR-BRF-02, FR-AUD-10, FR-CNT-03, FR-CNT-06, FR-CNT-11, FR-CNT-16,
-  FR-APR-01, FR-APR-03, FR-APR-05, NFR-SEC-05, NFR-TST-02.
+- **Closes:** FR-BRF-02, FR-AUD-05 (approval for a blocked campaign -> 409, the last
+  part of its test), FR-AUD-10, FR-CNT-03, FR-CNT-06, FR-CNT-11, FR-CNT-16, FR-APR-01,
+  FR-APR-03, FR-APR-05, NFR-SEC-05, NFR-TST-02.
 - **Starts:** FR-APR-02 (freeze and atomicity), FR-APR-04 (the routes test), FR-CNT-15
   (tokens and the endpoint), NFR-CON-02 (parallel edit and approve).
 - **Done when:**
