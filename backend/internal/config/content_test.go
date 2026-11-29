@@ -60,17 +60,30 @@ func TestConfig_RejectsInvalidCampaignBaseURL(t *testing.T) {
 }
 
 // Covers: FR-CNT-17
-func TestConfig_RejectsSMSFooterOutsideSMSTables(t *testing.T) {
-	for _, v := range []string{"RET:ÖRNEK->0000 MERSİS:0000000000000000", "Ret için 0000'a yazın, şimdi ğ ı ç"} {
-		if _, err := Load(envMap(with(minimalEnv(), "LEGAL_SMS_FOOTER", v))); err != nil {
-			t.Errorf("%q fits the tables: %v", v, err)
+func TestConfig_RejectsSMSFooterOrFallbackNameOutsideSMSTables(t *testing.T) {
+	for _, kv := range [][]string{
+		{"LEGAL_SMS_FOOTER", "RET:ÖRNEK->0000 MERSİS:0000000000000000"},
+		{"LEGAL_SMS_FOOTER", "Ret için 0000'a yazın, şimdi ğ ı ç"},
+		{"FALLBACK_FIRST_NAME", "Kıymetli müşterimiz"},
+	} {
+		if _, err := Load(envMap(with(minimalEnv(), kv...))); err != nil {
+			t.Errorf("%s=%q fits the tables: %v", kv[0], kv[1], err)
 		}
 	}
-	for _, v := range []string{"RET:ÖRNEK->0000 MERSİS:0000000000000000 kâr", "RET “ORNEK” 0000", "RET ₺0000"} {
-		_, err := Load(envMap(with(minimalEnv(), "LEGAL_SMS_FOOTER", v)))
-		if err == nil || !strings.Contains(err.Error(), "LEGAL_SMS_FOOTER has a character outside GSM-7") {
-			t.Errorf("%q: err %v", v, err)
+	for _, kv := range [][]string{
+		{"LEGAL_SMS_FOOTER", "RET:ÖRNEK->0000 MERSİS:0000000000000000 kâr"},
+		{"LEGAL_SMS_FOOTER", "RET “ORNEK” 0000"},
+		{"LEGAL_SMS_FOOTER", "RET ₺0000"},
+		{"FALLBACK_FIRST_NAME", "Kâmil Bey"},
+		{"FALLBACK_FIRST_NAME", "Sevgili dostum 😀"},
+	} {
+		_, err := Load(envMap(with(minimalEnv(), kv...)))
+		if err == nil || !strings.Contains(err.Error(), kv[0]+" has a character outside GSM-7") {
+			t.Errorf("%s=%q: err %v", kv[0], kv[1], err)
 		}
+	}
+	if _, err := Load(envMap(minimalEnv())); err != nil {
+		t.Fatalf("the defaults fit the tables: %v", err)
 	}
 }
 

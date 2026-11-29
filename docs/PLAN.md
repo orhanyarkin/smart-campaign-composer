@@ -228,8 +228,8 @@ order the work is done, what each slice closes, and when a slice counts as done.
     the Turkish single shift table (S-09, the user's choice of 2026-11-29).
   - Rule A for generated copy (FR-CNT-17, D-19, the user's choice of 2026-11-29): no
     character outside the GSM-7 tables in the SMS, no circumflex in the email except
-    the brief's own words; the prompt states it, and the SMS footer is checked at
-    startup.
+    the brief's own words; the prompt states it, and the SMS footer and the fallback
+    name are checked at startup.
   - The streaming adapter, and the incremental JSON parser feeding the SSE events. The
     parser is our own and the riskiest part, so it also gets a Go fuzz target against
     `encoding/json` (the user's request), and trace-check learns to count `Fuzz…`

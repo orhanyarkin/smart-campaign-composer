@@ -720,7 +720,8 @@ attempts.**
   - It binds generated copy only: `campaign.contentValidator` runs it and
     `content.Validate` does not, so a marketer's edit may write either (FR-CNT-11).
   - The content prompt states the rule. The demo LLM's copy passes it.
-  - `LEGAL_SMS_FOOTER` must fit the same tables, or startup fails.
+  - `LEGAL_SMS_FOOTER` and `FALLBACK_FIRST_NAME`, which the backend puts into every
+    SMS, must fit the same tables, or startup fails (the user's decision, 2026-11-29).
   - The check counts per field, so the eval can count first attempts (EVAL-02).
 - Tests: `TestCharacters_AcceptsTurkishLettersAndPlainPunctuationInSMS`,
   `TestCharacters_RejectsCircumflexInSMSEvenWhenTheBriefWritesIt`,
@@ -730,7 +731,8 @@ attempts.**
   `TestCharacters_RejectsWithoutQuotingTheCopy`,
   `TestCharacters_AcceptsSMSExactlyWhenTheSharedVectorsAvoidUCS2`,
   `TestGeneration_RejectsCircumflexThatManualEditValidationAccepts` (integration),
-  `TestConfig_RejectsSMSFooterOutsideSMSTables`, `TestMockLLM_DemoContentPassesEveryCheck`
+  `TestConfig_RejectsSMSFooterOrFallbackNameOutsideSMSTables`,
+  `TestMockLLM_DemoContentPassesEveryCheck`
 - Code: `internal/content/characters.go`, `internal/content/sms.go` (`InSMSTables`),
   `internal/campaign/content.go` (`contentValidator`), `internal/llm/prompts/content.go`,
   `internal/config/config.go`

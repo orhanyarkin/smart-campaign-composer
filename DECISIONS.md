@@ -1378,7 +1378,8 @@ slice 2 (`ai-sessions/05-content`, built in `05b-content`).
     word, compared after NFC and Turkish lower-casing.
   - `campaign.contentValidator` runs it; `content.Validate`, which a manual edit runs,
     does not (the exception is written into FR-CNT-11). The content prompt states the
-    rule, and `LEGAL_SMS_FOOTER` must fit the tables at startup.
+    rule, and `LEGAL_SMS_FOOTER` and `FALLBACK_FIRST_NAME` must fit the tables at
+    startup (the fallback name added by the user on 2026-11-29, in `05b-content`).
   - `content.CheckCharacters` counts per field, so EVAL-02 counts first attempts.
 - **Why:**
   - SMS: a cost rule. With it, a 160-character SMS never needs more than 2 parts
