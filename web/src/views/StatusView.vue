@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, shallowRef } from 'vue'
 import { fetchStatus, type ApiStatus } from '../api/status'
+import UiSection from '../components/ui/UiSection.vue'
+import UiButton from '../components/ui/UiButton.vue'
+import UiStatus, { type StatusTone } from '../components/ui/UiStatus.vue'
 
 const DATABASE_LABELS: Record<ApiStatus['database'], string> = {
   ok: 'bağlı',
@@ -38,38 +41,81 @@ async function load() {
   loading.value = false
 }
 
-const rows = computed(() => [
-  { label: 'API', value: status.value ? 'erişilebilir' : 'erişilemiyor' },
-  {
-    label: 'Veritabanı',
-    value: status.value ? DATABASE_LABELS[status.value.database] : 'erişilemiyor',
-  },
-  {
-    label: "Migration'lar",
-    value: status.value ? MIGRATION_LABELS[status.value.migrations] : 'bilinmiyor',
-  },
-  { label: 'LLM', value: status.value ? status.value.llm_provider : 'bilinmiyor' },
-])
+interface Row {
+  label: string
+  value: string
+  tone: StatusTone
+}
+
+const rows = computed<Row[]>(() => {
+  const s = status.value
+  return [
+    { label: 'API', value: s ? 'erişilebilir' : 'erişilemiyor', tone: s ? 'success' : 'danger' },
+    {
+      label: 'Veritabanı',
+      value: s ? DATABASE_LABELS[s.database] : 'erişilemiyor',
+      tone: s?.database === 'ok' ? 'success' : 'danger',
+    },
+    {
+      label: "Migration'lar",
+      value: s ? MIGRATION_LABELS[s.migrations] : 'bilinmiyor',
+      tone: s?.migrations === 'current' ? 'success' : s ? 'warning' : 'neutral',
+    },
+    { label: 'LLM', value: s ? s.llm_provider : 'bilinmiyor', tone: s ? 'info' : 'neutral' },
+  ]
+})
 
 onMounted(load)
 onScopeDispose(() => inFlight?.abort())
 </script>
 
 <template>
-  <div>
-    <h1>Smart Campaign Composer</h1>
-    <section aria-labelledby="status-heading">
-      <h2 id="status-heading">Sistem durumu</h2>
+  <div class="status-view">
+    <div class="status-intro">
+      <h1 class="t-h1">Sistem durumu</h1>
+      <p class="t-body t-muted">
+        Arayüzün nginx üzerinden API'ye, API'nin de veritabanına ulaşıp ulaşmadığı.
+      </p>
+    </div>
+    <UiSection title="Bağlantılar">
+      <template #actions>
+        <UiButton icon="refresh-cw" @click="load">Yenile</UiButton>
+      </template>
       <div aria-live="polite" :aria-busy="loading">
-        <p v-if="loading">Kontrol ediliyor…</p>
-        <dl v-else>
-          <div v-for="row in rows" :key="row.label">
-            <dt>{{ row.label }}</dt>
-            <dd>{{ row.value }}</dd>
+        <p v-if="loading" class="t-sm t-muted">Kontrol ediliyor…</p>
+        <dl v-else class="status-rows">
+          <div v-for="row in rows" :key="row.label" class="status-row">
+            <dt class="t-label t-muted">{{ row.label }}</dt>
+            <dd>
+              <UiStatus :tone="row.tone">{{ row.value }}</UiStatus>
+            </dd>
           </div>
         </dl>
       </div>
-      <button type="button" @click="load">Yenile</button>
-    </section>
+    </UiSection>
   </div>
 </template>
+
+<style scoped>
+.status-view {
+  display: grid;
+  gap: var(--space-8);
+}
+
+.status-intro {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.status-rows {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.status-row {
+  display: grid;
+  grid-template-columns: var(--label-width) 1fr;
+  align-items: center;
+  gap: var(--space-4);
+}
+</style>

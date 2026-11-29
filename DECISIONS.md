@@ -717,8 +717,25 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
     a strict Content-Security-Policy (`script-src 'self'`, `img-src 'self'`, no
     inline scripts). Slice 1 must therefore apply the theme before the first paint
     from an external script file, not an inline one (FR-UI-02).
-  - Font: chosen in slice 1 with the ui-taste skill. It must cover the Turkish letters
-    ğ, ş, ı and İ.
+  - Font: Geist (`@fontsource-variable/geist` 5.3.0, OFL-1.1, self-hosted), the user's
+    choice in slice 1 from screenshots of one screen with four candidates in both themes.
+    Inter was left out on the user's word (too common). Checked with fontTools in the
+    woff2 files we ship (latin and latin-ext, 2026-11-29): every Turkish letter (ç ğ ı İ
+    ö ş ü â î û) is there, `tnum` makes the digits equal width, and its TRK `locl` keeps
+    "fi" apart in Turkish. Its I and l are both plain bars, the cost of the choice. Also
+    checked: Manrope and Onest passed; Atkinson Hyperlegible Next passed but slashes
+    every zero; IBM Plex Sans forms the fi ligature in Turkish and Wix Madefor Text has
+    no `tnum` in these files, so both were out.
+  - Icons: the few the app uses are copied from lucide-static 1.84.0 (ISC) into
+    `web/src/components/ui/icons.ts` with its notice; no icon package.
+  - Visual direction (slice 1, the user's choice): "Tezgah" over "Defter", both shown as
+    screenshots after a self-critique of a first, card-based screen against the ui-taste
+    don't list. The flow is a row of steps; there are no cards; one cobalt accent marks
+    the current step, the primary action, the focus ring and links; the plain-Turkish
+    rule leads and the counts are moderate, after the user asked for exactly that. A
+    check of the public docs of Insider, Braze, Klaviyo, Customer.io and Netmera
+    (2026-11-29) found the same linear flow ending in a review, per-channel reachable
+    counts, and no plain-language rule summary anywhere, which is this app's addition.
   - Repo tooling (slice 0): one toolbox image, `tools/Dockerfile` on
     `golang:1.27.4-trixie`, runs the tests, the linters and the repo scripts. It adds
     jq and shellcheck from the Debian packages. The shell tests use our own small runner

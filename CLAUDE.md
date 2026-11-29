@@ -99,8 +99,10 @@ Everything runs in containers; `make help` lists the targets.
     error envelope, handlers), `internal/store` (pgx pool), `internal/store/migrate`
     (runner and `sql/`), `internal/store/pgtest` (per-test databases).
   - `.golangci.yml`: gosec and the forbidigo rules.
-- `web/`: Vite + Vue 3 + TypeScript. `src/views`, `src/api`, `e2e/` (Playwright),
-  `nginx.conf`, `eslint.config.js`.
+- `web/`: Vite + Vue 3 + TypeScript. `src/views`, `src/api`, `src/styles` (`tokens.css`,
+  the only place for design values, and `base.css`), `src/components/ui` (the shared
+  components), `src/composables`, `public/theme-init.js`, `e2e/` (Playwright),
+  `nginx.conf`, `eslint.config.js`. Every UI change follows `.claude/skills/ui-taste/`.
 - `scripts/`: `trace-check`, `readme-commands`, `scrub-sessions` and the allowlist;
   `scripts/test/` holds the shell tests and their runner.
 - `tools/Dockerfile`: the toolbox image for tests, lint and scripts;
@@ -115,4 +117,5 @@ Everything runs in containers; `make help` lists the targets.
   `trace` and `readme-smoke`. `.github/dependabot.yml`: weekly dependency updates.
 - `.claude/`: `settings.json`, `hooks/` (`block-env-bash.sh`, `block-push-main.sh`,
   `format.sh`), `agents/slice-reviewer.md` (run it at the end of each slice, before
-  opening the pull request), `claude-security-guidance.md`.
+  opening the pull request), `skills/ui-taste/` (the project's UI rules and tokens),
+  `claude-security-guidance.md`.

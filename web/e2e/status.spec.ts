@@ -6,9 +6,9 @@ import { expect, test } from '@playwright/test'
 test('status page reaches the database through nginx and the API', async ({ page }) => {
   await page.goto('/')
   await expect(page).toHaveTitle('Smart Campaign Composer')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Smart Campaign Composer')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sistem durumu')
 
-  const status = page.getByRole('region', { name: 'Sistem durumu' })
+  const status = page.getByRole('region', { name: 'Bağlantılar' })
   // One <div> per row of the description list: <dt>label</dt><dd>value</dd>.
   const value = (label: string) =>
     status.locator('dl > div', { has: page.getByText(label, { exact: true }) }).locator('dd')

@@ -168,6 +168,7 @@ for, and how it is checked (NFR-OPS-05).
 | Plugin `gopls-lsp` | Go language server: definitions, references and diagnostics in `backend/`. | Row kept only while used (TOOL-04) |
 | Plugin `go` (go-skills) | Go guidance for writing and reviewing the backend. | Row kept only while used (TOOL-04) |
 | Plugin `vue-best-practices` | Vue 3 Composition API and TypeScript guidance for `web/`. | Row kept only while used (TOOL-04) |
+| `.claude/skills/ui-taste/SKILL.md` | The project's visual rules for every change under `web/src`: the "Tezgah" direction (steps, no cards, one accent, the rule sentence ahead of the counts), the design tokens, the shared components, Vue motion, the accessibility rules of NFR-A11Y-01, a don't list and a screenshot checklist. Adapted from the user's personal ui-taste skill, without its third-party screenshots. | `test_ui_taste_skill_tokens_match_web_tokens`: its tokens equal `web/src/styles/tokens.css` (TOOL-08) |
 | Plugin `frontend-design` | Visual design guidance, planned for the UI foundation in slice 1. | Row kept only while used (TOOL-04) |
 | Plugin `context7` | Current library documentation while writing code against a pinned version. | Row kept only while used (TOOL-04) |
 | Plugin `security-guidance` | Reviews edits against `.claude/claude-security-guidance.md`. | Row kept only while used (TOOL-04) |
@@ -193,10 +194,7 @@ this list, and each slice removes its own IDs when it closes them.
 - FR-CNT-08 (planned: S1)
 - FR-LLM-03 (planned: S1)
 - FR-SEED-01 (planned: S1)
-- FR-UI-01 (planned: S1)
-- FR-UI-02 (planned: S1)
 - NFR-REL-04 (planned: S1)
-- TOOL-08 (planned: S1)
 - NFR-SEC-06 (planned: S1)
 - NFR-OPS-01 (planned: S1)
 - DEL-01 (planned: S1)

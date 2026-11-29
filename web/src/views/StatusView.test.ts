@@ -48,8 +48,8 @@ it('StatusView shows API and database status', async () => {
   // (a) 200: everything fine.
   stubFetch(jsonResponse(okBody))
   let wrapper = await renderView()
-  expect(wrapper.get('h1').text()).toBe('Smart Campaign Composer')
-  expect(wrapper.get('h2').text()).toBe('Sistem durumu')
+  expect(wrapper.get('h1').text()).toBe('Sistem durumu')
+  expect(wrapper.get('h2').text()).toBe('Bağlantılar')
   expect(readRows(wrapper)).toEqual({
     API: 'erişilebilir',
     Veritabanı: 'bağlı',

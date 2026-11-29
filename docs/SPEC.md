@@ -913,13 +913,17 @@ attempts.**
   - The colour tokens are designed for both a light and a dark theme from the start
     (FR-UI-02). Components use semantic tokens (surface, text, accent, status), never a
     theme-specific value.
-  - Shared components live in `web/src/components/ui/`, for example Button, Field,
-    Badge, Panel, Tile, Counter, Banner, and Dialog on the native `<dialog>`. Views
-    compose them and do not restyle them.
+  - Shared components live in `web/src/components/ui/`. Slice 1 has UiButton, UiField,
+    UiSection, UiFigure, UiStatus, UiBanner, UiSteps, UiIcon and ThemeToggle; later
+    slices add a Counter (S2) and a Dialog on the native `<dialog>` (S4). Views compose
+    them and do not restyle them.
   - No UI component library (D-11).
   - A colour, font, spacing or duration literal outside `tokens.css` fails the check.
+  - The visual direction is "Tezgah" (the user's choice, D-11): the flow as steps, no
+    cards, one accent used sparingly, the plain-Turkish rule ahead of the counts.
 - Tests: vitest `styles use only design tokens outside tokens.css`
-- Code: `web/src/styles/`, `web/src/components/ui/`
+- Code: `web/src/styles/` (`tokens.css`, `base.css`, the checks in `tokenMath.ts` and
+  `styleLiterals.ts`), `web/src/components/ui/`, `web/src/views/StatusView.vue`
 
 **FR-UI-02 Light and dark themes, following the system with a manual toggle.**
 - Accept:
@@ -933,8 +937,9 @@ attempts.**
   - README screenshots use the light theme only (A-33).
 - Tests: vitest `theme follows system preference until the user picks one`, vitest
   `ThemeToggle switches theme and remembers the choice`
-- Code: `web/src/styles/tokens.css`, `web/src/composables/useTheme.ts`,
-  `web/src/components/ui/ThemeToggle.vue`, `web/index.html`
+- Code: `web/src/styles/tokens.css`, `web/public/theme-init.js` (before the first paint),
+  `web/src/composables/useTheme.ts`, `web/src/components/ui/ThemeToggle.vue`,
+  `web/src/components/AppHeader.vue`, `web/index.html`
 
 ## 7. Non-functional requirements
 ### 7.1 Reliability (NFR-REL)
@@ -1366,7 +1371,7 @@ is verified.
   - Token names and values in the skill, for both themes, match
     `web/src/styles/tokens.css`. A test fails when they drift.
 - Tests: `test_ui_taste_skill_tokens_match_web_tokens` (runs in `make test`)
-- Code: `.claude/skills/ui-taste/`, `scripts/test/`
+- Code: `.claude/skills/ui-taste/SKILL.md`, `scripts/test/ui_taste_test.sh`
 
 **TOOL-09 Independent read-only reviewer agent (S-16, D-14).**
 - Accept:
