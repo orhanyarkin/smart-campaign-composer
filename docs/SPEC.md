@@ -1671,6 +1671,12 @@ is verified.
   - `scripts/scrub-sessions --fix` masks email addresses and tokens in place. Tokens
     covered: Anthropic `sk-ant-…`, GitHub `gh[pousr]_…` and `github_pat_…`, AWS
     `AKIA…`, `Bearer …`, Slack `xox…`, private-key blocks.
+  - It also replaces go.sum hashes (`h1:` and 44 base64 characters) with
+    `h1:<go.sum-hash>`. They are public, but gitleaks reads a line such as
+    `golang.org/x/oauth2 v0.37.0 h1:…` as an API key. A hash the export's terminal
+    wrapped over several lines is masked when its pieces make up the 44 characters; the
+    wrapped lines keep their indent, so the line numbers stay (2026-11-30, the user's
+    request, replacing the hand edit of the 05 export).
   - `scripts/scrub-sessions --check` exits 1 on any finding. CI runs it on
     `ai-sessions/`, and gitleaks also scans the folder.
   - `scripts/scrub-allowlist.txt` lists non-personal addresses that may stay
@@ -1679,7 +1685,8 @@ is verified.
   - The commit author email and git history are out of scope (user decision: no history
     rewrite). The check covers the files' current content.
 - Tests: `test_scrub_masks_email_addresses`, `test_scrub_masks_tokens`,
-  `test_scrub_keeps_allowlisted_addresses`, `test_scrub_check_fails_on_findings`.
+  `test_scrub_keeps_allowlisted_addresses`, `test_scrub_check_fails_on_findings`,
+  `test_scrub_masks_go_sum_hashes_on_their_module_lines`.
   Proof: `.github/workflows/ci.yml#scrub-sessions --check`
 - Code: `scripts/scrub-sessions`, `scripts/scrub-allowlist.txt`,
   `scripts/test/scrub_sessions_test.sh` (with the edge-case tests: escaped addresses,

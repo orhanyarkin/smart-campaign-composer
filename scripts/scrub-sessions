@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Masks email addresses and secret tokens in the Claude session exports (DEL-06).
+# Masks email addresses and secret tokens in the Claude session exports (DEL-06), and
+# go.sum hashes, which are public but which gitleaks reads as API keys.
 #
 # Usage: scripts/scrub-sessions --fix   [path...]   mask findings in place
 #        scripts/scrub-sessions --check [path...]   list findings, exit 1 if any
@@ -121,8 +122,22 @@ my $slack  = qr/xox[abposr]-[A-Za-z0-9-]{10,}/;
 # The scheme word stays; only the credential after it is replaced.
 my $bearer = qr/(?<![A-Za-z])(?i:Bearer)[ \t]+\K[A-Za-z0-9._~+\/=-]{20,}/;
 
+# A go.sum hash: public, but gitleaks reads "oauth2 v0.37.0 h1:<44 base64 characters>"
+# as an API key. Only the hash after "h1:" is replaced. The terminal of an export wraps
+# long lines, so the rest of a hash can sit on the next lines, each holding only an
+# indent, maybe a diff marker and hash characters, and the module version before it can
+# be cut off too. gosum_replacement decides: pieces that make up the 44 characters of a
+# hash are one wherever they are; a shorter piece only on its module line (a version,
+# maybe /go.mod, then "h1:"), so "h1:hover" stays.
+my $gosum = qr{
+    (?:(?<gsmodule>(?<![A-Za-z0-9])v\d+\.\d+\.\d+[^\s/]*(?:/go\.mod)?)(?:[ \t]+|[ \t]*\n[ \t]*[+-]?[ \t]*))?
+    (?<![A-Za-z0-9])h1:\K
+    (?<gshead>[A-Za-z0-9+/]*=?)
+    (?<gstail>(?:[ \t]*\n[ \t]*[+-]?[A-Za-z0-9+/]+=?(?=[ \t]*(?:\n|\z)))*)
+}x;
+
 # At one position the alternatives are tried in this order.
-my $any = qr/(?<pk>$pk)|(?<ant>$ant)|(?<gh>$gh)|(?<aws>$aws)|(?<slack>$slack)|(?<bearer>$bearer)|(?<email>$email)/;
+my $any = qr/(?<pk>$pk)|(?<ant>$ant)|(?<gh>$gh)|(?<aws>$aws)|(?<slack>$slack)|(?<bearer>$bearer)|(?<gosum>$gosum)|(?<email>$email)/;
 
 my %kind = (
     pk     => ['private-key',     '<redacted-private-key>'],
@@ -131,8 +146,44 @@ my %kind = (
     aws    => ['aws-key',         '<redacted-token>'],
     slack  => ['slack-token',     '<redacted-token>'],
     bearer => ['bearer-token',    '<redacted-token>'],
+    gosum  => ['go-sum-hash',     '<go.sum-hash>'],
     email  => ['email',           '<redacted-email>'],
 );
+
+# The text that replaces a go.sum hash: the marker for the piece on the module line, and
+# for each wrapped line that completes the hash its indent and diff marker alone, so the
+# lines stay where they were. Wrapped lines that do not complete a 44-character hash
+# are left as they were. A leading "+" is a diff marker or a hash character; both
+# readings are tried.
+sub gosum_replacement {
+    my ($head, $tail, $on_module_line) = @_;
+    my ($first, @lines) = split /\n/, $tail, -1;
+    $first = '' unless defined $first;
+    my @parts = map { [/\A([ \t]*)([+-]?)([A-Za-z0-9+\/]+=?)([ \t]*)\z/] } @lines;
+    for my $plus_is_hash (0, 1) {
+        my $total = length $head;
+        my $upto = $total == 44 ? 0 : -1;
+        for my $i (0 .. $#parts) {
+            last if $upto >= 0;
+            my ($indent, $marker, $chars) = @{$parts[$i]};
+            $total += length $chars;
+            $total += 1 if $plus_is_hash && $marker eq '+';
+            $upto = $i + 1 if $total == 44 && $chars =~ /=\z/;
+            last if $total >= 44;
+        }
+        next if $upto < 0;
+        my $out = '<go.sum-hash>' . $first;
+        for my $i (0 .. $#parts) {
+            my ($indent, $marker, $chars, $trailing) = @{$parts[$i]};
+            my $kept = $i < $upto ? $indent . ($plus_is_hash && $marker eq '+' ? '' : $marker) : $lines[$i];
+            $out .= "\n" . $kept . ($i < $upto ? $trailing : '');
+        }
+        return $out;
+    }
+    # Not a whole hash: a piece on a module line is still one (a cut-off hash), anything
+    # else is left alone.
+    return $on_module_line && length $head ? '<go.sum-hash>' . $tail : $head . $tail;
+}
 
 # Collects the regular files under a directory, in byte order. Symlinks are skipped and
 # so is .git.
@@ -172,6 +223,9 @@ sub scrub_text {
         if ($group eq 'email') {
             (my $address = lc $matched) =~ s/\\+\././g;
             $replacement = $matched if $allowed{$address};
+        }
+        if ($group eq 'gosum') {
+            $replacement = gosum_replacement($got{gshead}, $got{gstail}, defined $got{gsmodule});
         }
         if ($replacement ne $matched) {
             my $skipped = substr($text, $last, $start - $last);

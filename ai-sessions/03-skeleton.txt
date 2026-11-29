@@ -2819,10 +2819,10 @@
       4 +                                                                
       5 +require github.com/prometheus/client_golang v1.25.0 // indirect 
   ⎿  Created backend/go.sum +2
-      1 +github.com/prometheus/client_golang v1.25.0 h1:cDtW1TcFsMi1RJc8k
-        +hwCKB4VhzwV04aKqbYtNOXuiK0=                                     
-      2 +github.com/prometheus/client_golang v1.25.0/go.mod h1:j2X/4/kaQH
-        +LPnmyEU8zjmkndo1T317VpCIQEml8LTKk=                              
+      1 +github.com/prometheus/client_golang v1.25.0 h1:<go.sum-hash>
+        +                                     
+      2 +github.com/prometheus/client_golang v1.25.0/go.mod h1:<go.sum-hash>
+        +                              
 
 ● Write(backend/internal/obs/obs.go)
   ⎿  Wrote 102 lines to backend/internal/obs/obs.go
@@ -3217,70 +3217,70 @@
       15 +        google.golang.org/protobuf v1.36.12 // indirect        
       16 +)                                                              
   ⎿  Updated backend/go.sum +30
-       1 +github.com/beorn7/perks v1.0.1 h1:VlbKKnNfV8bJzeqoa4cOKqO6bYr3W
-         +gKZxO8Z16+hsOM=                                                
-       2 +github.com/beorn7/perks v1.0.1/go.mod h1:G2ZrVWU2WbWT9wwq4/hrbK
-         +bnv/1ERSJQ0ibhJ6rlkpw=                                         
-       3 +github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXho
-         +g7bL6oX9BbNZnL2UFvs=                                           
-       4 +github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAe
-         +ZDth3/j3BFtOZR5XLFGgcrjCOs=                                    
-       5 +github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBs
-         +YLSJiTsyBybVuN8=                                               
-       6 +github.com/google/go-cmp v0.7.0/go.mod h1:pXiqmnSA92OHEEa9HXL2W
-         +4E7lf9JzCmGVUdgjX3N/iU=                                        
-       7 +github.com/klauspost/compress v1.20.1 h1:T7kKElXUMXrUJ2E9QhQhxF
-         +tcK5rPyLdsGZvdbLMPdiQ=                                         
-       8 +github.com/klauspost/compress v1.20.1/go.mod h1:LUdAzn7YLVvxLpc
-         +7y3V1m40wESHTgc1422pwwBSKYuI=                                  
-       9 +github.com/kylelemons/godebug v1.1.0 h1:RPNrshWIDI6G2gRW9EHilWt
-         +l7Z6Sb1BR0xunSBf0SNc=                                          
-      10 +github.com/kylelemons/godebug v1.1.0/go.mod h1:9/0rRGxNHcop5bht
-         +WyNeEfOS8JIWk580+fNqagV/RAw=                                   
+       1 +github.com/beorn7/perks v1.0.1 h1:<go.sum-hash>
+         +                                                
+       2 +github.com/beorn7/perks v1.0.1/go.mod h1:<go.sum-hash>
+         +                                         
+       3 +github.com/cespare/xxhash/v2 v2.3.0 h1:<go.sum-hash>
+         +                                           
+       4 +github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:<go.sum-hash>
+         +                                    
+       5 +github.com/google/go-cmp v0.7.0 h1:<go.sum-hash>
+         +                                               
+       6 +github.com/google/go-cmp v0.7.0/go.mod h1:<go.sum-hash>
+         +                                        
+       7 +github.com/klauspost/compress v1.20.1 h1:<go.sum-hash>
+         +                                         
+       8 +github.com/klauspost/compress v1.20.1/go.mod h1:<go.sum-hash>
+         +                                  
+       9 +github.com/kylelemons/godebug v1.1.0 h1:<go.sum-hash>
+         +                                          
+      10 +github.com/kylelemons/godebug v1.1.0/go.mod h1:<go.sum-hash>
+         +                                   
       11 +github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822
-         + h1:C3w9PqII01/Oq1c1nUAm88MOHcQC9l5mIlSMApZMrHA=               
+         + h1:<go.sum-hash>               
       12 +github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822
-         +/go.mod h1:+n7T8mK8HuQTcFwEeznm/DIxMOiR9yIdICNftLE1DvQ=        
-      13  github.com/prometheus/client_golang v1.25.0 h1:cDtW1TcFsMi1RJc8
-          khwCKB4VhzwV04aKqbYtNOXuiK0=
-      14  github.com/prometheus/client_golang v1.25.0/go.mod h1:j2X/4/kaQ
-          HLPnmyEU8zjmkndo1T317VpCIQEml8LTKk=
-      15 +github.com/prometheus/client_model v0.6.3 h1:O0jaTVAYNxTHYInEPF
-         +Jt5I3+sN8zqBtVMPTB1qyxiEo=                                     
-      16 +github.com/prometheus/client_model v0.6.3/go.mod h1:gpN5P9S7Rr6
-         +Yr92PiQ+Ixvhf6JZEkF1dnxsYL2aPBEM=                              
-      17 +github.com/prometheus/common v0.72.0 h1:tAYsE+sPJxIncDAobm4H5aQ
-         +jmox9ZxEIIqPbiffa8G4=                                          
-      18 +github.com/prometheus/common v0.72.0/go.mod h1:77NWqAQ2tXT7BIK4
-         +0qjJdw5Acrsrg1TlHAnsQi3i6mk=                                   
-      19 +github.com/prometheus/procfs v0.22.0 h1:6q9+/JL9IKAPbCmBrv9n5O5
-         +Ty3NKnciV5X7YGw0oics=                                          
-      20 +github.com/prometheus/procfs v0.22.0/go.mod h1:CvmFr/GVhIjIvWJZ
-         +W3tgkODBQMRIf0EyWMQLHCHab58=                                   
-      21 +github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT
-         +7DxrDhLAT6FF8MpWDWE=                                           
-      22 +github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrH
-         +PPCyornHKgEVbtFUmoNlxoYthg=                                    
-      23 +go.uber.org/goleak v1.3.0 h1:2K3zAYmnTNqV73imy9J1T3WC+gmCePx2hE
-         +GkimedGto=                                                     
-      24 +go.uber.org/goleak v1.3.0/go.mod h1:CoHD4mav9JJNrW/WLlf7HGZPjdw
-         +8EucARQHekz1X6bE=                                              
-      25 +go.yaml.in/yaml/v2 v2.4.4 h1:tuyd0P+2Ont/d6e2rl3be67goVK4R6deVx
-         +CUX5vyPaQ=                                                     
-      26 +go.yaml.in/yaml/v2 v2.4.4/go.mod h1:gMZqIpDtDqOfM0uNfy0SkpRhvUr
-         +yYH0Z6wdMYcacYXQ=                                              
-      27 +go.yaml.in/yaml/v3 v3.0.5 h1:N6y/pJk8buWs9NY5ERU2HSMfm+IuD/Otfd
-         +Anq6kESPw=                                                     
-      28 +go.yaml.in/yaml/v3 v3.0.5/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLs
-         +ABggaTM2ZpNIGuKg=                                              
-      29 +golang.org/x/sys v0.48.0 h1:bbX/i/6MgT9BVLM9RT1thmxL04yeTAhbEz4
-         +SyadbXoo=                                                      
-      30 +golang.org/x/sys v0.48.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPE
-         +ecfsnNMuSxOs3og=                                               
-      31 +google.golang.org/protobuf v1.36.12 h1:pJOKDDOyeXErUroCihFAd5LQ
-         +uwXBSpVnKGrj5o/fwxc=                                           
-      32 +google.golang.org/protobuf v1.36.12/go.mod h1:HTf+CrKn2C3g5S8VI
-         +my6tdcUvCska2kB7j23XfzDpco=                                    
+         +/go.mod h1:<go.sum-hash>        
+      13  github.com/prometheus/client_golang v1.25.0 h1:<go.sum-hash>
+          
+      14  github.com/prometheus/client_golang v1.25.0/go.mod h1:<go.sum-hash>
+          
+      15 +github.com/prometheus/client_model v0.6.3 h1:<go.sum-hash>
+         +                                     
+      16 +github.com/prometheus/client_model v0.6.3/go.mod h1:<go.sum-hash>
+         +                              
+      17 +github.com/prometheus/common v0.72.0 h1:<go.sum-hash>
+         +                                          
+      18 +github.com/prometheus/common v0.72.0/go.mod h1:<go.sum-hash>
+         +                                   
+      19 +github.com/prometheus/procfs v0.22.0 h1:<go.sum-hash>
+         +                                          
+      20 +github.com/prometheus/procfs v0.22.0/go.mod h1:<go.sum-hash>
+         +                                   
+      21 +github.com/stretchr/testify v1.12.1 h1:<go.sum-hash>
+         +                                           
+      22 +github.com/stretchr/testify v1.12.1/go.mod h1:<go.sum-hash>
+         +                                    
+      23 +go.uber.org/goleak v1.3.0 h1:<go.sum-hash>
+         +                                                     
+      24 +go.uber.org/goleak v1.3.0/go.mod h1:<go.sum-hash>
+         +                                              
+      25 +go.yaml.in/yaml/v2 v2.4.4 h1:<go.sum-hash>
+         +                                                     
+      26 +go.yaml.in/yaml/v2 v2.4.4/go.mod h1:<go.sum-hash>
+         +                                              
+      27 +go.yaml.in/yaml/v3 v3.0.5 h1:<go.sum-hash>
+         +                                                     
+      28 +go.yaml.in/yaml/v3 v3.0.5/go.mod h1:<go.sum-hash>
+         +                                              
+      29 +golang.org/x/sys v0.48.0 h1:<go.sum-hash>
+         +                                                      
+      30 +golang.org/x/sys v0.48.0/go.mod h1:<go.sum-hash>
+         +                                               
+      31 +google.golang.org/protobuf v1.36.12 h1:<go.sum-hash>
+         +                                           
+      32 +google.golang.org/protobuf v1.36.12/go.mod h1:<go.sum-hash>
+         +                                    
   ⎿  (timeout 10m)
 
 ● Testler geçiyor; noctx linter'ının üç bulgusunu düzeltiyorum
@@ -3405,88 +3405,88 @@
       19          google.golang.org/protobuf v1.36.12 // indirect
       20  )
   ⎿  Updated backend/go.sum +15
-       2  github.com/beorn7/perks v1.0.1/go.mod h1:G2ZrVWU2WbWT9wwq4/hrbK
-          bnv/1ERSJQ0ibhJ6rlkpw=
-       3  github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXho
-          g7bL6oX9BbNZnL2UFvs=
-       4  github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAe
-          ZDth3/j3BFtOZR5XLFGgcrjCOs=
-       5 +github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv
-         +3lAwl/skON4iLHjSsI+c5H38=                                      
-       6  github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBs
-          YLSJiTsyBybVuN8=
-       7  github.com/google/go-cmp v0.7.0/go.mod h1:pXiqmnSA92OHEEa9HXL2W
-          4E7lf9JzCmGVUdgjX3N/iU=
-       8 +github.com/jackc/pgpassfile v1.0.0 h1:/6Hmqy13Ss2zCq62VdNG8tM1w
-         +chn8zjSGOBJ6icpsIM=                                            
-       9 +github.com/jackc/pgpassfile v1.0.0/go.mod h1:CEx0iS5ambNFdcRtxP
-         +j5JhEz+xB6uRky5eyVu/W2HEg=                                     
+       2  github.com/beorn7/perks v1.0.1/go.mod h1:<go.sum-hash>
+          
+       3  github.com/cespare/xxhash/v2 v2.3.0 h1:<go.sum-hash>
+          
+       4  github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:<go.sum-hash>
+          
+       5 +github.com/davecgh/go-spew v1.1.0/go.mod h1:<go.sum-hash>
+         +                                      
+       6  github.com/google/go-cmp v0.7.0 h1:<go.sum-hash>
+          
+       7  github.com/google/go-cmp v0.7.0/go.mod h1:<go.sum-hash>
+          
+       8 +github.com/jackc/pgpassfile v1.0.0 h1:<go.sum-hash>
+         +                                            
+       9 +github.com/jackc/pgpassfile v1.0.0/go.mod h1:<go.sum-hash>
+         +                                     
       10 +github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a7
-         +61 h1:iCEnooe7UlwOQYpKFhBabPMi4aNAfoODPEFNiAnClxo=             
+         +61 h1:<go.sum-hash>             
       11 +github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a7
-         +61/go.mod h1:5TJZWKEWniPve33vlWYSoGYefn3gLQRzjfDlhSJ9ZKM=      
-      12 +github.com/jackc/pgx/v5 v5.13.0 h1:Hl08k64maU0nrRyVUEbwCnK6/gT0
-         +EhMrtAqBHz9/gA4=                                               
-      13 +github.com/jackc/pgx/v5 v5.13.0/go.mod h1:u2Fi6no03HCSBYE+ZVdLx
-         +bwdu3xyi2vU+K/YNJioSds=                                        
-      14  github.com/klauspost/compress v1.20.1 h1:T7kKElXUMXrUJ2E9QhQhxF
-          tcK5rPyLdsGZvdbLMPdiQ=
-      15  github.com/klauspost/compress v1.20.1/go.mod h1:LUdAzn7YLVvxLpc
-          7y3V1m40wESHTgc1422pwwBSKYuI=
-      16  github.com/kylelemons/godebug v1.1.0 h1:RPNrshWIDI6G2gRW9EHilWt
-          l7Z6Sb1BR0xunSBf0SNc=
-      17  github.com/kylelemons/godebug v1.1.0/go.mod h1:9/0rRGxNHcop5bht
-          WyNeEfOS8JIWk580+fNqagV/RAw=
+         +61/go.mod h1:<go.sum-hash>      
+      12 +github.com/jackc/pgx/v5 v5.13.0 h1:<go.sum-hash>
+         +                                               
+      13 +github.com/jackc/pgx/v5 v5.13.0/go.mod h1:<go.sum-hash>
+         +                                        
+      14  github.com/klauspost/compress v1.20.1 h1:<go.sum-hash>
+          
+      15  github.com/klauspost/compress v1.20.1/go.mod h1:<go.sum-hash>
+          
+      16  github.com/kylelemons/godebug v1.1.0 h1:<go.sum-hash>
+          
+      17  github.com/kylelemons/godebug v1.1.0/go.mod h1:<go.sum-hash>
+          
       18  github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822
-           h1:C3w9PqII01/Oq1c1nUAm88MOHcQC9l5mIlSMApZMrHA=
+           h1:<go.sum-hash>
       19  github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822
-          /go.mod h1:+n7T8mK8HuQTcFwEeznm/DIxMOiR9yIdICNftLE1DvQ=
-      20 +github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pc
-         +RnkKkqfTogsbg7gZNVY4sRDYZ/4=                                   
-      21  github.com/prometheus/client_golang v1.25.0 h1:cDtW1TcFsMi1RJc8
-          khwCKB4VhzwV04aKqbYtNOXuiK0=
-      22  github.com/prometheus/client_golang v1.25.0/go.mod h1:j2X/4/kaQ
-          HLPnmyEU8zjmkndo1T317VpCIQEml8LTKk=
-      23  github.com/prometheus/client_model v0.6.3 h1:O0jaTVAYNxTHYInEPF
-          Jt5I3+sN8zqBtVMPTB1qyxiEo=
+          /go.mod h1:<go.sum-hash>
+      20 +github.com/pmezard/go-difflib v1.0.0/go.mod h1:<go.sum-hash>
+         +                                   
+      21  github.com/prometheus/client_golang v1.25.0 h1:<go.sum-hash>
+          
+      22  github.com/prometheus/client_golang v1.25.0/go.mod h1:<go.sum-hash>
+          
+      23  github.com/prometheus/client_model v0.6.3 h1:<go.sum-hash>
+          
      ...
-      26  github.com/prometheus/common v0.72.0/go.mod h1:77NWqAQ2tXT7BIK4
-          0qjJdw5Acrsrg1TlHAnsQi3i6mk=
-      27  github.com/prometheus/procfs v0.22.0 h1:6q9+/JL9IKAPbCmBrv9n5O5
-          Ty3NKnciV5X7YGw0oics=
-      28  github.com/prometheus/procfs v0.22.0/go.mod h1:CvmFr/GVhIjIvWJZ
-          W3tgkODBQMRIf0EyWMQLHCHab58=
-      29 +github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7O
-         +twuqBVzrE8GR6GFx+wExME=                                        
-      30 +github.com/stretchr/testify v1.3.0/go.mod h1:M5WIy9Dh21IEIfnGCw
-         +XGc5bZfKNJtfHm1UVUgZn+9EI=                                     
-      31 +github.com/stretchr/testify v1.7.0/go.mod h1:6Fq8oRcR53rry900zM
-         +qJjRRixrwX3KX962/h/Wwjteg=                                     
-      32  github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT
-          7DxrDhLAT6FF8MpWDWE=
-      33  github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrH
-          PPCyornHKgEVbtFUmoNlxoYthg=
-      34  go.uber.org/goleak v1.3.0 h1:2K3zAYmnTNqV73imy9J1T3WC+gmCePx2hE
-          GkimedGto=
+      26  github.com/prometheus/common v0.72.0/go.mod h1:<go.sum-hash>
+          
+      27  github.com/prometheus/procfs v0.22.0 h1:<go.sum-hash>
+          
+      28  github.com/prometheus/procfs v0.22.0/go.mod h1:<go.sum-hash>
+          
+      29 +github.com/stretchr/objx v0.1.0/go.mod h1:<go.sum-hash>
+         +                                        
+      30 +github.com/stretchr/testify v1.3.0/go.mod h1:<go.sum-hash>
+         +                                     
+      31 +github.com/stretchr/testify v1.7.0/go.mod h1:<go.sum-hash>
+         +                                     
+      32  github.com/stretchr/testify v1.12.1 h1:<go.sum-hash>
+          
+      33  github.com/stretchr/testify v1.12.1/go.mod h1:<go.sum-hash>
+          
+      34  go.uber.org/goleak v1.3.0 h1:<go.sum-hash>
+          
      ...
-      39  go.yaml.in/yaml/v3 v3.0.5/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLs
-          ABggaTM2ZpNIGuKg=
-      40  golang.org/x/sys v0.48.0 h1:bbX/i/6MgT9BVLM9RT1thmxL04yeTAhbEz4
-          SyadbXoo=
-      41  golang.org/x/sys v0.48.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPE
-          ecfsnNMuSxOs3og=
-      42 +golang.org/x/text v0.42.0 h1:JbOZXgfeCPU9gacVtYliJqOhD+zhrEqK4L
-         +fdpmlUZqI=                                                     
-      43 +golang.org/x/text v0.42.0/go.mod h1:ojzP1Z+2QtioaF8DTtO8K5q7JWV
-         +VYwZKenzujK0Zd0E=                                              
-      44  google.golang.org/protobuf v1.36.12 h1:pJOKDDOyeXErUroCihFAd5LQ
-          uwXBSpVnKGrj5o/fwxc=
-      45  google.golang.org/protobuf v1.36.12/go.mod h1:HTf+CrKn2C3g5S8VI
-          my6tdcUvCska2kB7j23XfzDpco=
-      46 +gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405/go.mod h1:
-         +Co6ibVJAznAaIkqp8huTwlJQCZ016jof/cbN4VW5Yz0=                   
-      47 +gopkg.in/yaml.v3 v3.0.0-20200313102051-9f266ea9e77c/go.mod h1:K
-         +4uyk7z7BCEPqu6E+C64Yfv1cQ7kz7rIZviUmN+EgEM=                    
+      39  go.yaml.in/yaml/v3 v3.0.5/go.mod h1:<go.sum-hash>
+          
+      40  golang.org/x/sys v0.48.0 h1:<go.sum-hash>
+          
+      41  golang.org/x/sys v0.48.0/go.mod h1:<go.sum-hash>
+          
+      42 +golang.org/x/text v0.42.0 h1:<go.sum-hash>
+         +                                                     
+      43 +golang.org/x/text v0.42.0/go.mod h1:<go.sum-hash>
+         +                                              
+      44  google.golang.org/protobuf v1.36.12 h1:<go.sum-hash>
+          
+      45  google.golang.org/protobuf v1.36.12/go.mod h1:<go.sum-hash>
+          
+      46 +gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405/go.mod h1:<go.sum-hash>
+         +                   
+      47 +gopkg.in/yaml.v3 v3.0.0-20200313102051-9f266ea9e77c/go.mod h1:<go.sum-hash>
+         +                    
   ⎿  (timeout 5m)
 
 ● Bash(mkdir -p /home/orhan/code/smart-campaign-composer/backend/internal/store/
@@ -3739,38 +3739,38 @@
       23          google.golang.org/protobuf v1.36.12 // indirect
   ⎿  Updated backend/go.sum +4
       11  github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a7
-          61/go.mod h1:5TJZWKEWniPve33vlWYSoGYefn3gLQRzjfDlhSJ9ZKM=
-      12  github.com/jackc/pgx/v5 v5.13.0 h1:Hl08k64maU0nrRyVUEbwCnK6/gT0
-          EhMrtAqBHz9/gA4=
-      13  github.com/jackc/pgx/v5 v5.13.0/go.mod h1:u2Fi6no03HCSBYE+ZVdLx
-          bwdu3xyi2vU+K/YNJioSds=
-      14 +github.com/jackc/puddle/v2 v2.2.3 h1:f8HoREISb3l5eO9coPgK7U3hKL
-         +hWGokOFVcThl5jrao=                                             
-      15 +github.com/jackc/puddle/v2 v2.2.3/go.mod h1:vriiEXHvEE654aYKXXj
-         +OvZM39qJ0q+azkZFrfEOc3H4=                                      
-      16  github.com/klauspost/compress v1.20.1 h1:T7kKElXUMXrUJ2E9QhQhxF
-          tcK5rPyLdsGZvdbLMPdiQ=
-      17  github.com/klauspost/compress v1.20.1/go.mod h1:LUdAzn7YLVvxLpc
-          7y3V1m40wESHTgc1422pwwBSKYuI=
-      18  github.com/kylelemons/godebug v1.1.0 h1:RPNrshWIDI6G2gRW9EHilWt
-          l7Z6Sb1BR0xunSBf0SNc=
+          61/go.mod h1:<go.sum-hash>
+      12  github.com/jackc/pgx/v5 v5.13.0 h1:<go.sum-hash>
+          
+      13  github.com/jackc/pgx/v5 v5.13.0/go.mod h1:<go.sum-hash>
+          
+      14 +github.com/jackc/puddle/v2 v2.2.3 h1:<go.sum-hash>
+         +                                             
+      15 +github.com/jackc/puddle/v2 v2.2.3/go.mod h1:<go.sum-hash>
+         +                                      
+      16  github.com/klauspost/compress v1.20.1 h1:<go.sum-hash>
+          
+      17  github.com/klauspost/compress v1.20.1/go.mod h1:<go.sum-hash>
+          
+      18  github.com/kylelemons/godebug v1.1.0 h1:<go.sum-hash>
+          
      ...
-      39  go.yaml.in/yaml/v2 v2.4.4/go.mod h1:gMZqIpDtDqOfM0uNfy0SkpRhvUr
-          yYH0Z6wdMYcacYXQ=
-      40  go.yaml.in/yaml/v3 v3.0.5 h1:N6y/pJk8buWs9NY5ERU2HSMfm+IuD/Otfd
-          Anq6kESPw=
-      41  go.yaml.in/yaml/v3 v3.0.5/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLs
-          ABggaTM2ZpNIGuKg=
-      42 +golang.org/x/sync v0.23.0 h1:KameEIfc1IkluZyXWLn39Wd4tURc6GbCiI
-         +SGiZm2bQk=                                                     
-      43 +golang.org/x/sync v0.23.0/go.mod h1:sUUOizhqBxiL6pEWpqNLUiaJn1S
-         +hEbZ6BBqskPbjZm0=                                              
-      44  golang.org/x/sys v0.48.0 h1:bbX/i/6MgT9BVLM9RT1thmxL04yeTAhbEz4
-          SyadbXoo=
-      45  golang.org/x/sys v0.48.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPE
-          ecfsnNMuSxOs3og=
-      46  golang.org/x/text v0.42.0 h1:JbOZXgfeCPU9gacVtYliJqOhD+zhrEqK4L
-          fdpmlUZqI=
+      39  go.yaml.in/yaml/v2 v2.4.4/go.mod h1:<go.sum-hash>
+          
+      40  go.yaml.in/yaml/v3 v3.0.5 h1:<go.sum-hash>
+          
+      41  go.yaml.in/yaml/v3 v3.0.5/go.mod h1:<go.sum-hash>
+          
+      42 +golang.org/x/sync v0.23.0 h1:<go.sum-hash>
+         +                                                     
+      43 +golang.org/x/sync v0.23.0/go.mod h1:<go.sum-hash>
+         +                                              
+      44  golang.org/x/sys v0.48.0 h1:<go.sum-hash>
+          
+      45  golang.org/x/sys v0.48.0/go.mod h1:<go.sum-hash>
+          
+      46  golang.org/x/text v0.42.0 h1:<go.sum-hash>
+          
 
 ● Bash(cd /home/orhan/code/smart-campaign-composer && make test-go lint-go 2>&1
       | grep -vE '^ (Container|Network|Volume|Image)|^docker compose|^  ' | tail

@@ -1560,55 +1560,55 @@
       42          google.golang.org/protobuf v1.36.12 // indirect
       43  )
   ⎿  Updated backend/go.sum +9
-      146  go.yaml.in/yaml/v4 v4.0.0-rc.2/go.mod h1:aZqd9kCMsGL7AuUv/m/Pv
-           WLdg5sjJsZ4oHDEnfPPfY0=
-      147  golang.org/x/crypto v0.40.0 h1:r4x+VvoG5Fm+eJcxMaY8CQM7Lb0l1ls
-           mjGBQ6s8BfKM=
-      148  golang.org/x/crypto v0.40.0/go.mod h1:Qr1vMER5WyS2dfPHAlsOj01w
-           gLbsyWtFn/aY+5+ZdxY=
-      149 +golang.org/x/crypto v0.59.0 h1:xS2jhqYbzNrpvkWP2YTDf4TJwBy3ykR
-          +03i8vFDxEc7c=                                                 
-      150  golang.org/x/net v0.59.0 h1:5zfYln+w5XCxwrnMMJPufRgNoXEaGxl0wo
-           5GqPXyues=
-      151  golang.org/x/net v0.59.0/go.mod h1:2DA/G1UfVbCpQPeWTmMPGY7Cs2P
-           kBkwu743bVX5PIVg=
-      152 +golang.org/x/net v0.63.0 h1:HCoTmNh9EpD1PpK8gBNFY4gcTY4N+KQEO8
-          +ylfIKqFJ0=                                                    
-      153 +golang.org/x/net v0.63.0/go.mod h1:15JLg3IX1bLjHK264EZQEbIpTiR
-          +/KVLuo9CTRWd0pig=                                             
-      154  golang.org/x/oauth2 v0.37.0 h1:<go.sum hash elided>
+      146  go.yaml.in/yaml/v4 v4.0.0-rc.2/go.mod h1:<go.sum-hash>
            
-      155  golang.org/x/oauth2 v0.37.0/go.mod h1:IxwZNxUULJmpBFf9K/9NTMSI
-           fZZuvuTy1gGxhigP/58=
-      156  golang.org/x/sync v0.23.0 h1:KameEIfc1IkluZyXWLn39Wd4tURc6GbCi
-           ISGiZm2bQk=
-      157  golang.org/x/sync v0.23.0/go.mod h1:sUUOizhqBxiL6pEWpqNLUiaJn1
-           ShEbZ6BBqskPbjZm0=
-      158 +golang.org/x/sync v0.25.0 h1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx
-          +6IqvtLcmRs=                                                   
-      159 +golang.org/x/sync v0.25.0/go.mod h1:sUUOizhqBxiL6pEWpqNLUiaJn1
-          +ShEbZ6BBqskPbjZm0=                                            
-      160  golang.org/x/sys v0.48.0 h1:bbX/i/6MgT9BVLM9RT1thmxL04yeTAhbEz
-           4SyadbXoo=
-      161  golang.org/x/sys v0.48.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQP
-           EecfsnNMuSxOs3og=
-      162 +golang.org/x/sys v0.50.0 h1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3N
-          +jmx1UoMJs=                                                    
-      163 +golang.org/x/sys v0.50.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQP
-          +EecfsnNMuSxOs3og=                                             
-      164  golang.org/x/text v0.42.0 h1:JbOZXgfeCPU9gacVtYliJqOhD+zhrEqK4
-           LfdpmlUZqI=
-      165  golang.org/x/text v0.42.0/go.mod h1:ojzP1Z+2QtioaF8DTtO8K5q7JW
-           VVYwZKenzujK0Zd0E=
-      166 +golang.org/x/text v0.44.0 h1:YItdp/mQNGnsmrgpcdA5yQ3bnRxCfo/Tj
-          +/iByGW9GGo=                                                   
-      167 +golang.org/x/text v0.44.0/go.mod h1:S4FR1waQ9LbjQTls97SyRjDaUU
-          +VkaM+cXwwuG/G+MwY=                                            
-      168  golang.org/x/time v0.5.0 h1:o7cqy6amK/52YcAKIPlM3a+Fpj35zvRj2T
-           P+e1xFSfk=
-      169  golang.org/x/time v0.5.0/go.mod h1:3BpzKBy/shNhVucY/MWOyx10tF3
-           SFh9QdLuxbVysPQM=
-      170  google.golang.org/api v0.189.0 h1:<go.sum hash elided>
+      147  golang.org/x/crypto v0.40.0 h1:<go.sum-hash>
+           
+      148  golang.org/x/crypto v0.40.0/go.mod h1:<go.sum-hash>
+           
+      149 +golang.org/x/crypto v0.59.0 h1:<go.sum-hash>
+          +                                                 
+      150  golang.org/x/net v0.59.0 h1:<go.sum-hash>
+           
+      151  golang.org/x/net v0.59.0/go.mod h1:<go.sum-hash>
+           
+      152 +golang.org/x/net v0.63.0 h1:<go.sum-hash>
+          +                                                    
+      153 +golang.org/x/net v0.63.0/go.mod h1:<go.sum-hash>
+          +                                             
+      154  golang.org/x/oauth2 v0.37.0 h1:<go.sum-hash>
+           
+      155  golang.org/x/oauth2 v0.37.0/go.mod h1:<go.sum-hash>
+           
+      156  golang.org/x/sync v0.23.0 h1:<go.sum-hash>
+           
+      157  golang.org/x/sync v0.23.0/go.mod h1:<go.sum-hash>
+           
+      158 +golang.org/x/sync v0.25.0 h1:<go.sum-hash>
+          +                                                   
+      159 +golang.org/x/sync v0.25.0/go.mod h1:<go.sum-hash>
+          +                                            
+      160  golang.org/x/sys v0.48.0 h1:<go.sum-hash>
+           
+      161  golang.org/x/sys v0.48.0/go.mod h1:<go.sum-hash>
+           
+      162 +golang.org/x/sys v0.50.0 h1:<go.sum-hash>
+          +                                                    
+      163 +golang.org/x/sys v0.50.0/go.mod h1:<go.sum-hash>
+          +                                             
+      164  golang.org/x/text v0.42.0 h1:<go.sum-hash>
+           
+      165  golang.org/x/text v0.42.0/go.mod h1:<go.sum-hash>
+           
+      166 +golang.org/x/text v0.44.0 h1:<go.sum-hash>
+          +                                                   
+      167 +golang.org/x/text v0.44.0/go.mod h1:<go.sum-hash>
+          +                                            
+      168  golang.org/x/time v0.5.0 h1:<go.sum-hash>
+           
+      169  golang.org/x/time v0.5.0/go.mod h1:<go.sum-hash>
+           
+      170  google.golang.org/api v0.189.0 h1:<go.sum-hash>
            
 
 ● Write(backend/internal/content/schema.go)
@@ -1814,58 +1814,58 @@
       42          google.golang.org/protobuf v1.36.12 // indirect
       43  )
   ⎿  Updated backend/go.sum +1 -10
-      144  go.yaml.in/yaml/v3 v3.0.5/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnL
-           sABggaTM2ZpNIGuKg=
-      145  go.yaml.in/yaml/v4 v4.0.0-rc.2 h1:/FrI8D64VSr4HtGIlUtlFMGsm7H7
-           pWTbj6vOLVZcA6s=
-      146  go.yaml.in/yaml/v4 v4.0.0-rc.2/go.mod h1:aZqd9kCMsGL7AuUv/m/Pv
-           WLdg5sjJsZ4oHDEnfPPfY0=
-      147 -golang.org/x/crypto v0.40.0 h1:r4x+VvoG5Fm+eJcxMaY8CQM7Lb0l1ls
-          -mjGBQ6s8BfKM=                                                 
-      148 -golang.org/x/crypto v0.40.0/go.mod h1:Qr1vMER5WyS2dfPHAlsOj01w
-          -gLbsyWtFn/aY+5+ZdxY=                                          
-      147  golang.org/x/crypto v0.59.0 h1:xS2jhqYbzNrpvkWP2YTDf4TJwBy3ykR
-           03i8vFDxEc7c=
-      150 -golang.org/x/net v0.59.0 h1:5zfYln+w5XCxwrnMMJPufRgNoXEaGxl0wo
-          -5GqPXyues=                                                    
-      151 -golang.org/x/net v0.59.0/go.mod h1:2DA/G1UfVbCpQPeWTmMPGY7Cs2P
-          -kBkwu743bVX5PIVg=                                             
-      148 +golang.org/x/crypto v0.59.0/go.mod h1:veDyUwATGs3c+vN3VfTbzViM
-          +GXeTBk3WyhBOkn+F/4U=                                          
-      149  golang.org/x/net v0.63.0 h1:HCoTmNh9EpD1PpK8gBNFY4gcTY4N+KQEO8
-           ylfIKqFJ0=
-      150  golang.org/x/net v0.63.0/go.mod h1:15JLg3IX1bLjHK264EZQEbIpTiR
-           /KVLuo9CTRWd0pig=
-      151  golang.org/x/oauth2 v0.37.0 h1:<go.sum hash elided>
+      144  go.yaml.in/yaml/v3 v3.0.5/go.mod h1:<go.sum-hash>
            
-      152  golang.org/x/oauth2 v0.37.0/go.mod h1:IxwZNxUULJmpBFf9K/9NTMSI
-           fZZuvuTy1gGxhigP/58=
-      156 -golang.org/x/sync v0.23.0 h1:KameEIfc1IkluZyXWLn39Wd4tURc6GbCi
-          -ISGiZm2bQk=                                                   
-      157 -golang.org/x/sync v0.23.0/go.mod h1:sUUOizhqBxiL6pEWpqNLUiaJn1
-          -ShEbZ6BBqskPbjZm0=                                            
-      153  golang.org/x/sync v0.25.0 h1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx
-           6IqvtLcmRs=
-      154  golang.org/x/sync v0.25.0/go.mod h1:sUUOizhqBxiL6pEWpqNLUiaJn1
-           ShEbZ6BBqskPbjZm0=
-      160 -golang.org/x/sys v0.48.0 h1:bbX/i/6MgT9BVLM9RT1thmxL04yeTAhbEz
-          -4SyadbXoo=                                                    
-      161 -golang.org/x/sys v0.48.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQP
-          -EecfsnNMuSxOs3og=                                             
-      155  golang.org/x/sys v0.50.0 h1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3N
-           jmx1UoMJs=
-      156  golang.org/x/sys v0.50.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQP
-           EecfsnNMuSxOs3og=
-      164 -golang.org/x/text v0.42.0 h1:JbOZXgfeCPU9gacVtYliJqOhD+zhrEqK4
-          -LfdpmlUZqI=                                                   
-      165 -golang.org/x/text v0.42.0/go.mod h1:ojzP1Z+2QtioaF8DTtO8K5q7JW
-          -VVYwZKenzujK0Zd0E=                                            
-      157  golang.org/x/text v0.44.0 h1:YItdp/mQNGnsmrgpcdA5yQ3bnRxCfo/Tj
-           /iByGW9GGo=
-      158  golang.org/x/text v0.44.0/go.mod h1:S4FR1waQ9LbjQTls97SyRjDaUU
-           VkaM+cXwwuG/G+MwY=
-      159  golang.org/x/time v0.5.0 h1:o7cqy6amK/52YcAKIPlM3a+Fpj35zvRj2T
-           P+e1xFSfk=
+      145  go.yaml.in/yaml/v4 v4.0.0-rc.2 h1:<go.sum-hash>
+           
+      146  go.yaml.in/yaml/v4 v4.0.0-rc.2/go.mod h1:<go.sum-hash>
+           
+      147 -golang.org/x/crypto v0.40.0 h1:<go.sum-hash>
+          -                                                 
+      148 -golang.org/x/crypto v0.40.0/go.mod h1:<go.sum-hash>
+          -                                          
+      147  golang.org/x/crypto v0.59.0 h1:<go.sum-hash>
+           
+      150 -golang.org/x/net v0.59.0 h1:<go.sum-hash>
+          -                                                    
+      151 -golang.org/x/net v0.59.0/go.mod h1:<go.sum-hash>
+          -                                             
+      148 +golang.org/x/crypto v0.59.0/go.mod h1:<go.sum-hash>
+          +                                          
+      149  golang.org/x/net v0.63.0 h1:<go.sum-hash>
+           
+      150  golang.org/x/net v0.63.0/go.mod h1:<go.sum-hash>
+           
+      151  golang.org/x/oauth2 v0.37.0 h1:<go.sum-hash>
+           
+      152  golang.org/x/oauth2 v0.37.0/go.mod h1:<go.sum-hash>
+           
+      156 -golang.org/x/sync v0.23.0 h1:<go.sum-hash>
+          -                                                   
+      157 -golang.org/x/sync v0.23.0/go.mod h1:<go.sum-hash>
+          -                                            
+      153  golang.org/x/sync v0.25.0 h1:<go.sum-hash>
+           
+      154  golang.org/x/sync v0.25.0/go.mod h1:<go.sum-hash>
+           
+      160 -golang.org/x/sys v0.48.0 h1:<go.sum-hash>
+          -                                                    
+      161 -golang.org/x/sys v0.48.0/go.mod h1:<go.sum-hash>
+          -                                             
+      155  golang.org/x/sys v0.50.0 h1:<go.sum-hash>
+           
+      156  golang.org/x/sys v0.50.0/go.mod h1:<go.sum-hash>
+           
+      164 -golang.org/x/text v0.42.0 h1:<go.sum-hash>
+          -                                                   
+      165 -golang.org/x/text v0.42.0/go.mod h1:<go.sum-hash>
+          -                                            
+      157  golang.org/x/text v0.44.0 h1:<go.sum-hash>
+           
+      158  golang.org/x/text v0.44.0/go.mod h1:<go.sum-hash>
+           
+      159  golang.org/x/time v0.5.0 h1:<go.sum-hash>
+           
 
 ● İçerik doğrulayıcıları ve testleri geçti. Şimdi içerik için gereken config
   anahtarlarını ekliyorum: yasal alt bilgi, yedek ad ve iki temel URL.

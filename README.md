@@ -165,7 +165,7 @@ app refuses when `APP_ENV=production`. The API key and the password show as
 | Check | What fails it |
 |---|---|
 | gitleaks | A secret in the working tree (`ai-sessions/` included) or anywhere in the git history. The tree scan skips the local `.env` and `.env.*` files, `.env.example` included; the history scan covers every committed file. |
-| `scripts/scrub-sessions --check` | An email address or token left in a session export |
+| `scripts/scrub-sessions --check` | An email address, a token or a go.sum hash (which gitleaks reads as an API key) left in a session export |
 | govulncheck | A known vulnerability in the backend's Go modules or in the standard library it uses |
 | `npm audit --audit-level=high` | A high or critical advisory in the web dependencies |
 | Trivy (NFR-SEC-07) | A HIGH or CRITICAL vulnerability in an image compose runs: backend, web or db |
