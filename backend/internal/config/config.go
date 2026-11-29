@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"slices"
 	"strconv"
@@ -61,7 +62,56 @@ type Config struct {
 
 	LLMProvider     LLMProvider
 	AnthropicAPIKey Secret
+	LLM             LLM
 }
+
+// LLM holds the model, effort and time limits of the two LLM calls (FR-LLM-01,
+// FR-LLM-03, D-09, D-11).
+type LLM struct {
+	Audience LLMCall
+	Content  LLMCall
+
+	// MaxRetries is the SDK's retry count inside one attempt. One stage makes at most
+	// 3 × (1 + MaxRetries) HTTP requests (FR-LLM-01).
+	MaxRetries int
+	// StageTimeout caps the total time of one stage across all repair attempts.
+	StageTimeout time.Duration
+}
+
+// LLMCall is the setting of one LLM call.
+type LLMCall struct {
+	// Model is one of SupportedModels, and Effort one the model supports.
+	Model  string
+	Effort string
+	// Timeout is the deadline of one attempt, including its SDK retries.
+	Timeout time.Duration
+}
+
+// The effort levels (output_config.effort). The Claude effort page lists all five for
+// every model in SupportedModels, so today an effort is unsupported only when it is not
+// one of these (checked 2026-11-29).
+// https://platform.claude.com/docs/en/build-with-claude/effort
+var allEfforts = []string{"low", "medium", "high", "xhigh", "max"}
+
+// modelEfforts maps each supported model id to the effort levels it accepts. The
+// candidates are the three models of D-09; the ids are exact, with no date suffix.
+var modelEfforts = map[string][]string{
+	"claude-opus-5-5":   allEfforts,
+	"claude-sonnet-5-5": allEfforts,
+	"claude-haiku-5-5":  allEfforts,
+}
+
+// SupportedModels lists the model ids that LLM_AUDIENCE_MODEL and LLM_CONTENT_MODEL
+// accept, sorted.
+func SupportedModels() []string { return slices.Sorted(maps.Keys(modelEfforts)) }
+
+// The provisional defaults of D-09: the most capable model at its default effort, until
+// the eval decides (EVAL-03). TestConfig_DefaultModelsMatchDecisionsRecord will check
+// them against DECISIONS.md.
+const (
+	defaultLLMModel  = "claude-opus-5-5"
+	defaultLLMEffort = "medium"
+)
 
 // Postgres holds the database connection settings.
 type Postgres struct {
@@ -102,6 +152,12 @@ func Load(lookup Lookup) (Config, error) {
 		},
 		LLMProvider:     LLMProvider(r.oneOf("LLM_PROVIDER", string(LLMMock), string(LLMMock), string(LLMAnthropic))),
 		AnthropicAPIKey: r.secret("ANTHROPIC_API_KEY", false),
+		LLM: LLM{
+			Audience:     r.llmCall("LLM_AUDIENCE", 60*time.Second),
+			Content:      r.llmCall("LLM_CONTENT", 120*time.Second),
+			MaxRetries:   r.intIn("LLM_MAX_RETRIES", 2, 0, 5),
+			StageTimeout: r.durationIn("LLM_STAGE_TIMEOUT", 180*time.Second, time.Second, 30*time.Minute),
+		},
 	}
 
 	if cfg.LLMProvider == LLMAnthropic && !cfg.AnthropicAPIKey.IsSet() {
@@ -151,6 +207,14 @@ func (c Config) LogValue() slog.Value {
 		slog.Any("postgres_password", c.Postgres.Password),
 		slog.String("llm_provider", string(c.LLMProvider)),
 		slog.Any("anthropic_api_key", c.AnthropicAPIKey),
+		slog.String("llm_audience_model", c.LLM.Audience.Model),
+		slog.String("llm_audience_effort", c.LLM.Audience.Effort),
+		slog.Duration("llm_audience_timeout", c.LLM.Audience.Timeout),
+		slog.String("llm_content_model", c.LLM.Content.Model),
+		slog.String("llm_content_effort", c.LLM.Content.Effort),
+		slog.Duration("llm_content_timeout", c.LLM.Content.Timeout),
+		slog.Int("llm_max_retries", c.LLM.MaxRetries),
+		slog.Duration("llm_stage_timeout", c.LLM.StageTimeout),
 	)
 }
 
@@ -226,6 +290,31 @@ func (r *reader) durationIn(key string, def, lo, hi time.Duration) time.Duration
 		return def
 	}
 	return d
+}
+
+// llmCall reads <prefix>_MODEL, <prefix>_EFFORT and <prefix>_TIMEOUT. A model outside
+// SupportedModels, and an effort that model does not support, are startup errors.
+func (r *reader) llmCall(prefix string, defTimeout time.Duration) LLMCall {
+	modelKey, effortKey := prefix+"_MODEL", prefix+"_EFFORT"
+	call := LLMCall{
+		Model:   r.oneOf(modelKey, defaultLLMModel, SupportedModels()...),
+		Effort:  r.str(effortKey, defaultLLMEffort),
+		Timeout: r.durationIn(prefix+"_TIMEOUT", defTimeout, time.Second, 10*time.Minute),
+	}
+	// With an unsupported model there is no per-model list to check, so the effort is
+	// held to the known levels; the model error is already reported.
+	supported, known := modelEfforts[call.Model]
+	if !known {
+		supported = allEfforts
+	}
+	if !slices.Contains(supported, call.Effort) {
+		if known {
+			r.fail("%s=%q is not supported by %s (one of %s)", effortKey, call.Effort, call.Model, strings.Join(supported, ", "))
+		} else {
+			r.fail("%s=%q is not one of %s", effortKey, call.Effort, strings.Join(supported, ", "))
+		}
+	}
+	return call
 }
 
 func (r *reader) addr(key, def string) string {
