@@ -26,6 +26,21 @@ test_claude_settings_keeps_secret_deny_rules() {
   done
 }
 
+# Covers: TOOL-10
+test_claude_settings_blocks_merge_and_push_to_main() {
+  local rule
+  # The user merges pull requests; Claude never does, and never pushes to main.
+  for rule in 'Bash(gh pr merge*)' 'Bash(git push origin main*)' 'Bash(git push origin HEAD:main*)'; do
+    jq -e --arg r "$rule" '.permissions.deny | index($r) != null' "$settings" >/dev/null ||
+      fail "permissions.deny is missing $rule"
+  done
+  # Nothing allows them back.
+  if jq -e '(.permissions.allow // []) | map(select(test("gh pr merge|git push"))) | length > 0' \
+    "$settings" >/dev/null; then
+    fail "permissions.allow must not allow merges or pushes"
+  fi
+}
+
 # Covers: TOOL-07
 test_security_guidance_under_8kb() {
   local size

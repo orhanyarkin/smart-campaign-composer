@@ -17,7 +17,10 @@ runs in Docker.
 ## Setup
 You need Docker (with compose v2), make and git. Running and testing the app needs
 nothing else on the host: every build and test runs in containers. CI runs every `sh`
-block below, in order, on a fresh checkout (`scripts/readme-commands`).
+block below, in order, on a fresh checkout (`scripts/readme-commands`). Two blocks
+are not run there: `git clone`, because CI is already a checkout, and `make test`, which
+the CI `test` job already runs on the same checkout, with its Go caches warm, so the
+README run leaves it to that job instead of running it twice (D-17).
 
 Two repo scripts run on the host instead, because they drive Docker or rewrite files in
 the repo: `scripts/readme-commands` needs bash and jq, and `scripts/scrub-sessions`
@@ -79,6 +82,7 @@ Every test runs in containers, on the mock LLM and with no API key: Go with the 
 detector against a throwaway Postgres, vitest for the web app, and the shell tests for
 the scripts, hooks and CI.
 
+<!-- ci: run-by-job test -->
 ```sh
 make test
 ```
@@ -109,7 +113,8 @@ requirements are SPEC §7.3.
 app refuses when `APP_ENV=production`. The API key and the password show as
 `[redacted]` in logs and never appear in responses.
 
-**Checks in CI** (the `security` job, also `make security`):
+**Checks in CI** (the `security` job, and the `image-scan` job for Trivy; locally
+`make security` runs them all):
 
 | Check | What fails it |
 |---|---|
@@ -153,12 +158,13 @@ for, and how it is checked (NFR-OPS-05).
 
 | Item | What it does | Verified by |
 |---|---|---|
-| `.claude/settings.json` `permissions.deny` | Blocks Claude's file tools from `.env`, `.env.*`, `*.pem` and `*.key`, but not `.env.example`. Blocks force pushes. | `test_claude_settings_keeps_secret_deny_rules` (TOOL-01) |
-| `.claude/hooks/block-env-bash.sh` (PreToolUse, Bash) | Blocks Bash commands that name `.env` or `.env.*`; `docker compose config`, which prints the interpolated environment; and the commands that print a container's environment, where compose has put the values from `.env` (`docker inspect`, `env` or `printenv` through `docker exec` or `docker compose exec`/`run`, `/proc/*/environ`). It fails closed when jq is missing. **It is a guardrail, not a sandbox** (D-16): a command written to hide the file name (variables, quoting tricks, another interpreter) gets past it. In doubt it blocks, so a command that only mentions the name (an inline commit message, a heredoc, a `grep` pattern) is blocked too; that false alarm is accepted, and avoided by writing file contents with the Write tool and commit messages with `git commit -F <file>`. | `scripts/test/hooks_test.sh` (TOOL-02) | `scripts/test/hooks_test.sh` (TOOL-02) |
+| `.claude/settings.json` `permissions.deny` | Blocks Claude's file tools from `.env`, `.env.*`, `*.pem` and `*.key`, but not `.env.example`. Blocks force pushes. Blocks `gh pr merge` and `git push origin main…` / `HEAD:main…`: the user merges every pull request (D-18). | `test_claude_settings_keeps_secret_deny_rules` (TOOL-01), `test_claude_settings_blocks_merge_and_push_to_main` (TOOL-10) |
+| `.claude/hooks/block-env-bash.sh` (PreToolUse, Bash) | Blocks Bash commands that name `.env` or `.env.*`; `docker compose config`, which prints the interpolated environment; and the commands that print a container's environment, where compose has put the values from `.env` (`docker inspect`, `env` or `printenv` through `docker exec` or `docker compose exec`/`run`, `/proc/*/environ`). It fails closed when jq is missing. **It is a guardrail, not a sandbox** (D-16): a command written to hide the file name (variables, quoting tricks, another interpreter) gets past it. In doubt it blocks, so a command that only mentions the name (an inline commit message, a heredoc, a `grep` pattern) is blocked too; that false alarm is accepted, and avoided by writing file contents with the Write tool and commit messages with `git commit -F <file>`. | `scripts/test/hooks_test.sh` (TOOL-02) |
+| `.claude/hooks/block-push-main.sh` (PreToolUse, Bash) | Blocks a command with `git push` while `main` or a detached HEAD is checked out in the command's directory, or when the command also names main anywhere, switches branch, or pushes every branch (`--all`, `--mirror`, `*`). In doubt it blocks, so Claude runs `git push` as a command of its own. Claude pushes only its work branch and opens a pull request; the rule binds Claude only, so the user can still push to main (for example a session export). It fails closed when jq is missing. A guardrail, not a sandbox: GitHub branch protection would be the real gate, and the user reports it is not available for this private repository on their plan (D-18). | `scripts/test/hooks_test.sh` (TOOL-10) |
 | `.claude/hooks/format.sh` (PostToolUse, Edit and Write) | Runs gofmt on `.go` files and the pinned prettier (`web/node_modules/.bin/prettier`) on `.ts` and `.vue` files. Other files are untouched. A missing tool is reported with an install hint, never skipped silently. CI lint stays the gate. | `scripts/test/hooks_test.sh` (TOOL-03) |
 | `.claude/claude-security-guidance.md` | The threat model and security rules, read by the `security-guidance` plugin. Kept in sync with SPEC §7.3 and under 8 KB. | `test_security_guidance_under_8kb` (TOOL-07) |
 | `CLAUDE.md` | Project instructions: source documents, invariants, commands. | Proof `CLAUDE.md#make verify` (TOOL-06) |
-| `.claude/agents/slice-reviewer.md` | An independent reviewer, run from slice 1 on at the end of each slice before the push, in a fresh context. It checks the slice against its SPEC IDs, CLAUDE.md, the security guidance and whether each test proves its claim, and reports findings by severity. It has only Read, Grep and Glob, so it cannot edit files or run commands; the main agent fixes the findings. | `test_reviewer_agent_is_read_only`, `test_reviewer_agent_prompt_covers_the_review_scope` (TOOL-09) |
+| `.claude/agents/slice-reviewer.md` | An independent reviewer, run from slice 1 on at the end of each slice before its pull request is opened, in a fresh context. It checks the slice against its SPEC IDs, CLAUDE.md, the security guidance and whether each test proves its claim, and reports findings by severity. It has only Read, Grep and Glob, so it cannot edit files or run commands; the main agent fixes the findings and posts each one, with its outcome, on the pull request (D-18). | `test_reviewer_agent_is_read_only`, `test_reviewer_agent_prompt_covers_the_review_scope` (TOOL-09) |
 | Plugin `gopls-lsp` | Go language server: definitions, references and diagnostics in `backend/`. | Row kept only while used (TOOL-04) |
 | Plugin `go` (go-skills) | Go guidance for writing and reviewing the backend. | Row kept only while used (TOOL-04) |
 | Plugin `vue-best-practices` | Vue 3 Composition API and TypeScript guidance for `web/`. | Row kept only while used (TOOL-04) |

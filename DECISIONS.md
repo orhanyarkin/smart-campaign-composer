@@ -5,7 +5,8 @@ choice, why it was made, what it costs, and the spec IDs it shapes. Entries D-01
 come from the spec interview (`ai-sessions/01-spec`, interview log rounds 1-9). D-11 and
 the budget rules in D-09 come from the planning session (`ai-sessions/02-plan`). D-12 to
 D-15 come from slice 0 (`ai-sessions/03-skeleton`), and its follow-up session
-(`ai-sessions/03b-skeleton`) changed D-13, added to D-11 and D-15, and added D-16.
+(`ai-sessions/03b-skeleton`) changed D-13, added to D-11 and D-15, and added D-16. D-17
+and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -37,6 +38,8 @@ D-15 come from slice 0 (`ai-sessions/03-skeleton`), and its follow-up session
 | D-14 | An independent, read-only reviewer agent at the end of every slice | accepted |
 | D-15 | Supply chain: image scans with expiring exceptions, and Dependabot | accepted |
 | D-16 | The `.env` Bash hook stays simple: in doubt it blocks | accepted |
+| D-17 | CI: each command runs once, Go caches in lint and test, Trivy in its own job, readme-smoke stays cold | accepted |
+| D-18 | Every change goes through a pull request that the user merges | accepted |
 
 ---
 
@@ -727,7 +730,9 @@ D-15 come from slice 0 (`ai-sessions/03-skeleton`), and its follow-up session
     pull requests, and CI uses no secrets (DEL-07). Source: the gitleaks-action README,
     "Environment Variables" (https://github.com/gitleaks/gitleaks-action, checked
     2026-11-28).
-  - CI actions: only `actions/checkout` v7.0.1, pinned to its commit SHA.
+  - CI actions: only `actions/checkout` v7.0.1, pinned to its commit SHA. Since D-17
+    also `actions/cache` v6.1.0, pinned the same way, for the Go caches of `lint` and
+    `test`.
   - Go lint: golangci-lint v2.15.0 (2026-10-16), copied from its image into the
     toolbox; that binary is built with go1.27.0. `backend/go.mod` says `go 1.27.0`,
     the floor the code needs; a check in slice 0 showed that this golangci-lint also
@@ -875,6 +880,8 @@ D-15 come from slice 0 (`ai-sessions/03-skeleton`), and its follow-up session
 
 ## D-14 An independent, read-only reviewer agent at the end of every slice
 - **Status:** accepted, 2026-11-28. The S0 checkpoint (S-16), the user's decision.
+  Changed on 2026-11-29 by D-18: it runs before the pull request is opened, and its
+  findings go on the pull request.
 - **Context:**
   - PLAN asked, after slice 0, whether an independent reviewer was needed; it was to
     be added only on a real need.
@@ -893,7 +900,8 @@ D-15 come from slice 0 (`ai-sessions/03-skeleton`), and its follow-up session
   - It checks the SPEC IDs, the CLAUDE.md rules, the security guidance, the docs, and
     whether each test proves what it claims. It reports findings by severity.
   - The main agent fixes the findings. It runs at the end of every slice from slice 1
-    on, before the push request (PLAN §2, item 8).
+    on, before the pull request is opened (PLAN §2, item 8). Every finding, with what
+    was done about it, is posted as one comment on the pull request (D-18).
 - **Why:** a review by the author misses what the author assumed; a separate context
   with no write access gives a second reading at little cost.
 - **Cost:**
@@ -921,9 +929,10 @@ D-15 come from slice 0 (`ai-sessions/03-skeleton`), and its follow-up session
   - Scan postgres, and accept the gosu findings in an ignore file, each with a reason
     and an expiry. **(chosen)**
 - **Decision on image scanning (Trivy):**
-  - `make trivy` (and the `security` job) scans every image compose runs outside the
-    test profile: backend, web and db. HIGH and CRITICAL fail. The test profile's
-    toolchain images are not shipped and are not scanned.
+  - `make trivy` (and the CI job that runs it, `image-scan` since D-17) scans every
+    image compose runs outside the test profile: backend, web and db. HIGH and
+    CRITICAL fail. The test profile's toolchain images are not shipped and are not
+    scanned.
   - Trivy runs from `aquasec/trivy:0.76.2`, pinned by digest in
     `tools/trivy/Dockerfile`, on images saved as tar files and mounted read-only. It
     never gets the Docker socket, which would give it control of the host's Docker.
@@ -1033,3 +1042,187 @@ D-15 come from slice 0 (`ai-sessions/03-skeleton`), and its follow-up session
   - As before, a command built to hide the file name (variables, quoting tricks,
     another interpreter) still gets past the hook.
 - **Spec:** TOOL-02, TOOL-01, NFR-OPS-05.
+
+## D-17 CI: each command runs once, Go caches in lint and test, Trivy in its own job, readme-smoke stays cold
+- **Status:** accepted, 2026-11-29. Before slice 1 (`ai-sessions/04-audience`), the
+  user's decisions.
+- **Context:**
+  - A CI run took 5:04 to 5:18 (the last three runs on `main`: 318 s, 318 s and 304 s,
+    from the run's start to its end). The `readme-smoke` job set that time: 301 to
+    315 s. The other four jobs ran beside it in 80 to 201 s.
+  - The job logs of the run for 76bbecc showed where `readme-smoke` spent its time:
+    - `docker compose up`, which builds the backend, web and db images: 104 s;
+    - `make status`: 64 s, nearly all of it building the 1.5 GB toolbox image only to
+      run curl;
+    - `make e2e`, mostly pulling the Playwright image: 50 s;
+    - `make test`: 90 s. The `test` job runs the same command on the same checkout.
+  - Every job builds the toolbox image from nothing (56 to 82 s), and the Go module,
+    build and golangci-lint caches start empty, because they are Docker volumes on a
+    fresh runner. A cold `go vet` took 47 s and a cold `go test -race` 81 s.
+- **Options considered:**
+  - Each command once:
+    - keep running `make test` twice; *(raised, not chosen)*
+    - drop the `make test` block from README, or fence it as something other than `sh`.
+      Rejected: the README run would then prove less, silently;
+    - a README annotation that hands the block to the CI job that runs it, checked
+      against `ci.yml`. **(chosen)**
+  - `make status` without the toolbox: run the request from inside the web container,
+    with the busybox wget of the nginx image. **(chosen)**
+  - Caches:
+    - Docker layer caches for every job, `readme-smoke` included. Rejected by the user:
+      `readme-smoke` is the clean-clone run that proves NFR-OPS-01's "healthy within 5
+      minutes on a CI runner", and with a layer cache it would no longer build cold;
+    - Docker layer caches for the other jobs only. Not done: once Trivy has its own job
+      (below), `readme-smoke` is the longest job again, so they would save runner
+      minutes but no wall time. They would also need a buildx builder with the
+      docker-container driver: the runner image lists Docker Server 28.0.4
+      (https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md,
+      checked 2026-11-29), and the default `docker` driver exports these caches "only
+      if you have enabled the containerd image store"
+      (https://docs.docker.com/build/cache/backends/, checked 2026-11-29), which the
+      runner does not do (assumption). That builder would then load each image into the
+      daemon again in every job (assumption);
+    - a registry cache on GHCR. Rejected: pushing to it needs `packages: write`
+      (GitHub's "Publishing and installing a package with GitHub Actions",
+      https://docs.github.com/en/packages/managing-github-packages-using-github-actions-workflows/publishing-and-installing-a-package-with-github-actions,
+      checked 2026-11-29), and CI is `contents: read` only (DEL-07).
+  - After the first two changes were measured, `readme-smoke` had dropped to about
+    155 s and `security` (184 s) set the wall time: its gitleaks step spent 83 s
+    building the toolbox, and its Trivy step 73 s building and scanning the runtime
+    images. Options: stop there, or move Trivy into its own job that runs beside
+    `security`. **(chosen by the user)**
+- **Decision:**
+  - `scripts/readme-commands` accepts `<!-- ci: run-by-job <job> -->` before a block
+    that is a single `make` command. The script checks that the named job in
+    `.github/workflows/ci.yml` has exactly that command as a single-line `run:` step,
+    and fails otherwise. The step and its job must always run: neither may have `if:` or
+    `continue-on-error:`, and the step may have no key besides `name`, `id`, `env` and
+    `run` (so no `working-directory:` or `shell:`). README hands `make test` to the
+    `test` job (NFR-OPS-02).
+  - `make status` asks nginx from inside the web container, five tries two seconds
+    apart, and no longer builds the toolbox image. `make smoke` no longer needs it
+    either. busybox wget exits non-zero on a 503 and when the container is not running
+    (checked locally, with the db stopped and with the stack down).
+  - The `lint` and `test` jobs restore the toolbox's Go module, build and golangci-lint
+    caches with `actions/cache` v6.1.0 (pinned by SHA, the only new action). The make
+    step sets `COMPOSE_FILE=compose.yaml:compose.ci.yaml` and `CI_CACHE_DIR`;
+    `compose.ci.yaml` replaces the toolbox's three named cache volumes with directories
+    under the runner's temp directory and may change nothing else (a test pins its
+    lines). The key is the hash of `backend/go.sum` and `tools/Dockerfile` (plus
+    `backend/.golangci.yml` for lint), one cache per job, since the race detector builds
+    its own variants.
+  - `readme-smoke`, `security`, `image-scan` and `trace` use neither the override nor a
+    cache.
+  - `make trivy` runs in its own job, `image-scan`, beside `security` (DEL-07).
+- **Why:**
+  - The README command is still proven on every run, by the job that runs it anyway,
+    and a stale annotation fails the script instead of hiding a command.
+  - Building a 1.5 GB image to send one HTTP request is pure waste; the web container
+    already sits on the path the check is about (nginx to the api).
+  - Compiling the dependencies again in every run was most of `go vet` and
+    `go test -race`. The cache keeps the clean-clone proof where it matters
+    (`readme-smoke`) and speeds up the two jobs that only check code.
+  - Measured on the pull request (runs 46261371177, 46261761166 attempts 1 and 2,
+    46262681011): the wall time went from 304-318 s to 151 s, with `readme-smoke` the
+    longest job again (148 s). Identical runs vary by about ±25 s per job.
+- **Cost:**
+  - `readme-smoke` alone no longer proves every README command; together with the
+    `test` job it does. A block can be handed over only while that job runs it as one
+    plain `run:` line.
+  - README's plain `make test` (named volumes, cold caches) runs nowhere in CI: the
+    `test` job runs it with `compose.ci.yaml` and the restored Go caches. The two differ
+    only in how warm the caches are, since `tools/Dockerfile` leaves the module and
+    build caches empty in the image, so a named volume and an empty bind mount start
+    the same.
+  - `make status` depends on the web container running. When it is not, it fails
+    after about 8 s with "service web is not running", as before it failed on a
+    refused connection.
+  - Only a job's first run is fully cold. After a key change, `restore-keys` restores
+    the newest cache of the same job, so only what changed is built again, and the new
+    key is saved at the end. A pull request's run saves its cache for that pull
+    request's merge ref only, and can restore the caches of its base branch, so the
+    pull request that adds this stays cold until its own re-run, and later pull
+    requests start warm once `main` has run (GitHub's "Restrictions for accessing a
+    cache", https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache,
+    checked 2026-11-29). The same page says that entries "not been accessed in over 7
+    days" are removed and that the default limit is "10 GB per repository".
+  - The cache is not refreshed while its key holds, so packages that changed since it
+    was saved rebuild on every run until `go.sum`, `tools/Dockerfile` or the lint rules
+    change.
+  - The jobs write the cache as root inside the toolbox. The files are world-readable
+    (checked locally: a non-root `tar` read all 290 MB), so `actions/cache` can save
+    them. The warm re-run of this pull request restored them in 2 to 4 s.
+- **Spec:** NFR-OPS-02, NFR-OPS-01, DEL-07, NFR-SEC-07.
+
+## D-18 Every change goes through a pull request that the user merges
+- **Status:** accepted, 2026-11-29. Before slice 1 (`ai-sessions/04-audience`), the
+  user's decision.
+- **Context:**
+  - Until slice 1, Claude committed on `main` and pushed when the user asked, and the
+    reviewer (D-14) ran "before the push request".
+  - The user wants each piece of work on its own branch, a pull request with a
+    description, CI on the pull request, the reviewer's findings on the pull request,
+    and to merge every pull request themselves.
+  - GitHub branch protection would enforce "no direct push to main" on the server. The
+    user reports that it is not available for this private repository on their plan,
+    and turns it on when the repository goes public. GitHub's "About protected
+    branches" page does not name the plans
+    (https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches,
+    checked 2026-11-29), so this rests on the user's observation.
+- **Options considered:**
+  - The rule in CLAUDE.md only. *(raised, not chosen)*
+  - The rule in CLAUDE.md, plus `permissions.deny` for `gh pr merge` and the plain
+    pushes to main. *(proposed)*
+  - Both, plus a hook that blocks any `git push` while `main` is checked out, because a
+    bare `git push` on main names no branch and no deny pattern sees it. **(chosen by
+    the user)** It is a separate hook, so the `.env` hook stays as simple as D-16 left
+    it.
+  - How the hook judges a push:
+    - its first version read only the first push of a command, up to the next `;`,
+      `&` or `|`, and the branch checked out before the command ran. The reviewer found
+      that ordinary commands got past it: `git switch main && git merge --ff-only x &&
+      git push`, a second push in the same command, and `main` in quotes or brackets;
+    - in doubt, block (as D-16): a command that pushes is blocked when it also names
+      main anywhere, switches branch, or pushes every branch. **(chosen)**
+- **Decision:**
+  - Every piece of work starts from an up-to-date `main` on its own branch (`s1-audience`
+    for a slice, a short name such as `ci-speed` otherwise). Claude commits there and
+    never on `main`.
+  - When the work is done and `make verify` is green, Claude pushes the branch and opens
+    a pull request whose description says what changed and why, the SPEC IDs it closes
+    and starts, how it was verified, and any measurements. CI runs on the pull request.
+  - At the end of a slice the `slice-reviewer` runs before the pull request is opened.
+    Each finding is fixed or its reason written down, and once the pull request exists,
+    all of them go on it as one comment: severity, location, finding and outcome.
+  - Pushed history is not rewritten (force pushes are denied anyway); review fixes are
+    new commits.
+  - Only the user merges. Session exports may go to `main` straight from the user.
+  - Guardrails: `permissions.deny` holds `Bash(gh pr merge*)`,
+    `Bash(git push origin main*)` and `Bash(git push origin HEAD:main*)`. Claude Code
+    applies a deny rule "when any subcommand matches", so `gh pr create … && gh pr
+    merge` is denied too (https://code.claude.com/docs/en/permissions, "Compound
+    commands", checked 2026-11-29). `.claude/hooks/block-push-main.sh` blocks a command
+    with `git push` while `main` or a detached HEAD is checked out, or when the command
+    also names main, switches branch (`git switch`, `git checkout`) or pushes every
+    branch (`--all`, `--mirror`, `*`) (TOOL-10).
+  - `git push` runs as a Bash command of its own, and `gh pr create` gets no `--base`:
+    without one it uses "the repository's default branch"
+    (https://cli.github.com/manual/gh_pr_create, checked 2026-11-29).
+- **Why:** every change gets a diff the user reads and a CI run before it lands, and
+  the user keeps the one irreversible step, the merge.
+- **Cost:**
+  - A pull request per piece of work, and a wait for the user's merge before the next
+    piece that builds on it.
+  - The guardrails see only the command text and the starting directory. A push hidden
+    behind a variable, a script or another directory gets past them, and so does a
+    merge through `gh api`. Until branch protection is on, they and CLAUDE.md are the
+    only gate.
+  - In doubt the hook blocks harmless commands too: a push followed by `git log main`,
+    or by `gh pr create --base main` on the next line. A test pins this, as D-16 did,
+    and the rule above avoids it.
+  - `Bash(git push origin main*)` also blocks a branch whose name starts with `main`,
+    such as `maintenance`: "A `*` in a Bash rule matches any text, including spaces",
+    and the page's own example `Bash(ls*)` matches `lsof`
+    (https://code.claude.com/docs/en/permissions, "Wildcard patterns", checked
+    2026-11-29). The hook alone would let that push pass.
+- **Spec:** TOOL-10, TOOL-09, D-14, NFR-OPS-05.

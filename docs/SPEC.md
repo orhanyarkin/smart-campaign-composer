@@ -1098,7 +1098,7 @@ attempts.**
 
 **NFR-SEC-07 The container images are scanned for known vulnerabilities (D-15).**
 - Accept:
-  - CI's `security` job runs Trivy, pinned by digest, on every image compose runs
+  - CI's `image-scan` job runs Trivy, pinned by digest, on every image compose runs
     outside the test profile: backend, web and db. A HIGH or CRITICAL finding fails it.
   - Each of those images is one we build. nginx and postgres take the fixed Alpine
     packages at build time (`apk upgrade`); the backend image is distroless.
@@ -1185,10 +1185,13 @@ attempts.**
     a CI runner.
   - Seed data is loaded, the mock LLM is active, and the UI is at
     `http://localhost:8080`.
+  - CI keeps this proof cold: `readme-smoke` runs with no compose override and no
+    cache (D-17).
 - Tests: `TestStatusAPI_ReportsDatabaseAndMigrationState`, vitest
   `StatusView shows API and database status`, e2e
   `status page reaches the database through nginx and the API`, e2e
-  `status page shows the seeded users and the mock LLM`. Proof:
+  `status page shows the seeded users and the mock LLM`,
+  `test_ci_readme_smoke_runs_without_overrides_or_caches`. Proof:
   `.github/workflows/ci.yml#readme-smoke`
 - Note (slice 0): the stack comes up healthy from a clean clone, but the seed job is a
   skeleton, so "seed data is loaded" is not met yet. This ID stays open until slice 1
@@ -1199,16 +1202,27 @@ attempts.**
 **NFR-OPS-02 Every README command runs.**
 - Accept:
   - `scripts/readme-commands` extracts every `sh` block from README. CI runs them in
-    order on a fresh checkout.
+    order on a fresh checkout, except the blocks annotated below: a skipped block, and
+    a block handed to another CI job, which runs it in that job instead.
   - An unannotated block runs as written and must exit 0.
   - `<!-- ci: background -->` runs the block detached, then waits until every service
     is healthy. This is how CI runs the documented `docker compose up`, the exact
     command CASE asks for.
   - `<!-- ci-skip: reason -->` is allowed only for `git clone` (CI is already a
     checkout) and for commands that need a real API key (`make eval`, real-LLM setup).
+  - `<!-- ci: run-by-job <job> -->` hands a block to another CI job, so a command runs
+    once per CI run, not twice (D-17). It is allowed only for a block that is a single
+    `make` command, when that job in `.github/workflows/ci.yml` has exactly that command
+    as one of its single-line `run:` steps, in a step and a job that always run: no
+    `if:` or `continue-on-error:` on either, and no step key besides `name`, `id`,
+    `env` and `run`. That job runs on the same checkout. Today only `make test` uses
+    it, run by the `test` job, which adds the Go caches of `compose.ci.yaml` (DEL-07).
   - Any other annotation fails the script.
 - Tests: `test_readme_commands_rejects_unknown_annotation`,
-  `test_readme_commands_skips_only_allowed_blocks`. Proof:
+  `test_readme_commands_skips_only_allowed_blocks`,
+  `test_readme_commands_leaves_a_run_by_job_block_to_the_job_that_runs_it`,
+  `test_readme_commands_rejects_run_by_job_unless_that_job_runs_the_same_make_command`,
+  `test_readme_commands_accepts_this_repos_readme`. Proof:
   `.github/workflows/ci.yml#readme-smoke`
 - Code: `scripts/readme-commands`, `scripts/test/readme_commands_test.sh` (with the edge-case
   tests: background wait, fail-fast, order, unterminated fence)
@@ -1232,7 +1246,7 @@ attempts.**
 
 **NFR-OPS-05 Every `.claude` setting earns its place.**
 - Accept:
-  - Each setting under `.claude/` has a stated purpose, a test or proof (TOOL-01..08),
+  - Each setting under `.claude/` has a stated purpose, a test or proof (TOOL-01..10),
     and a row in the README "AI tooling" table.
   - A setting with no use is removed, not kept for show.
 - Proof: `README.md#AI tooling`
@@ -1359,12 +1373,46 @@ is verified.
   - It checks the slice against its SPEC IDs, the CLAUDE.md rules and the security
     guidance, checks that the docs are in sync, and checks that each test proves what it
     claims. It reports findings by severity and fixes nothing.
-  - From slice 1 on it runs at the end of every slice, before the push request, in a
-    fresh context that did not write the code. The main agent fixes each finding or
-    records why not (PLAN §2).
+  - From slice 1 on it runs at the end of every slice, before the pull request is
+    opened, in a fresh context that did not write the code. The main agent fixes each
+    finding or records why not, and posts every finding with its outcome as a comment on
+    the pull request (PLAN §2, TOOL-10).
 - Tests: `test_reviewer_agent_is_read_only`,
   `test_reviewer_agent_prompt_covers_the_review_scope`. Proof: `docs/PLAN.md#slice-reviewer`
 - Code: `.claude/agents/slice-reviewer.md`, `scripts/test/claude_settings_test.sh`
+
+**TOOL-10 Claude works through pull requests: it cannot merge or push to main (D-18).**
+- Accept:
+  - Every change is made on its own branch and arrives as a pull request with a
+    description; CI runs on the pull request; the user merges. CLAUDE.md "Branches and
+    pull requests" states the flow.
+  - `permissions.deny` blocks `gh pr merge` and the plain pushes to main
+    (`git push origin main…`, `git push origin HEAD:main…`).
+  - `.claude/hooks/block-push-main.sh` (PreToolUse, Bash) blocks a command that
+    contains `git push` when:
+    - the command's working directory has `main` or a detached HEAD checked out;
+    - the command names main anywhere as a word (`origin main`, `HEAD:main`, `'main'`,
+      `refs/heads/main`), from any branch and in any of its pushes;
+    - the command also switches branch (`git switch`, `git checkout`); or
+    - the push covers every branch (`--all`, `--mirror`, a `*` refspec).
+  - In doubt it blocks (D-16): a command that pushes and mentions main only elsewhere is
+    blocked too, so `git push` runs as a Bash command of its own. A command without
+    `git push`, and a push of a work branch by itself, pass. It fails closed when jq is
+    missing.
+  - The rules bind Claude only; the user may push to main, for example a session
+    export. They are a guardrail, not a sandbox: a push hidden from the command text,
+    or one run from another directory than the command starts in, gets past the hook.
+- Tests: `test_claude_settings_blocks_merge_and_push_to_main`,
+  `test_push_hook_blocks_push_on_main`,
+  `test_push_hook_blocks_a_push_that_names_main_from_any_branch`,
+  `test_push_hook_blocks_a_push_combined_with_a_branch_switch`,
+  `test_push_hook_blocks_pushes_of_every_branch`,
+  `test_push_hook_allows_push_on_a_feature_branch`,
+  `test_push_hook_ignores_commands_without_git_push`,
+  `test_push_hook_fails_closed_without_jq`, `test_claude_settings_wires_the_push_hook`.
+  Proof: `CLAUDE.md#Branches and pull requests`, `.github/workflows/ci.yml#pull_request:`
+- Code: `.claude/settings.json`, `.claude/hooks/block-push-main.sh`, `CLAUDE.md`,
+  `scripts/test/hooks_test.sh`, `scripts/test/claude_settings_test.sh`
 
 ## 9. Deliverables and evaluation
 **DEL-01 `docker compose up` with seed data and the mock provider.**
@@ -1424,13 +1472,20 @@ is verified.
 **DEL-07 CI pipeline (GitHub Actions).**
 - Accept:
   - Jobs: `lint` (gofmt, go vet, golangci-lint, eslint, vue-tsc), `test`, `security`
-    (gitleaks, govulncheck, `npm audit --audit-level=high`, Trivy on the images,
-    NFR-SEC-07), `trace`, `readme-smoke` (with e2e).
+    (gitleaks, govulncheck, `npm audit --audit-level=high`, `scrub-sessions --check`),
+    `image-scan` (Trivy on the images, NFR-SEC-07; split from `security` so the two run
+    side by side, D-17), `trace`, `readme-smoke` (with e2e).
   - Every `uses:` is pinned to a 40-character commit SHA.
   - `permissions: contents: read`. No secrets.
+  - Caches (D-17): only `lint` and `test` restore the toolbox's Go module, build and
+    golangci-lint caches, with `actions/cache` and `compose.ci.yaml`. That override may
+    only replace those three mounts. `readme-smoke` uses no override and no cache, so it
+    still starts the stack as a clean clone does (NFR-OPS-01).
 - Tests: `test_ci_actions_pinned_by_sha`, `test_ci_permissions_read_only`,
-  `test_ci_uses_no_secrets`, `test_ci_has_the_five_required_jobs`
-- Code: `.github/workflows/ci.yml`, `scripts/test/ci_test.sh`
+  `test_ci_uses_no_secrets`, `test_ci_has_the_required_jobs`,
+  `test_ci_compose_override_only_adds_cache_mounts`,
+  `test_ci_readme_smoke_runs_without_overrides_or_caches`
+- Code: `.github/workflows/ci.yml`, `compose.ci.yaml`, `scripts/test/ci_test.sh`
 
 **EVAL-01 `make eval` compares models, then effort levels, within a budget.**
 - Accept:
@@ -1862,4 +1917,5 @@ https://mevzuat.gov.tr/anasayfa/MevzuatFihristDetayIframe?MevzuatNo=20914&Mevzua
 | `docker compose up`, `make test`, README, DECISIONS, ai-sessions | DEL-01..06 |
 | Scope note (unfinished items in README) | §2.3, DEL-03 |
 | Bonus CI | DEL-07 |
+| (Beyond CASE) every change through a pull request the user merges | TOOL-10 |
 | Other bonuses | §10 |

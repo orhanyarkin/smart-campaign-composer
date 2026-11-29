@@ -13,6 +13,12 @@
 #                                  service is healthy (the documented `docker compose up`)
 #   <!-- ci-skip: <reason> -->     do not run the block. Allowed only for a `git clone`
 #                                  block and for a block that needs a real API key.
+#   <!-- ci: run-by-job <job> -->  do not run the block here, because CI job <job> runs
+#                                  it on the same checkout (D-17). Allowed only for a
+#                                  block that is a single `make` command, when
+#                                  .github/workflows/ci.yml next to the README has that
+#                                  job with exactly that command as one of its `run:`
+#                                  lines.
 # Any other HTML comment in that position is an error. The whole file is validated
 # before anything runs, so a bad annotation never leaves a half-run.
 #
@@ -221,7 +227,10 @@ add_error() { # LINE MESSAGE
 re_open='^([[:space:]]*)(```+|~~~+)(.*)$'
 re_close='^[[:space:]]*(```+|~~~+)[[:space:]]*$'
 re_ci_comment='^<!--[[:space:]]*ci([-:[:space:]]|$)'
-allowed_forms='"<!-- ci: background -->" or "<!-- ci-skip: reason -->"'
+allowed_forms='"<!-- ci: background -->", "<!-- ci-skip: reason -->" or "<!-- ci: run-by-job <job> -->"'
+re_run_by_job='^<!-- ci: run-by-job ([A-Za-z0-9_-]+) -->$'
+re_make_command='^make( [a-z][a-z0-9-]*)+$'
+workflow="$root/.github/workflows/ci.yml"
 
 # parse_annotation LINE: sets ANN_MODE and ANN_REASON for the line before a block, or
 # ANN_ERR when that line is an HTML comment that is not an allowed form.
@@ -235,6 +244,9 @@ parse_annotation() {
   fi
   if [[ "$t" == '<!-- ci: background -->' ]]; then
     ANN_MODE=background
+  elif [[ "$t" =~ $re_run_by_job ]]; then
+    ANN_MODE=job
+    ANN_REASON="${BASH_REMATCH[1]}"
   elif [[ "$t" =~ ^'<!-- ci-skip: '(.*)' -->'$ ]]; then
     ANN_REASON="${BASH_REMATCH[1]}"
     if [[ -z "${ANN_REASON//[[:space:]]/}" || "$ANN_REASON" == *'-->'* ]]; then
@@ -247,10 +259,106 @@ parse_annotation() {
   fi
 }
 
-# finish_block OPEN_LINE MODE REASON TEXT: validates the ci-skip rule and records a block.
+# job_runs JOB COMMAND: the workflow has job JOB, and one of its steps always runs
+# exactly COMMAND as a single-line `run:`. Job names sit at two spaces under `jobs:` and
+# job keys at four, as in the CI tests; a step's keys sit two spaces deeper than its
+# `- `. What does not count, because the step may then not run or run differently:
+#   - a job with `if:` or `continue-on-error:`;
+#   - a step with any key besides `name`, `id`, `env` and `run` (`if:`,
+#     `continue-on-error:`, `working-directory:`, `shell:`, `with:` ...);
+#   - a `run: |` block, a `run:` nested deeper than a step key, and comment lines.
+# Exit 0 when it runs, 1 when the job has no such step, 3 when there is no such job.
+job_runs() {
+  [[ -f "$workflow" ]] || return 2
+  awk -v job="$1" -v want="$2" '
+    function step_key(text,   key, value) {
+      key = text
+      sub(/:.*/, "", key)
+      value = text
+      if (!sub(/^[A-Za-z0-9_-]+:[[:space:]]*/, "", value)) value = ""
+      sub(/[[:space:]]+$/, "", value)
+      if (key == "run") step_run = value
+      else if (key != "name" && key != "id" && key != "env") step_other = 1
+    }
+    function flush() {
+      if (in_step && step_run == want && !step_other) candidate = 1
+      in_step = 0; step_run = ""; step_other = 0
+    }
+    /^jobs:/ { in_jobs = 1; next }
+    in_jobs && /^[^ #]/ { in_jobs = 0 }
+    !in_jobs { next }
+    /^[[:space:]]*#/ { next }
+    /^  [A-Za-z0-9_-]+:/ {
+      flush()
+      current = $1; sub(/:$/, "", current)
+      if (current == job) found = 1
+      in_steps = 0; step_indent = -1
+      next
+    }
+    current != job { next }
+    /^    [A-Za-z0-9_-]+:/ {
+      flush()
+      key = $1; sub(/:.*/, "", key)
+      if (key == "if" || key == "continue-on-error") job_guarded = 1
+      in_steps = (key == "steps")
+      next
+    }
+    in_steps {
+      match($0, /^[[:space:]]*/)
+      indent = RLENGTH
+      if ($0 ~ /^[[:space:]]*- / && (step_indent < 0 || indent == step_indent)) {
+        flush()
+        step_indent = indent
+        in_step = 1
+        text = $0
+        sub(/^[[:space:]]*- /, "", text)
+        step_key(text)
+      } else if (in_step && indent == step_indent + 2) {
+        text = $0
+        sub(/^[[:space:]]+/, "", text)
+        step_key(text)
+      }
+    }
+    END {
+      flush()
+      if (!found) exit 3
+      exit (candidate && !job_guarded) ? 0 : 1
+    }
+  ' "$workflow"
+}
+
+# check_run_by_job OPEN_LINE JOB TEXT: the block is one `make` command, and JOB runs it.
+check_run_by_job() {
+  local joined l cmd="" count=0 code=0
+  joined="$(logical_lines "$3")"
+  while IFS= read -r l; do
+    trim_to l "$l"
+    if [[ -n "$l" && "$l" != '#'* ]]; then
+      count=$((count + 1))
+      cmd="$l"
+    fi
+  done <<<"$joined"
+  if ((count != 1)) || [[ ! "$cmd" =~ $re_make_command ]]; then
+    add_error "$1" "ci: run-by-job is allowed only for a block that is a single make command; this block runs: $(first_command "$3")"
+    return 0
+  fi
+  job_runs "$2" "$cmd" || code=$?
+  case "$code" in
+    0) ;;
+    2) add_error "$1" "ci: run-by-job $2: there is no workflow at ${workflow#"$root"/}" ;;
+    3) add_error "$1" "ci: run-by-job $2: ${workflow#"$root"/} has no job \"$2\"" ;;
+    *) add_error "$1" "ci: run-by-job $2: job \"$2\" in ${workflow#"$root"/} has no step \"run: $cmd\"" ;;
+  esac
+}
+
+# finish_block OPEN_LINE MODE REASON TEXT: validates the ci-skip and run-by-job rules and
+# records a block.
 finish_block() {
   if [[ "$2" == skip ]] && ! skip_allowed "$4"; then
     add_error "$1" "ci-skip is allowed only for a git clone block or a block that needs a real API key; this block runs: $(first_command "$4")"
+  fi
+  if [[ "$2" == job ]]; then
+    check_run_by_job "$1" "$3" "$4"
   fi
   B_LINE+=("$1")
   B_MODE+=("$2")
@@ -351,11 +459,11 @@ parse_readme() {
 # Plan and run
 # ---------------------------------------------------------------------------
 describe() { # INDEX
-  if [[ "${B_MODE[$1]}" == skip ]]; then
-    printf 'skip (%s)' "${B_REASON[$1]}"
-  else
-    printf '%s' "${B_MODE[$1]}"
-  fi
+  case "${B_MODE[$1]}" in
+    skip) printf 'skip (%s)' "${B_REASON[$1]}" ;;
+    job) printf 'run by CI job %s' "${B_REASON[$1]}" ;;
+    *) printf '%s' "${B_MODE[$1]}" ;;
+  esac
 }
 
 # wait_failed LINE MESSAGE LOG: reports a failed background block and what state it left.
@@ -506,12 +614,13 @@ run_background() {
 }
 
 run_blocks() {
-  local i n=${#B_LINE[@]} code ran=0 started=0 skipped=0
+  local i n=${#B_LINE[@]} code ran=0 started=0 skipped=0 by_job=0
   for ((i = 0; i < n; i++)); do
     printf '==> [%d/%d] %s:%s %s: %s\n' "$((i + 1))" "$n" "$label" "${B_LINE[$i]}" \
       "$(describe "$i")" "$(first_command "${B_TEXT[$i]}")"
     case "${B_MODE[$i]}" in
       skip) skipped=$((skipped + 1)) ;;
+      job) by_job=$((by_job + 1)) ;;
       background)
         started=$((started + 1))
         run_background "$i" || exit 1
@@ -528,7 +637,8 @@ run_blocks() {
         ;;
     esac
   done
-  printf 'readme-commands: %d blocks ran, %d background, %d skipped\n' "$ran" "$started" "$skipped"
+  printf 'readme-commands: %d blocks ran, %d background, %d skipped, %d run by another CI job\n' \
+    "$ran" "$started" "$skipped" "$by_job"
 }
 
 # ---------------------------------------------------------------------------
