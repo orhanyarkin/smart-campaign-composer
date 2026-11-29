@@ -78,13 +78,43 @@ VALUES ($1, 'Test', $2, $3, $4, $5, $6, $7)`, u.id, phone, email, u.city, u.born
 	}
 }
 
+// count returns the counts only; TestAudienceCount_FindsLongestNamePerChannel checks the
+// names.
 func count(t *testing.T, pool *pgxpool.Pool, r segment.Rule, now time.Time) segment.Counts {
 	t.Helper()
 	c, err := segment.CountAudience(t.Context(), pool, r, now)
 	if err != nil {
 		t.Fatalf("CountAudience: %v", err)
 	}
+	c.Longest = segment.Names{}
 	return c
+}
+
+// Covers: FR-CNT-03
+func TestAudienceCount_FindsLongestNamePerChannel(t *testing.T) {
+	pool := audienceDB(t)
+	add(t, pool, user{id: 1})
+	add(t, pool, user{id: 2, sms: true, noEmail: true})
+	add(t, pool, user{id: 3, email: true, noPhone: true})
+	add(t, pool, user{id: 4, city: "Ankara"}) // outside the rule
+	for id, name := range map[int]string{1: "Ali", 2: "  Ayşe Nur  ", 3: "Muhammed Emin", 4: "Outside The Rule Longest"} {
+		if _, err := pool.Exec(t.Context(), "UPDATE users SET first_name = $1 WHERE id = $2", name, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := rule(segment.Condition{Field: segment.FieldCity, Op: segment.OpEq, Value: strp("İstanbul")})
+	got, err := segment.CountAudience(t.Context(), pool, r, queryNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The spaces around "Ayşe Nur" do not count; the email audience has Muhammed Emin.
+	if want := (segment.Names{SMS: "  Ayşe Nur  ", Email: "Muhammed Emin"}); got.Longest != want {
+		t.Fatalf("longest = %+v, want %+v", got.Longest, want)
+	}
+	empty, err := segment.CountAudience(t.Context(), pool, rule(segment.Condition{Field: segment.FieldAge, Op: segment.OpGte, Min: intp(99)}), queryNow)
+	if err != nil || empty.Longest != (segment.Names{}) {
+		t.Fatalf("an empty audience: %+v, %v", empty.Longest, err)
+	}
 }
 
 func both(n int) segment.Counts { return segment.Counts{SMS: n, Email: n} }

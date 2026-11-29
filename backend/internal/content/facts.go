@@ -55,6 +55,32 @@ func ExtractFacts(text string) Facts {
 	return f
 }
 
+// Percent, Amount and Date return the first fact of each kind, written so that it reads
+// back as the same fact ("%30", "100 TL", "5 Aralık"), or "" when there is none. The
+// demo LLM uses them to quote the brief.
+func (f Facts) Percent() string {
+	if len(f.percents) == 0 {
+		return ""
+	}
+	return "%" + strings.ReplaceAll(f.percents[0], ".", ",")
+}
+
+// Amount is the first money amount.
+func (f Facts) Amount() string {
+	if len(f.amounts) == 0 {
+		return ""
+	}
+	return formatKurus(f.amounts[0])
+}
+
+// Date is the first date.
+func (f Facts) Date() string {
+	if len(f.dates) == 0 {
+		return ""
+	}
+	return f.dates[0].String()
+}
+
 // checkFacts reports every fact of the copy that the brief does not state.
 func checkFacts(c Content, brief Facts) []Problem {
 	var out []Problem

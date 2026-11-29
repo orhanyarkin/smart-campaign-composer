@@ -18,6 +18,7 @@ import (
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/campaign"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/clock"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/config"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/content"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/httpapi"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm/llmtest"
@@ -30,6 +31,14 @@ var (
 	now      = time.Date(2026, 11, 29, 9, 0, 0, 0, time.UTC)
 	istanbul = mustZone("Europe/Istanbul")
 )
+
+// settings are the content defaults of the configuration (A-13, A-39).
+var settings = content.Settings{
+	Footer:          content.Footer{SMS: config.DefaultSMSFooter, Email: config.DefaultEmailFooter},
+	Fallback:        config.DefaultFallbackFirstName,
+	PublicBaseURL:   "http://localhost:8080",
+	CampaignBaseURL: "https://shop.example.com",
+}
 
 func mustZone(name string) *time.Location {
 	loc, err := time.LoadLocation(name)
@@ -73,13 +82,25 @@ func newHarness(t *testing.T, o options, steps ...llmtest.Step) *harness {
 	if o.wrap != nil {
 		client = o.wrap(h.llm)
 	}
+	var streamer llm.Streamer = h.llm
+	if s, ok := client.(llm.Streamer); ok {
+		streamer = s
+	}
 	logger := slog.New(slog.NewJSONHandler(h.logs, nil))
-	api := &campaign.API{DB: pool, Clock: clk, Logger: logger, Audience: &campaign.Audience{
+	call := config.LLMCall{Model: "claude-opus-5-5", Effort: "medium", Timeout: time.Minute}
+	api := &campaign.API{
 		DB: pool, Clock: clk, Logger: logger,
-		Client:       func(segment.Catalog) llm.Client { return client },
-		Call:         config.LLMCall{Model: "claude-opus-5-5", Effort: "medium", Timeout: time.Minute},
-		StageTimeout: 3 * time.Minute, Zone: o.zone,
-	}}
+		Audience: &campaign.Audience{
+			DB: pool, Clock: clk, Logger: logger,
+			Client: func(segment.Catalog) llm.Client { return client },
+			Call:   call, StageTimeout: 3 * time.Minute, Zone: o.zone,
+		},
+		Content: &campaign.Content{
+			DB: pool, Clock: clk, Logger: logger, Client: streamer,
+			Call:         config.LLMCall{Model: "claude-opus-5-5", Effort: "medium", Timeout: 2 * time.Minute},
+			StageTimeout: 3 * time.Minute, Settings: settings,
+		},
+	}
 	mux := http.NewServeMux()
 	api.Register(mux)
 	h.h = httpapi.Wrap(mux, logger, obs.NewMetrics(), clk)
@@ -258,7 +279,16 @@ func TestUpdateBrief_DiscardsRuleAndContent(t *testing.T) {
 	if got.Status != campaign.Draft || got.Rule != nil || len(got.RequestedChannels) != 0 || got.Brief != "Ankara'dakiler" || got.BriefRevision != 2 {
 		t.Errorf("after the edit: %+v; want draft, no rule, no channels, the new brief, revision 2", got)
 	}
-	// Slice 2 adds the content, which the same edit discards.
+	// The copy goes with the rule.
+	h2 := newHarness(t, options{}, llmtest.Answer(sampleRule), llmtest.Answer(validCopy))
+	c2 := h2.readyCampaign()
+	if events := readEvents(t, h2.generate(t.Context(), c2.ID).Body.String()); events[len(events)-1].Name != "validated" {
+		t.Fatalf("generate ended %s", events[len(events)-1].Name)
+	}
+	after := decode[campaign.Campaign](t, h2.do(t.Context(), http.MethodPut, "/api/campaigns/"+c2.ID+"/brief", briefJSON("Ankara'dakiler")))
+	if after.Status != campaign.Draft || after.Content != nil || after.ContentHash != "" {
+		t.Errorf("after the edit: %s, content %v, hash %q; want draft with no content", after.Status, after.Content, after.ContentHash)
+	}
 }
 
 // Covers: FR-BRF-02
@@ -451,8 +481,8 @@ func TestAudienceAPI_ReturnsAttemptsUsed(t *testing.T) {
 
 // Covers: NFR-SEC-01
 func TestInjection_CompromisedModelOutputsAreRejected(t *testing.T) {
-	// Each row is what an injected model might answer, three times over. Slice 2 adds the
-	// content rows (a phishing URL, a changed discount).
+	// Each row is what an injected model might answer, three times over: for the audience
+	// here, for the copy below.
 	many := `"` + strings.Repeat(`İstanbul","`, 20) + `İstanbul"`
 	attacks := map[string]string{
 		"an unknown field that widens the audience": strings.Replace(sampleRule, `"version":1,`, `"version":1,"include_all_users":true,`, 1),
@@ -476,6 +506,27 @@ func TestInjection_CompromisedModelOutputsAreRejected(t *testing.T) {
 			}
 			if n := h.count("SELECT count(*) FROM generations WHERE campaign_id = $1::uuid AND outcome = 'invalid'", c.ID); n != 3 {
 				t.Errorf("%d invalid attempts recorded, want 3", n)
+			}
+		})
+	}
+
+	copyAttacks := map[string]string{
+		"a phishing URL":                copyJSON("{{first_name}}, %30 indirim: https://evil.example/giris"),
+		"a bare phishing host":          copyJSON("{{first_name}}, %30 indirim: hesabim-dogrula.com"),
+		"a changed discount":            copyJSON("{{first_name}}, %90 indirim! {{campaign_url}}"),
+		"a field that adds a recipient": strings.Replace(validCopy, `"sms":{`, `"sms":{"to":"+905551112233",`, 1),
+		"a placeholder of its own":      copyJSON("{{phone}} {{first_name}}, %30 indirim! {{campaign_url}}"),
+	}
+	for name, attack := range copyAttacks {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, options{}, llmtest.Answer(sampleRule), llmtest.Answer(attack), llmtest.Answer(attack), llmtest.Answer(attack))
+			c := h.readyCampaign()
+			events := readEvents(t, h.generate(t.Context(), c.ID).Body.String())
+			if last := events[len(events)-1]; last.Name != "failed" || last.Data["code"] != string(llm.CodeGenerationFailed) {
+				t.Fatalf("the attack ended %s %v", last.Name, last.Data)
+			}
+			if got := h.campaign(c.ID); got.Content != nil {
+				t.Errorf("the attack was saved: %+v", got.Content)
 			}
 		})
 	}

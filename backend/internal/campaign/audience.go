@@ -72,6 +72,8 @@ type Preview struct {
 type RunError struct {
 	Attempts int
 	Err      error
+	// Errors are the problems of the last rejected answer, for generation_failed.
+	Errors []llm.FieldError
 }
 
 func (e *RunError) Error() string { return e.Err.Error() }
@@ -111,7 +113,7 @@ func (a *Audience) Run(ctx context.Context, id string) (Preview, error) {
 	// the cancel that ended the run.
 	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	if err := recordAttempts(recordCtx, a.DB, c.ID, llm.StageAudience, res.Attempts, a.Clock.Now()); err != nil {
+	if err := recordAttempts(recordCtx, a.DB, c.ID, newRunID(), llm.StageAudience, res.Attempts, a.Clock.Now()); err != nil {
 		return Preview{}, err
 	}
 	if genErr != nil {
@@ -214,12 +216,12 @@ const insertAttemptSQL = "INSERT INTO generations (campaign_id, run_id, stage, a
 	"stop_reason, errors, input_tokens, cache_read_tokens, cache_creation_tokens, output_tokens, latency_ms, budget_ms, created_at) " +
 	"VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)"
 
-// recordAttempts stores the attempts of one run, raw output included (FR-CNT-08).
-func recordAttempts(ctx context.Context, db *pgxpool.Pool, campaignID string, stage llm.Stage, attempts []llm.Attempt, now time.Time) error {
+// recordAttempts stores the attempts of one run under its run id, raw output included
+// (FR-CNT-08).
+func recordAttempts(ctx context.Context, db *pgxpool.Pool, campaignID, run string, stage llm.Stage, attempts []llm.Attempt, now time.Time) error {
 	if len(attempts) == 0 {
 		return nil
 	}
-	run := newRunID()
 	batch := &pgx.Batch{}
 	for _, a := range attempts {
 		type fieldError struct {

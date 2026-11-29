@@ -111,10 +111,10 @@ func TestMockLLM_DemoModeReadsItsVocabulary(t *testing.T) {
 		}
 	}
 
-	// The content stage is not the demo's yet (slice 2), and a cancelled call returns.
+	// An unknown stage gets an error, and a cancelled call returns.
 	d := mock.NewDemo(cities)
-	if _, err := d.Complete(context.Background(), llm.Request{Stage: llm.StageContent, Data: prompts.AudienceData("x")}); err == nil {
-		t.Error("the demo answered the content stage")
+	if _, err := d.Complete(context.Background(), llm.Request{Stage: "other", Data: prompts.AudienceData("x")}); err == nil {
+		t.Error("the demo answered an unknown stage")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

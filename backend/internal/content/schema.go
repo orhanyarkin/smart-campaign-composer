@@ -10,6 +10,8 @@ package content
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -46,6 +48,14 @@ const (
 // Fields lists the paths in stream order.
 var Fields = []string{FieldSMSBody, FieldEmailSubject, FieldEmailBody}
 
+// Hash names one set of copy: the sha256 of its JSON, in hex. Approval and edits name
+// the copy they mean by it (FR-APR-01, FR-CNT-11).
+func Hash(c Content) string {
+	b, _ := json.Marshal(c) // three strings always marshal
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
 // Text returns the text of a field path, or "" for an unknown one.
 func (c Content) Text(field string) string {
 	switch field {
@@ -76,14 +86,14 @@ var ErrShape = errors.New(`the answer must be exactly {"sms":{"body":"..."},"ema
 func Decode(raw []byte) (Content, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	var c Content
-	err := object(dec, map[string]func() error{
+	err := decodeObject(dec, map[string]func() error{
 		"sms": func() error {
-			return object(dec, map[string]func() error{
+			return decodeObject(dec, map[string]func() error{
 				"body": func() error { return stringValue(dec, &c.SMS.Body) },
 			})
 		},
 		"email": func() error {
-			return object(dec, map[string]func() error{
+			return decodeObject(dec, map[string]func() error{
 				"subject": func() error { return stringValue(dec, &c.Email.Subject) },
 				"body":    func() error { return stringValue(dec, &c.Email.Body) },
 			})
@@ -98,8 +108,8 @@ func Decode(raw []byte) (Content, error) {
 	return c, nil
 }
 
-// object reads one JSON object whose keys are exactly those of fields, each once.
-func object(dec *json.Decoder, fields map[string]func() error) error {
+// decodeObject reads one JSON object whose keys are exactly those of fields, each once.
+func decodeObject(dec *json.Decoder, fields map[string]func() error) error {
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
 		return ErrShape
 	}

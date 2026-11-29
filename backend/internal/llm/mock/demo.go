@@ -2,7 +2,8 @@
 // with no API key and spends nothing. It reads the brief with deterministic keyword
 // rules over a small Turkish vocabulary: city names, "son N gün", sepet, alışveriş or
 // satın alma, ürün görüntüleme, ages and channel words. It is not language
-// understanding, and the README says so. Tests use the scripted client in llmtest.
+// understanding, and the README says so. For the content call it writes fixed sentences
+// around the brief's own numbers. Tests use the scripted client in llmtest.
 package mock
 
 import (
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm"
@@ -20,12 +22,15 @@ import (
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/segment"
 )
 
-// Demo answers the audience call from the brief alone.
+// Demo answers both calls from the brief alone: the audience rule, and the copy
+// (content.go).
 type Demo struct {
 	cities []string
+	// Pace is the pause between the streamed pieces of an answer; 0 streams at once.
+	Pace time.Duration
 }
 
-var _ llm.Client = (*Demo)(nil)
+var _ llm.Streamer = (*Demo)(nil)
 
 // NewDemo returns the demo LLM for the canonical city names.
 func NewDemo(cities []string) *Demo { return &Demo{cities: slices.Clone(cities)} }
@@ -38,7 +43,11 @@ func (d *Demo) Complete(ctx context.Context, req llm.Request) (llm.Response, err
 	if err := ctx.Err(); err != nil {
 		return llm.Response{}, err
 	}
-	if req.Stage != llm.StageAudience {
+	switch req.Stage {
+	case llm.StageContent:
+		return d.content(req)
+	case llm.StageAudience:
+	default:
 		return llm.Response{}, ErrUnsupportedStage
 	}
 	brief, ok := prompts.BriefFromData(req.Data)

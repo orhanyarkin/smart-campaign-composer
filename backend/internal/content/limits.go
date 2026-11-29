@@ -91,6 +91,27 @@ func (rc RenderContext) SMSBudget() SMSBudget {
 	return SMSBudget{WithLink: base - runes(rc.SMSLink), WithoutLink: base}
 }
 
+// Budgets are the limits the content prompt gives for one audience (FR-CNT-03): how
+// many runes of its own text each field may have beside one {{first_name}} and, in the
+// bodies, one {{campaign_url}}, and what a further {{first_name}} costs.
+type Budgets struct {
+	SMS       SMSBudget
+	Subject   int
+	EmailBody int
+	Name      int
+}
+
+// Budgets computes the prompt's limits from this context.
+func (rc RenderContext) Budgets() Budgets {
+	name := runes(rc.WorstName())
+	return Budgets{
+		SMS:       rc.SMSBudget(),
+		Subject:   EmailSubjectLimit - name,
+		EmailBody: EmailBodyLimit - runes(rc.EmailFooter) - name - runes(rc.EmailLink),
+		Name:      name,
+	}
+}
+
 // Lengths are the worst-case rune counts of a rendered message.
 type Lengths struct {
 	SMS          int `json:"sms"`

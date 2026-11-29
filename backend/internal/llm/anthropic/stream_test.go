@@ -1,0 +1,194 @@
+package anthropic_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/clock"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/content"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm"
+)
+
+// sse writes one server-sent event, as the Messages API streams them.
+func sse(w io.Writer, event string, data map[string]any) {
+	data["type"] = event
+	b, _ := json.Marshal(data)
+	_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, b)
+	if f, ok := w.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// streamStart writes the events before the answer's text: the message, and a thinking
+// block, which comes first on these models and must not reach onText.
+func streamStart(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.WriteHeader(http.StatusOK)
+	sse(w, "message_start", map[string]any{"message": map[string]any{
+		"id": "msg_test", "type": "message", "role": "assistant", "model": "claude-opus-5-5", "content": []any{},
+		"stop_reason": nil, "stop_sequence": nil,
+		"usage": map[string]any{"input_tokens": 1200, "cache_read_input_tokens": 900, "cache_creation_input_tokens": 0, "output_tokens": 1},
+	}})
+	sse(w, "content_block_start", map[string]any{"index": 0, "content_block": map[string]any{"type": "thinking", "thinking": "", "signature": ""}})
+	sse(w, "content_block_delta", map[string]any{"index": 0, "delta": map[string]any{"type": "thinking_delta", "thinking": "THINKING TEXT"}})
+	sse(w, "content_block_delta", map[string]any{"index": 0, "delta": map[string]any{"type": "signature_delta", "signature": "sig"}})
+	sse(w, "content_block_stop", map[string]any{"index": 0})
+	sse(w, "content_block_start", map[string]any{"index": 1, "content_block": map[string]any{"type": "text", "text": ""}})
+}
+
+func textDelta(w http.ResponseWriter, text string) {
+	sse(w, "content_block_delta", map[string]any{"index": 1, "delta": map[string]any{"type": "text_delta", "text": text}})
+}
+
+func streamEnd(w http.ResponseWriter, stop string, outputTokens int) {
+	sse(w, "content_block_stop", map[string]any{"index": 1})
+	sse(w, "message_delta", map[string]any{"delta": map[string]any{"stop_reason": stop, "stop_sequence": nil}, "usage": map[string]any{"output_tokens": outputTokens}})
+	sse(w, "message_stop", map[string]any{})
+}
+
+// rawServer keeps the raw body of the last request and answers with respond.
+func rawServer(t *testing.T, respond func(w http.ResponseWriter)) (*httptest.Server, *[]byte) {
+	t.Helper()
+	var raw []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ = io.ReadAll(r.Body)
+		respond(w)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &raw
+}
+
+const answer = `{"sms":{"body":"Merhaba {{first_name}}, %30 indirim!"},"email":{"subject":"Kaçırma","body":"Satır 1\nSatır 2"}}`
+
+// pieces cuts s into pieces of n characters. The API sends each piece as a JSON string,
+// so a piece always holds whole characters (unlike the scripted client's byte pieces).
+func pieces(s string, n int) []string {
+	r := []rune(s)
+	var out []string
+	for len(r) > n {
+		out = append(out, string(r[:n]))
+		r = r[n:]
+	}
+	return append(out, string(r))
+}
+
+func contentRequest() llm.Request {
+	req := newRequest()
+	req.Stage, req.Schema = llm.StageContent, content.Schema()
+	return req
+}
+
+// Covers: FR-CNT-09, FR-LLM-01
+func TestAnthropicAdapter_SendsContentSchemaInStreamOrder(t *testing.T) {
+	srv, raw := rawServer(t, func(w http.ResponseWriter) {
+		streamStart(w)
+		textDelta(w, answer)
+		streamEnd(w, "end_turn", 40)
+	})
+	if _, err := newClient(t, srv, 0, clock.NewFake(epoch)).Stream(t.Context(), contentRequest(), nil); err != nil {
+		t.Fatalf("Stream: %v", err)
+	}
+	body := string(*raw)
+	if !strings.Contains(body, `"stream":true`) {
+		t.Errorf("the request does not stream: %s", body)
+	}
+	// Go would sort map keys (email before sms, body before subject); the schema keeps the
+	// stream order, which structured outputs follow.
+	order := []string{`"sms":`, `"email":`, `"subject":`, `"body":{"type":"string"}}`}
+	at := strings.Index(body, `"format":`)
+	for _, key := range order {
+		i := strings.Index(body[at:], key)
+		if at < 0 || i < 0 {
+			t.Fatalf("the schema lacks %s after the previous key: %s", key, body)
+		}
+		at += i
+	}
+}
+
+// Covers: FR-CNT-09, FR-LLM-01
+func TestAnthropicAdapter_StreamsAnswerTextAndRecordsUsage(t *testing.T) {
+	srv, _ := rawServer(t, func(w http.ResponseWriter) {
+		streamStart(w)
+		for _, p := range pieces(answer, 5) {
+			textDelta(w, p)
+		}
+		streamEnd(w, "end_turn", 87)
+	})
+	var got []string
+	resp, err := newClient(t, srv, 0, clock.NewFake(epoch)).Stream(t.Context(), contentRequest(), func(s string) { got = append(got, s) })
+	if err != nil {
+		t.Fatalf("Stream: %v", err)
+	}
+	if strings.Join(got, "") != answer || len(got) < 2 {
+		t.Fatalf("onText got %q", got)
+	}
+	if resp.Text != answer || resp.StopReason != llm.StopEndTurn {
+		t.Fatalf("response %q, stop %q", resp.Text, resp.StopReason)
+	}
+	if want := (llm.Usage{InputTokens: 1200, CacheReadInputTokens: 900, OutputTokens: 87}); resp.Usage != want {
+		t.Fatalf("usage %+v, want %+v", resp.Usage, want)
+	}
+}
+
+// Covers: FR-CNT-09, FR-CNT-08
+// A stream that breaks after it started is not retried: the SDK retries only until the
+// response starts. Whether the API sends an error event or the connection drops, the
+// stage ends with llm_unavailable after one request, and no repair attempt is made.
+func TestContentStream_UpstreamBreakEndsWithUnavailable(t *testing.T) {
+	breaks := map[string]func(w http.ResponseWriter){
+		"error event": func(w http.ResponseWriter) {
+			sse(w, "error", map[string]any{"error": map[string]any{"type": "overloaded_error", "message": "Overloaded"}})
+		},
+		"dropped connection": func(w http.ResponseWriter) {
+			conn, _, err := http.NewResponseController(w).Hijack()
+			if err == nil {
+				_ = conn.Close()
+			}
+		},
+	}
+	for name, breakOff := range breaks {
+		t.Run(name, func(t *testing.T) {
+			requests := 0
+			srv, _ := rawServer(t, func(w http.ResponseWriter) {
+				requests++
+				streamStart(w)
+				textDelta(w, answer[:30])
+				breakOff(w)
+			})
+			clk := clock.NewFake(epoch)
+			gen, err := llm.NewGenerator(llm.Options{
+				Client: newClient(t, srv, 2, clk), Clock: clk,
+				Logger: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), StageTimeout: time.Minute,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var deltas string
+			res, err := gen.GenerateStream(t.Context(), llm.Task{
+				Request: contentRequest(), AttemptTimeout: 30 * time.Second,
+				Validate: func([]byte) []llm.FieldError { return nil },
+			}, func(e llm.Event) {
+				if e.Kind == llm.EventDelta {
+					deltas += e.Delta.Text
+				}
+			})
+			if llm.CodeOf(err) != llm.CodeUnavailable {
+				t.Fatalf("error %v, want %s", err, llm.CodeUnavailable)
+			}
+			if len(res.Attempts) != 1 || requests != 1 {
+				t.Fatalf("%d attempts and %d requests, want 1 and 1: a broken stream must not be retried", len(res.Attempts), requests)
+			}
+			if !strings.HasPrefix(answer, `{"sms":{"body":"`+deltas) || deltas == "" {
+				t.Fatalf("deltas before the break: %q", deltas)
+			}
+		})
+	}
+}

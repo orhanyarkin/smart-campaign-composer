@@ -1,0 +1,402 @@
+package campaign_test
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/campaign"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/clock"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/config"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/content"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm/llmtest"
+)
+
+// The sample brief states %30, 100 TL and 5 Aralık, so copy may use exactly those.
+const contentBrief = "İstanbul'da son 30 günde sepetine ürün ekleyip alışveriş yapmayanlara 5 Aralık'a kadar 100 TL üzeri %30 indirim."
+
+func copyJSON(sms string) string {
+	c := content.Content{
+		SMS:   content.SMS{Body: sms},
+		Email: content.Email{Subject: "{{first_name}}, %30 indirim seni bekliyor", Body: "Merhaba {{first_name}},\n\nSepetindeki ürünlerde 100 TL üzeri %30 indirim var.\n\nSon gün 5 Aralık: {{campaign_url}}"},
+	}
+	b, _ := json.Marshal(c)
+	return string(b)
+}
+
+var (
+	validCopy = copyJSON("{{first_name}}, sepetin seni bekliyor: %30 indirim! {{campaign_url}}")
+	// The discount differs from the brief's.
+	inventedCopy = copyJSON("{{first_name}}, sepetin seni bekliyor: %35 indirim! {{campaign_url}}")
+)
+
+type event struct {
+	Name string
+	Data map[string]any
+}
+
+// readEvents parses a server-sent event stream.
+func readEvents(t *testing.T, body string) []event {
+	t.Helper()
+	var out []event
+	for block := range strings.SplitSeq(strings.TrimSpace(body), "\n\n") {
+		var e event
+		for line := range strings.SplitSeq(block, "\n") {
+			switch {
+			case strings.HasPrefix(line, "event: "):
+				e.Name = strings.TrimPrefix(line, "event: ")
+			case strings.HasPrefix(line, "data: "):
+				if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &e.Data); err != nil {
+					t.Fatalf("event data %q: %v", line, err)
+				}
+			}
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+func names(events []event) []string {
+	var out []string
+	for _, e := range events {
+		out = append(out, e.Name)
+	}
+	return out
+}
+
+// texts joins the delta text per field from the events of one attempt.
+func texts(events []event) map[string]string {
+	out := map[string]string{}
+	for _, e := range events {
+		if e.Name == "delta" {
+			out[e.Data["field"].(string)] += e.Data["text"].(string)
+		}
+	}
+	return out
+}
+
+// readyCampaign makes a campaign whose audience is ready.
+func (h *harness) readyCampaign() campaign.Campaign {
+	h.t.Helper()
+	c := h.create(contentBrief)
+	if rec := h.audience(c.ID); rec.Code != http.StatusOK {
+		h.t.Fatalf("audience: %d %s", rec.Code, rec.Body)
+	}
+	return c
+}
+
+func (h *harness) generate(ctx context.Context, id string) *httptest.ResponseRecorder {
+	h.t.Helper()
+	return h.do(ctx, http.MethodPost, "/api/campaigns/"+id+"/content/generate", "")
+}
+
+func (h *harness) campaign(id string) campaign.Campaign {
+	h.t.Helper()
+	return decode[campaign.Campaign](h.t, h.do(h.t.Context(), http.MethodGet, "/api/campaigns/"+id, ""))
+}
+
+// Covers: FR-CNT-09, FR-CNT-01
+func TestContentStream_EmitsFieldDeltasThenValidated(t *testing.T) {
+	h := newHarness(t, options{}, llmtest.Answer(sampleRule), llmtest.Answer(validCopy))
+	c := h.readyCampaign()
+	rec := h.generate(t.Context(), c.ID)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("generate: %d %s %s", rec.Code, rec.Header(), rec.Body)
+	}
+	events := readEvents(t, rec.Body.String())
+	if events[0].Name != "attempt" || events[len(events)-1].Name != "validated" {
+		t.Fatalf("events %v: want attempt first and validated last", names(events))
+	}
+	// The attempt event comes before the first delta, with the counters' inputs.
+	a := events[0].Data
+	rc, _ := a["render_context"].(map[string]any)
+	if a["n"] != 1.0 || a["of"] != 3.0 || a["stage_seconds"] != 180.0 || rc["sms_footer"] != "\n"+settings.Footer.SMS || rc["fallback"] != settings.Fallback {
+		t.Fatalf("attempt event %v", a)
+	}
+	var want content.Content
+	_ = json.Unmarshal([]byte(validCopy), &want)
+	got := texts(events)
+	if got[content.FieldSMSBody] != want.SMS.Body || got[content.FieldEmailSubject] != want.Email.Subject || got[content.FieldEmailBody] != want.Email.Body {
+		t.Fatalf("the deltas make %v, want %+v", got, want)
+	}
+	deltas := 0
+	for _, e := range events {
+		if e.Name == "delta" {
+			deltas++
+		}
+	}
+	if deltas < 3 {
+		t.Fatalf("%d deltas: the fields did not stream", deltas)
+	}
+	v := events[len(events)-1].Data
+	if v["content_hash"] != content.Hash(want) || v["attempts"] != 1.0 {
+		t.Fatalf("validated %v", v)
+	}
+	after := h.campaign(c.ID)
+	if after.Status != campaign.ContentReady || after.Content == nil || *after.Content != want || after.ContentHash != content.Hash(want) {
+		t.Fatalf("after: %+v", after)
+	}
+	// A reload gets the copy back with the same context.
+	view := decode[campaign.View](t, h.do(t.Context(), http.MethodGet, "/api/campaigns/"+c.ID+"/content", ""))
+	if view.Content == nil || *view.Content != want || view.RenderContext.Fallback != settings.Fallback || view.StageSeconds != 180 {
+		t.Fatalf("view %+v", view)
+	}
+}
+
+// Covers: FR-CNT-09, FR-CNT-08, FR-CNT-07
+func TestContentStream_EmitsInvalidThenNextAttempt(t *testing.T) {
+	h := newHarness(t, options{}, llmtest.Answer(sampleRule), llmtest.Answer(inventedCopy), llmtest.Answer(validCopy))
+	c := h.readyCampaign()
+	events := readEvents(t, h.generate(t.Context(), c.ID).Body.String())
+	var order []string
+	for _, e := range events {
+		if e.Name != "delta" {
+			order = append(order, e.Name)
+		}
+	}
+	if strings.Join(order, ",") != "attempt,invalid,attempt,validated" {
+		t.Fatalf("events %v", order)
+	}
+	for _, e := range events {
+		if e.Name == "invalid" {
+			errs, _ := e.Data["errors"].([]any)
+			first, _ := errs[0].(map[string]any)
+			if e.Data["n"] != 1.0 || first["field"] != content.FieldSMSBody || !strings.Contains(first["message"].(string), "%35") {
+				t.Fatalf("invalid %v", e.Data)
+			}
+		}
+	}
+	// The second attempt carried the first one's errors back to the model.
+	calls := h.llm.Calls()
+	if last := calls[len(calls)-1]; !strings.Contains(last.Data, "<validation_errors>") || !strings.Contains(last.Data, "%35") {
+		t.Fatalf("the repair attempt lacks the errors: %q", last.Data)
+	}
+	if got := h.campaign(c.ID); got.Status != campaign.ContentReady {
+		t.Fatalf("status %s", got.Status)
+	}
+}
+
+// Covers: FR-CNT-09, FR-CNT-08
+func TestContentStream_EmitsFailedWithItsCode(t *testing.T) {
+	cases := []struct {
+		name     string
+		steps    []llmtest.Step
+		code     string
+		attempts float64
+		errors   bool
+	}{
+		{"three invalid answers", []llmtest.Step{llmtest.Answer(inventedCopy), llmtest.Answer(inventedCopy), llmtest.Answer(inventedCopy)}, "generation_failed", 3, true},
+		{"a refusal", []llmtest.Step{llmtest.Refusal("I will not write this.")}, "llm_refused", 1, false},
+		{"a timeout", []llmtest.Step{llmtest.Fail(context.DeadlineExceeded)}, "llm_timeout", 1, false},
+		{"the LLM down", []llmtest.Step{llmtest.Fail(&llm.APIError{Status: 529})}, "llm_unavailable", 1, false},
+		{"a stream that broke", []llmtest.Step{{Response: llm.Response{Text: validCopy}, Err: errors.New("stream: unexpected EOF"), BreakAfter: 3}}, "llm_unavailable", 1, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, options{}, append([]llmtest.Step{llmtest.Answer(sampleRule)}, tc.steps...)...)
+			c := h.readyCampaign()
+			events := readEvents(t, h.generate(t.Context(), c.ID).Body.String())
+			last := events[len(events)-1]
+			if last.Name != "failed" || last.Data["code"] != tc.code || last.Data["attempts"] != tc.attempts || last.Data["message"] == "" {
+				t.Fatalf("last event %s %v, want failed %s after %v attempts", last.Name, last.Data, tc.code, tc.attempts)
+			}
+			errs, _ := last.Data["errors"].([]any)
+			if (len(errs) > 0) != tc.errors {
+				t.Fatalf("errors %v", errs)
+			}
+			if strings.Contains(rawData(events), "I will not write this") {
+				t.Fatal("the model's own words reached the client")
+			}
+			if got := h.campaign(c.ID); got.Status != campaign.AudienceReady || got.Content != nil {
+				t.Fatalf("after a failure: %s, content %v", got.Status, got.Content)
+			}
+		})
+	}
+}
+
+func rawData(events []event) string {
+	b, _ := json.Marshal(events)
+	return string(b)
+}
+
+// Covers: FR-CNT-09, FR-CNT-12
+// The real server, so the cancel comes from a client that closes the connection.
+func TestContentStream_ClientDisconnectCancelsLLMCall(t *testing.T) {
+	h := newHarness(t, options{}, llmtest.Answer(sampleRule), llmtest.Step{Response: llm.Response{Text: validCopy}, Block: true, BreakAfter: 4})
+	c := h.readyCampaign()
+	srv := httptest.NewServer(h.h)
+	defer srv.Close()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/api/campaigns/"+c.ID+"/content/generate", nil)
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc := bufio.NewScanner(resp.Body)
+	for sc.Scan() && sc.Text() != "event: delta" {
+	}
+	cancel() // the marketer pressed İptal, or closed the page
+	_ = resp.Body.Close()
+
+	// The blocked LLM call returns only when its context ends; then the attempt is
+	// recorded as canceled.
+	deadline := time.Now().Add(10 * time.Second)
+	for h.count("SELECT count(*) FROM generations WHERE campaign_id = $1::uuid AND stage = 'content' AND outcome = 'canceled'", c.ID) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the LLM call was not canceled")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got := h.campaign(c.ID); got.Status != campaign.AudienceReady || got.Content != nil {
+		t.Fatalf("after the cancel: %s, content %v", got.Status, got.Content)
+	}
+}
+
+// Covers: FR-CNT-09
+// A-26: a new generation clears the copy, so a canceled one leaves none.
+func TestGeneration_CancelLeavesCampaignWithoutContent(t *testing.T) {
+	h := newHarness(t, options{}, llmtest.Answer(sampleRule), llmtest.Answer(validCopy), llmtest.Hang())
+	c := h.readyCampaign()
+	if last := readEvents(t, h.generate(t.Context(), c.ID).Body.String()); last[len(last)-1].Name != "validated" {
+		t.Fatal("the first generation did not validate")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.generate(ctx, c.ID)
+	}()
+	for len(h.llm.Calls()) < 3 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	if got := h.campaign(c.ID); got.Status != campaign.AudienceReady || got.Content != nil || got.ContentHash != "" {
+		t.Fatalf("after the cancel: %s, content %v, hash %q", got.Status, got.Content, got.ContentHash)
+	}
+}
+
+// Covers: FR-CNT-12
+func TestGeneration_NewRequestCancelsPreviousAndDiscardsStaleResult(t *testing.T) {
+	// In one process: the second request cancels the first, whose stream ends with
+	// superseded.
+	h := newHarness(t, options{}, llmtest.Answer(sampleRule), llmtest.Step{Response: llm.Response{Text: inventedCopy}, Block: true, BreakAfter: 2}, llmtest.Answer(validCopy))
+	c := h.readyCampaign()
+	first := make(chan *httptest.ResponseRecorder)
+	go func() { first <- h.generate(context.Background(), c.ID) }()
+	for len(h.llm.Calls()) < 2 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	second := readEvents(t, h.generate(t.Context(), c.ID).Body.String())
+	old := readEvents(t, (<-first).Body.String())
+	if old[len(old)-1].Name != "superseded" || second[len(second)-1].Name != "validated" {
+		t.Fatalf("first ended %s, second %s", old[len(old)-1].Name, second[len(second)-1].Name)
+	}
+
+	// Across processes there is no cancel to send, so the database decides: a run that
+	// finishes after a newer one claimed the campaign saves nothing. Here a second
+	// process (its own Content, the same database) claims the campaign while the first
+	// run is writing, and the first run's valid answer is discarded.
+	elsewhere := &claimElsewhere{}
+	h2 := newHarness(t, options{wrap: func(c llm.Client) llm.Client { elsewhere.Streamer = c.(llm.Streamer); return elsewhere }},
+		llmtest.Answer(sampleRule), llmtest.Answer(validCopy))
+	elsewhere.other = &campaign.Content{
+		DB: h2.pool, Clock: clock.NewFake(now), Logger: slog.New(slog.DiscardHandler), Client: h2.llm,
+		Call: config.LLMCall{Model: "claude-opus-5-5", Effort: "medium", Timeout: time.Minute}, StageTimeout: time.Minute, Settings: settings,
+	}
+	c2 := h2.readyCampaign()
+	elsewhere.id = c2.ID
+	events := readEvents(t, h2.generate(t.Context(), c2.ID).Body.String())
+	if events[len(events)-1].Name != "superseded" || !elsewhere.claimed {
+		t.Fatalf("the stale run ended %s (claimed elsewhere: %v)", events[len(events)-1].Name, elsewhere.claimed)
+	}
+	if got := h2.campaign(c2.ID); got.Content != nil || got.Status != campaign.AudienceReady {
+		t.Fatalf("the stale result was saved: %s %+v", got.Status, got.Content)
+	}
+}
+
+// claimElsewhere plays a second api process: on the content call it claims the campaign
+// through its own Content, then answers.
+type claimElsewhere struct {
+	llm.Streamer
+	other   *campaign.Content
+	id      string
+	claimed bool
+}
+
+func (c *claimElsewhere) Stream(ctx context.Context, req llm.Request, onText func(string)) (llm.Response, error) {
+	if req.Stage == llm.StageContent && !c.claimed {
+		if _, err := c.other.Start(ctx, c.id); err != nil {
+			return llm.Response{}, err
+		}
+		c.claimed = true
+	}
+	return c.Streamer.Stream(ctx, req, onText)
+}
+
+// Covers: FR-CNT-12, NFR-CON-02
+func TestGeneration_ParallelStartsLeaveExactlyOneCurrentContent(t *testing.T) {
+	const parallel = 8
+	steps := []llmtest.Step{llmtest.Answer(sampleRule)}
+	for range parallel {
+		steps = append(steps, llmtest.Answer(validCopy))
+	}
+	h := newHarness(t, options{}, steps...)
+	c := h.readyCampaign()
+	var wg sync.WaitGroup
+	ends := make([]string, parallel)
+	hashes := make([]string, parallel)
+	start := make(chan struct{})
+	for i := range parallel {
+		wg.Go(func() {
+			<-start
+			events := readEvents(t, h.generate(context.Background(), c.ID).Body.String())
+			last := events[len(events)-1]
+			ends[i] = last.Name
+			if h, ok := last.Data["content_hash"].(string); ok {
+				hashes[i] = h
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+	for _, e := range ends {
+		if e != "validated" && e != "superseded" {
+			t.Fatalf("a parallel start ended %s: %v", e, ends)
+		}
+	}
+	got := h.campaign(c.ID)
+	if got.Status != campaign.ContentReady || got.Content == nil || got.ContentHash != content.Hash(*got.Content) {
+		t.Fatalf("after %d parallel starts: %+v", parallel, got)
+	}
+	if n := h.count("SELECT count(*) FROM campaigns WHERE id = $1::uuid AND content_generation_id IS NOT NULL", c.ID); n != 1 {
+		t.Fatalf("the campaign has no current generation")
+	}
+}
+
+// Covers: FR-AUD-05
+// Slice 4 adds the approval half of this test.
+func TestAudience_UnsupportedCriteriaBlocksContentAndApproval(t *testing.T) {
+	blocked := strings.Replace(sampleRule, `"unsupported_criteria":[]`, `"unsupported_criteria":["gelir düzeyi"]`, 1)
+	h := newHarness(t, options{}, llmtest.Answer(blocked))
+	c := h.create("Yüksek gelirli İstanbullular")
+	if rec := h.audience(c.ID); rec.Code != http.StatusOK {
+		t.Fatalf("audience: %d %s", rec.Code, rec.Body)
+	}
+	wantError(t, h.generate(t.Context(), c.ID), http.StatusConflict, "audience_blocked")
+	if len(h.llm.Calls()) != 1 {
+		t.Fatal("a blocked campaign reached the LLM for content")
+	}
+	other := h.create("Henüz kitlesi yok")
+	wantError(t, h.generate(t.Context(), other.ID), http.StatusConflict, "audience_required")
+}

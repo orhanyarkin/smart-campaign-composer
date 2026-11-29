@@ -203,8 +203,9 @@ by one newline.
   - `POST /api/campaigns` and `PUT /api/campaigns/{id}/brief`
   - `POST /api/campaigns/{id}/audience` and `GET /api/campaigns/{id}/audience` (the
     stored rule, described and counted again without the LLM)
-  - `POST /api/campaigns/{id}/content/generate` (SSE response) and
-    `PUT /api/campaigns/{id}/content`
+  - `POST /api/campaigns/{id}/content/generate` (SSE response),
+    `GET /api/campaigns/{id}/content` (the stored copy and its render context, for a
+    reloaded page) and `PUT /api/campaigns/{id}/content`
   - `POST /api/campaigns/{id}/approve`
   - `GET /api/campaigns/{id}`, `GET /api/campaigns/{id}/events` (SSE dashboard) and
     `GET /api/segment/catalog`
@@ -215,6 +216,12 @@ by one newline.
     `llm_unavailable`, 504 `llm_timeout`, with `details.attempts`; a client that went
     away gets no answer. 409 `campaign_approved` after approval, 409 `brief_changed`
     when the brief was edited during the run (slice 1).
+  - The content call refuses before the LLM with the error envelope: 409
+    `audience_required` (no rule yet), 409 `audience_blocked` (FR-AUD-05), 409
+    `campaign_approved`, 422 `sms_budget_too_small` with the budget in `details`
+    (FR-CNT-03). Otherwise it answers 200 with the event stream of FR-CNT-09, whose last
+    event is `validated`, `failed{code,message,attempts,errors}` (the codes of the
+    audience call, plus `brief_changed`) or `superseded` (slice 2).
 
 ## 6. Functional requirements
 
@@ -421,10 +428,11 @@ attempts.**
   `TestLimits_CountRunesNotBytes`,
   `TestLimits_UseLongestAudienceNameOrFallbackWhicheverLonger`,
   `TestLimits_CountRealCampaignURLLength`, `TestLimits_IncludeLegalFooter`,
+  `TestAudienceCount_FindsLongestNamePerChannel` (integration),
   `TestPrompt_IncludesSMSBudgetWithAndWithoutLink`,
   `TestGeneration_RejectsTooSmallSMSBudgetBeforeCallingLLM`,
   `TestApprove_RevalidatesLimitsOnFrozenSnapshot` (integration)
-- Code: `internal/content/limits.go`
+- Code: `internal/content/limits.go`, `internal/segment/compile.go` (the longest name)
 
 **FR-CNT-04 No suffix after `{{first_name}}`.**
 - Accept:
@@ -563,6 +571,7 @@ attempts.**
   `ContentEditor treats a stream that ends without a result as failed`
 - Code: `internal/llm/jsondelta.go` (the parser, with its fuzz corpus in
   `internal/llm/testdata/fuzz`), `internal/llm/stream.go`, `internal/httpapi/sse.go`,
+  `internal/campaign/content_http.go`, `internal/llm/anthropic` (the streamed call),
   `web/src/composables/useContentStream.ts`
 
 **FR-CNT-10 Live counters and SMS segment info.**
@@ -601,7 +610,8 @@ attempts.**
   - With N parallel starts, exactly one content set remains current.
 - Tests: `TestGeneration_NewRequestCancelsPreviousAndDiscardsStaleResult`,
   `TestGeneration_ParallelStartsLeaveExactlyOneCurrentContent` (integration)
-- Code: `internal/campaign`, `internal/llm`
+- Code: `internal/campaign/content.go` (the claim, the run and the guarded save),
+  `internal/store/migrate/sql/0004_content.sql` (`content_generation_id`), `internal/llm`
 
 **FR-CNT-13 LLM and user text renders as plain text.**
 - Accept:
@@ -915,7 +925,9 @@ attempts.**
   `TestAnthropicAdapter_RecordsUsageAndLatencyPerAttempt`,
   `TestAnthropicAdapter_UsesConfiguredRetriesAndTimeout`,
   `TestGeneration_HTTPRequestsPerStageAreBounded`,
-  `TestMockLLM_DemoModeHandlesSampleBrief`, `TestMockLLM_DemoModeReadsItsVocabulary`
+  `TestMockLLM_DemoModeHandlesSampleBrief`, `TestMockLLM_DemoModeReadsItsVocabulary`,
+  `TestMockLLM_DemoContentPassesEveryCheck`,
+  `TestAnthropicAdapter_StreamsAnswerTextAndRecordsUsage`
 - Code: `internal/config`, `internal/llm/anthropic`, `internal/llm/llmtest` (the
   scripted test client), `internal/llm/mock` (demo mode)
 
