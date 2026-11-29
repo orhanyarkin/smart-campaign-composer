@@ -125,7 +125,7 @@ func (a *API) updateBrief(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) audience(w http.ResponseWriter, r *http.Request) {
 	// The run may take the whole stage limit, longer than the server's write timeout.
-	_ = http.NewResponseController(w).SetWriteDeadline(a.Clock.Now().Add(a.Audience.StageTimeout + 15*time.Second))
+	httpapi.ExtendWriteDeadline(w, a.Audience.StageTimeout+15*time.Second)
 	p, err := a.Audience.Run(r.Context(), r.PathValue("id"))
 	if err != nil {
 		a.fail(w, r, err)

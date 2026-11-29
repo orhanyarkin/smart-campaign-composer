@@ -70,7 +70,7 @@ func (a *API) generateContent(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	stream := httpapi.StartSSE(w, a.Clock.Now().Add(a.Content.StageTimeout+15*time.Second))
+	stream := httpapi.StartSSE(w, a.Content.StageTimeout+15*time.Second)
 	stageSeconds := int(a.Content.StageTimeout / time.Second)
 
 	c, attempts, err := gen.Run(func(e llm.Event) {

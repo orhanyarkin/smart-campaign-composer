@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"time"
+
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/clock"
 )
 
 // SSE writes a server-sent event stream (FR-CNT-09). nginx passes it through unbuffered:
@@ -13,12 +15,12 @@ type SSE struct {
 	rc *http.ResponseController
 }
 
-// StartSSE sends the stream's headers and lets it run until deadline, past the server's
-// write timeout. Every write after a client went away fails, and the caller's context
-// ends with it.
-func StartSSE(w http.ResponseWriter, deadline time.Time) *SSE {
+// StartSSE sends the stream's headers and lets it run for limit, past the server's write
+// timeout. Every write after a client went away fails, and the caller's context ends
+// with it.
+func StartSSE(w http.ResponseWriter, limit time.Duration) *SSE {
 	rc := http.NewResponseController(w)
-	_ = rc.SetWriteDeadline(deadline)
+	extendWriteDeadline(rc, limit)
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-store")
@@ -26,6 +28,18 @@ func StartSSE(w http.ResponseWriter, deadline time.Time) *SSE {
 	w.WriteHeader(http.StatusOK)
 	_ = rc.Flush()
 	return &SSE{w: w, rc: rc}
+}
+
+// ExtendWriteDeadline lets a long answer run for limit, past the server's write timeout.
+// A socket deadline is wall time, compared with the system clock by the net package, so
+// it is set from the system clock and never from an injected one: a test's fake "now"
+// would put it in the past and close the connection at the first write.
+func ExtendWriteDeadline(w http.ResponseWriter, limit time.Duration) {
+	extendWriteDeadline(http.NewResponseController(w), limit)
+}
+
+func extendWriteDeadline(rc *http.ResponseController, limit time.Duration) {
+	_ = rc.SetWriteDeadline(clock.System{}.Now().Add(limit))
 }
 
 // Send writes one event with a JSON data line and flushes it.
