@@ -193,6 +193,8 @@ interface Failure {
   body: string
   /** The action that fixes it: generate again, or edit the brief first. */
   editBrief: boolean
+  /** Generating again cannot help: the same audience gives the same answer. */
+  noRetry?: boolean
 }
 
 function failure(code: FailureCode, message: string): Failure {
@@ -233,6 +235,7 @@ function failure(code: FailureCode, message: string): Failure {
         title: "SMS'te metne yer kalmıyor",
         body: `${message} En uzun isim, bağlantı ve yasal metin 160 karakterin çoğunu kullanıyor. Claude'a istek gönderilmedi.`,
         editBrief: true,
+        noRetry: true,
       }
     case 'brief_changed':
       return {
@@ -242,7 +245,12 @@ function failure(code: FailureCode, message: string): Failure {
       }
     case 'audience_blocked':
     case 'audience_required':
-      return { title: 'Önce kullanılabilir bir kitle gerekli', body: message, editBrief: true }
+      return {
+        title: 'Önce kullanılabilir bir kitle gerekli',
+        body: message,
+        editBrief: true,
+        noRetry: true,
+      }
     case 'campaign_approved':
       return {
         title: 'Kampanya onaylanmış',
@@ -377,7 +385,7 @@ const previews = computed(() => {
       <UiButton v-if="state.kind === 'running'" variant="ghost" @click="cancel">İptal</UiButton>
       <template v-else-if="fail?.editBrief">
         <UiButton variant="primary" @click="emit('editBrief')">Brief'i düzenle</UiButton>
-        <UiButton icon="refresh-cw" @click="generate">Yeniden üret</UiButton>
+        <UiButton v-if="!fail.noRetry" icon="refresh-cw" @click="generate">Yeniden üret</UiButton>
       </template>
       <UiButton v-else-if="!validated && !loading" variant="primary" @click="generate"
         >Mesajları üret</UiButton

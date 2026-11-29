@@ -638,9 +638,12 @@ attempts.**
 - Accept:
   - No `v-html`, `innerHTML` or similar; eslint `vue/no-v-html` is at error level.
   - A `<script>` in the copy renders literally.
-- Tests: vitest `ContentPreview renders markup as literal text`. Proof:
+  - The font draws no ligatures, so the screen shows the characters that are sent:
+    Geist would draw the footer's "->" as one arrow, which the SMS does not hold.
+- Tests: vitest `ContentPreview renders markup as literal text`, vitest
+  `copy renders without ligatures so the screen shows the characters sent`. Proof:
   `web/eslint.config.js#vue/no-v-html`
-- Code: `web/src/components/ContentPreview.vue`
+- Code: `web/src/components/ContentPreview.vue`, `web/src/styles/base.css`
 
 **FR-CNT-14 Legal footer on every commercial message.**
 - Why:

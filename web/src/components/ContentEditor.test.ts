@@ -329,6 +329,9 @@ it('ContentEditor explains each failure and clears the partial text', async () =
   expect(wrapper.text()).toContain("SMS'te metne yer kalmıyor")
   expect(wrapper.text()).toContain('24 karakter kalıyor')
   expect(wrapper.text()).toContain("Claude'a istek gönderilmedi.")
+  // The same audience gives the same answer, so only editing the brief can help.
+  button(wrapper, "Brief'i düzenle")
+  expect(wrapper.findAll('button').some((b) => b.text() === 'Yeniden üret')).toBe(false)
 })
 
 // Covers: FR-CNT-09

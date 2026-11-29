@@ -28,6 +28,15 @@ it('styles use only design tokens outside tokens.css', () => {
   expect(findings).toEqual([])
 })
 
+// Covers: FR-CNT-13
+it('copy renders without ligatures so the screen shows the characters sent', () => {
+  // Geist draws "->" (the default SMS footer has it) as one arrow, a character the SMS
+  // does not hold; the root rule turns every ligature off.
+  const root = /^html\s*\{[^}]*\}/m.exec(sources['./base.css'] ?? '')?.[0] ?? ''
+  expect(root).toContain('font-family: var(--font-sans)')
+  expect(root).toContain('font-variant-ligatures: none')
+})
+
 // Covers: FR-UI-01
 it('the token-literal check flags literals and accepts tokens', () => {
   const flagged = [
