@@ -123,7 +123,7 @@ func (c *Client) Stream(ctx context.Context, req llm.Request, onText func(string
 
 	started := c.clock.Now()
 	stream := c.sdk.Messages.NewStreaming(ctx, params(req), c.options(req)...)
-	defer stream.Close()
+	defer func() { _ = stream.Close() }() // the call already has its answer or its error
 	var msg sdk.Message
 	for stream.Next() {
 		event := stream.Current()
