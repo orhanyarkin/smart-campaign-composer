@@ -20,6 +20,7 @@ import (
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/config"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm/anthropic"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm/llmtest"
 )
 
 // Every test here points the adapter at an httptest server. None needs a key or a
@@ -385,7 +386,10 @@ func TestAnthropicAdapter_UsesConfiguredRetriesAndTimeout(t *testing.T) {
 		req := newRequest()
 		req.Timeout = 300 * time.Millisecond
 
-		_, err := client.Complete(context.Background(), req)
+		var err error
+		llmtest.Within(t, 5*time.Second, "the 300 ms call deadline did not end a request the server never answers", func(ctx context.Context) {
+			_, err = client.Complete(ctx, req)
+		})
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("error = %v, want context.DeadlineExceeded", err)
 		}

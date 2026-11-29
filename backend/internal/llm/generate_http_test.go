@@ -24,6 +24,7 @@ import (
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/config"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm/anthropic"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm/llmtest"
 )
 
 // reply is one scripted HTTP answer.
@@ -31,6 +32,8 @@ type reply struct {
 	status int
 	// text is the model text of a 200 answer.
 	text string
+	// stop is the stop_reason of a 200 answer; empty means end_turn.
+	stop string
 }
 
 func answer(text string) reply { return reply{status: http.StatusOK, text: text} }
@@ -67,10 +70,14 @@ func newLLMServer(t *testing.T, script ...reply) *llmServer {
 			_, _ = w.Write([]byte(`{"type":"error","error":{"type":"api_error","message":"BODY-SENTINEL"}}`))
 			return
 		}
+		stop := rep.stop
+		if stop == "" {
+			stop = "end_turn"
+		}
 		body, err := json.Marshal(map[string]any{
 			"id": "msg_test", "type": "message", "role": "assistant", "model": "claude-opus-5-5",
 			"content":     []any{map[string]any{"type": "text", "text": rep.text}},
-			"stop_reason": "end_turn", "stop_sequence": nil,
+			"stop_reason": stop, "stop_sequence": nil,
 			"usage": map[string]any{"input_tokens": 10, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0},
 		})
 		if err != nil {
@@ -207,7 +214,11 @@ func TestGeneration_TimeoutReturnsControlledError(t *testing.T) {
 
 	task := newTask(llm.StageAudience, v.validate)
 	task.AttemptTimeout = 300 * time.Millisecond
-	res, err := h.gen.Generate(context.Background(), task)
+	var res llm.Result
+	var err error
+	llmtest.Within(t, 5*time.Second, "the 300 ms attempt deadline did not end a call the server never answers", func(ctx context.Context) {
+		res, err = h.gen.Generate(ctx, task)
+	})
 
 	if got := llm.CodeOf(err); got != llm.CodeTimeout {
 		t.Fatalf("error code = %q (%v), want %q", got, err, llm.CodeTimeout)

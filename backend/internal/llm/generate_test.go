@@ -480,9 +480,13 @@ func TestGeneration_StageTimeoutCapsTotalTimeAcrossAttempts(t *testing.T) {
 	t.Run("a call that outlasts the time left in the stage is cut off at that time", func(t *testing.T) {
 		// The attempt's own deadline is 60 s, but only 50 ms of the stage is left.
 		h := newHarness(t, 50*time.Millisecond, llmtest.Hang(), llmtest.Answer(`{"n":3}`))
-		// If the deadline were not applied, Hang would never return and the test would
-		// time out.
-		res, err := h.gen.Generate(context.Background(), newTask(llm.StageAudience, invalid))
+		// Hang returns only when the call's context ends, so a missing deadline would
+		// block it; within turns that into a failure that names the cause.
+		var res llm.Result
+		var err error
+		llmtest.Within(t, 2*time.Second, "the 50 ms left in the stage was not applied to the attempt's context", func(ctx context.Context) {
+			res, err = h.gen.Generate(ctx, newTask(llm.StageAudience, invalid))
+		})
 		if got := llm.CodeOf(err); got != llm.CodeTimeout {
 			t.Fatalf("error code = %q (%v), want %q", got, err, llm.CodeTimeout)
 		}
@@ -513,7 +517,13 @@ func TestGeneration_CancelEndsStageWithoutAnotherAttempt(t *testing.T) {
 		return cancelOnCall{Client: c, cancel: cancel}
 	}, llmtest.Hang(), llmtest.Answer(`{"n":3}`))
 
-	res, err := h.gen.Generate(ctx, newTask(llm.StageAudience, (&numbered{}).validate))
+	// The call uses the test's own context, the one the wrapper cancels. If the cancel
+	// did not reach the call, Hang would block; within fails the test instead.
+	var res llm.Result
+	var err error
+	llmtest.Within(t, 2*time.Second, "the caller's cancel did not end the call in flight", func(context.Context) {
+		res, err = h.gen.Generate(ctx, newTask(llm.StageAudience, (&numbered{}).validate))
+	})
 	if got := llm.CodeOf(err); got != llm.CodeCanceled {
 		t.Fatalf("error code = %q (%v), want %q", got, err, llm.CodeCanceled)
 	}
