@@ -61,7 +61,8 @@ test-down: ## Stop and remove the test containers (the test database lives in me
 
 # The request goes from inside the web container to its own nginx, which proxies it to
 # the api. It uses the busybox wget of the nginx image, so it needs no toolbox image
-# (D-17). wget exits non-zero on a refused connection and on any non-2xx answer.
+# (D-17). wget exits non-zero on a 503 and when the web container is not running
+# (checked locally, D-17), so the loop retries and then fails.
 status: ## Ask the running stack for /api/status through nginx, from inside the web container
 	@for attempt in 1 2 3 4 5; do \
 	  if $(COMPOSE) exec -T web wget -q -O - http://127.0.0.1:8080/api/status; then exit 0; fi; \

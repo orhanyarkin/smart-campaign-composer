@@ -1185,23 +1185,25 @@ attempts.**
     a CI runner.
   - Seed data is loaded, the mock LLM is active, and the UI is at
     `http://localhost:8080`.
+  - CI keeps this proof cold: `readme-smoke` runs with no compose override and no
+    cache (D-17).
 - Tests: `TestStatusAPI_ReportsDatabaseAndMigrationState`, vitest
   `StatusView shows API and database status`, e2e
   `status page reaches the database through nginx and the API`, e2e
-  `status page shows the seeded users and the mock LLM`. Proof:
+  `status page shows the seeded users and the mock LLM`,
+  `test_ci_readme_smoke_runs_without_overrides_or_caches`. Proof:
   `.github/workflows/ci.yml#readme-smoke`
 - Note (slice 0): the stack comes up healthy from a clean clone, but the seed job is a
   skeleton, so "seed data is loaded" is not met yet. This ID stays open until slice 1
   loads the seed (FR-SEED-01) and adds the second e2e test above (PLAN S1).
 - Code: `compose.yaml`, `internal/httpapi/status.go`, `web/src/views/StatusView.vue`,
   `web/e2e/status.spec.ts`
-- CI keeps this proof cold: `readme-smoke` runs with no compose override and no cache
-  (`test_ci_readme_smoke_runs_without_overrides_or_caches`, D-17).
 
 **NFR-OPS-02 Every README command runs.**
 - Accept:
   - `scripts/readme-commands` extracts every `sh` block from README. CI runs them in
-    order on a fresh checkout.
+    order on a fresh checkout, except the blocks annotated below: a skipped block, and
+    a block handed to another CI job, which runs it in that job instead.
   - An unannotated block runs as written and must exit 0.
   - `<!-- ci: background -->` runs the block detached, then waits until every service
     is healthy. This is how CI runs the documented `docker compose up`, the exact
@@ -1211,8 +1213,10 @@ attempts.**
   - `<!-- ci: run-by-job <job> -->` hands a block to another CI job, so a command runs
     once per CI run, not twice (D-17). It is allowed only for a block that is a single
     `make` command, when that job in `.github/workflows/ci.yml` has exactly that command
-    as one of its single-line `run:` steps. That job runs on the same checkout. Today
-    only `make test` uses it, run by the `test` job.
+    as one of its single-line `run:` steps, in a step and a job that always run: no
+    `if:` or `continue-on-error:` on either, and no step key besides `name`, `id`,
+    `env` and `run`. That job runs on the same checkout. Today only `make test` uses
+    it, run by the `test` job, which adds the Go caches of `compose.ci.yaml` (DEL-07).
   - Any other annotation fails the script.
 - Tests: `test_readme_commands_rejects_unknown_annotation`,
   `test_readme_commands_skips_only_allowed_blocks`,
@@ -1384,19 +1388,29 @@ is verified.
     pull requests" states the flow.
   - `permissions.deny` blocks `gh pr merge` and the plain pushes to main
     (`git push origin main…`, `git push origin HEAD:main…`).
-  - `.claude/hooks/block-push-main.sh` (PreToolUse, Bash) blocks a `git push` when the
-    command's working directory has `main` or a detached HEAD checked out, or when the
-    push names main as its target, from any branch. A command without `git push`, and a
-    push of a work branch, pass. It fails closed when jq is missing.
+  - `.claude/hooks/block-push-main.sh` (PreToolUse, Bash) blocks a command that
+    contains `git push` when:
+    - the command's working directory has `main` or a detached HEAD checked out;
+    - the command names main anywhere as a word (`origin main`, `HEAD:main`, `'main'`,
+      `refs/heads/main`), from any branch and in any of its pushes;
+    - the command also switches branch (`git switch`, `git checkout`); or
+    - the push covers every branch (`--all`, `--mirror`, a `*` refspec).
+  - In doubt it blocks (D-16): a command that pushes and mentions main only elsewhere is
+    blocked too, so `git push` runs as a Bash command of its own. A command without
+    `git push`, and a push of a work branch by itself, pass. It fails closed when jq is
+    missing.
   - The rules bind Claude only; the user may push to main, for example a session
     export. They are a guardrail, not a sandbox: a push hidden from the command text,
     or one run from another directory than the command starts in, gets past the hook.
 - Tests: `test_claude_settings_blocks_merge_and_push_to_main`,
   `test_push_hook_blocks_push_on_main`,
   `test_push_hook_blocks_a_push_that_names_main_from_any_branch`,
+  `test_push_hook_blocks_a_push_combined_with_a_branch_switch`,
+  `test_push_hook_blocks_pushes_of_every_branch`,
   `test_push_hook_allows_push_on_a_feature_branch`,
   `test_push_hook_ignores_commands_without_git_push`,
-  `test_push_hook_fails_closed_without_jq`, `test_claude_settings_wires_the_push_hook`
+  `test_push_hook_fails_closed_without_jq`, `test_claude_settings_wires_the_push_hook`.
+  Proof: `CLAUDE.md#Branches and pull requests`, `.github/workflows/ci.yml#pull_request:`
 - Code: `.claude/settings.json`, `.claude/hooks/block-push-main.sh`, `CLAUDE.md`,
   `scripts/test/hooks_test.sh`, `scripts/test/claude_settings_test.sh`
 

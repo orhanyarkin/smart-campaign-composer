@@ -17,8 +17,9 @@ runs in Docker.
 ## Setup
 You need Docker (with compose v2), make and git. Running and testing the app needs
 nothing else on the host: every build and test runs in containers. CI runs every `sh`
-block below, in order, on a fresh checkout (`scripts/readme-commands`). The one
-exception is `make test`: the CI `test` job already runs it on the same checkout, so the
+block below, in order, on a fresh checkout (`scripts/readme-commands`). Two blocks
+are not run there: `git clone`, because CI is already a checkout, and `make test`, which
+the CI `test` job already runs on the same checkout, with its Go caches warm, so the
 README run leaves it to that job instead of running it twice (D-17).
 
 Two repo scripts run on the host instead, because they drive Docker or rewrite files in
@@ -159,7 +160,7 @@ for, and how it is checked (NFR-OPS-05).
 |---|---|---|
 | `.claude/settings.json` `permissions.deny` | Blocks Claude's file tools from `.env`, `.env.*`, `*.pem` and `*.key`, but not `.env.example`. Blocks force pushes. Blocks `gh pr merge` and `git push origin main…` / `HEAD:main…`: the user merges every pull request (D-18). | `test_claude_settings_keeps_secret_deny_rules` (TOOL-01), `test_claude_settings_blocks_merge_and_push_to_main` (TOOL-10) |
 | `.claude/hooks/block-env-bash.sh` (PreToolUse, Bash) | Blocks Bash commands that name `.env` or `.env.*`; `docker compose config`, which prints the interpolated environment; and the commands that print a container's environment, where compose has put the values from `.env` (`docker inspect`, `env` or `printenv` through `docker exec` or `docker compose exec`/`run`, `/proc/*/environ`). It fails closed when jq is missing. **It is a guardrail, not a sandbox** (D-16): a command written to hide the file name (variables, quoting tricks, another interpreter) gets past it. In doubt it blocks, so a command that only mentions the name (an inline commit message, a heredoc, a `grep` pattern) is blocked too; that false alarm is accepted, and avoided by writing file contents with the Write tool and commit messages with `git commit -F <file>`. | `scripts/test/hooks_test.sh` (TOOL-02) |
-| `.claude/hooks/block-push-main.sh` (PreToolUse, Bash) | Blocks a `git push` while `main` or a detached HEAD is checked out in the command's directory, and a push that names main as its target from any branch. Claude pushes only its work branch and opens a pull request; the rule binds Claude only, so the user can still push to main (for example a session export). It fails closed when jq is missing. A guardrail, not a sandbox: GitHub branch protection would be the real gate, and is not available for this private repository on the free plan (D-18). | `scripts/test/hooks_test.sh` (TOOL-10) |
+| `.claude/hooks/block-push-main.sh` (PreToolUse, Bash) | Blocks a command with `git push` while `main` or a detached HEAD is checked out in the command's directory, or when the command also names main anywhere, switches branch, or pushes every branch (`--all`, `--mirror`, `*`). In doubt it blocks, so Claude runs `git push` as a command of its own. Claude pushes only its work branch and opens a pull request; the rule binds Claude only, so the user can still push to main (for example a session export). It fails closed when jq is missing. A guardrail, not a sandbox: GitHub branch protection would be the real gate, and the user reports it is not available for this private repository on their plan (D-18). | `scripts/test/hooks_test.sh` (TOOL-10) |
 | `.claude/hooks/format.sh` (PostToolUse, Edit and Write) | Runs gofmt on `.go` files and the pinned prettier (`web/node_modules/.bin/prettier`) on `.ts` and `.vue` files. Other files are untouched. A missing tool is reported with an install hint, never skipped silently. CI lint stays the gate. | `scripts/test/hooks_test.sh` (TOOL-03) |
 | `.claude/claude-security-guidance.md` | The threat model and security rules, read by the `security-guidance` plugin. Kept in sync with SPEC §7.3 and under 8 KB. | `test_security_guidance_under_8kb` (TOOL-07) |
 | `CLAUDE.md` | Project instructions: source documents, invariants, commands. | Proof `CLAUDE.md#make verify` (TOOL-06) |

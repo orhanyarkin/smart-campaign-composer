@@ -517,8 +517,10 @@ EOF
   export FAKE_MAKE_MARKER="$TEST_TMP/ran-make"
 }
 
-# A workflow shaped like ours: the test job runs `make test` as a single-line step, the
-# lint job runs two targets, and one job runs `make test` only inside a `run: |` block.
+# A workflow shaped like ours: the test job runs `make test` as a single-line step with
+# an env, and the lint job runs two targets. Every other job holds `make test` only in a
+# form that may not run, or not as written: a `run: |` block, a guarded step or job, a
+# step that may fail, another working directory, a nested key, or a comment.
 write_fixture_workflow() {
   write_workflow <<'EOF'
 name: CI
@@ -535,12 +537,47 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Tests in containers
+        env:
+          COMPOSE_FILE: compose.yaml:compose.ci.yaml
         run: make test
   multi:
     runs-on: ubuntu-24.04
     steps:
       - run: |
           make test
+  guarded:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Only on push
+        if: github.event_name == 'push'
+        run: make test
+  optional:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: make test
+        continue-on-error: true
+  skipped:
+    if: false
+    runs-on: ubuntu-24.04
+    steps:
+      - run: make test
+  elsewhere:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: make test
+        working-directory: web
+  nested:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: some/action@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          run: make test
+  commented:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Disabled
+#        run: make test
+        run: echo off
 EOF
 }
 
@@ -576,11 +613,17 @@ test_readme_commands_rejects_run_by_job_unless_that_job_runs_the_same_make_comma
   fake_make
   write_fixture_workflow
   local i jobs bodies expects
-  jobs=(deploy test lint multi test test test)
+  jobs=(deploy test lint multi guarded optional skipped elsewhere nested commented test test test)
   bodies=(
     'make test'
     'make lint'
     'make lint'
+    'make test'
+    'make test'
+    'make test'
+    'make test'
+    'make test'
+    'make test'
     'make test'
     $'make test\nmake lint'
     './scripts/test/run.sh'
@@ -591,6 +634,12 @@ test_readme_commands_rejects_run_by_job_unless_that_job_runs_the_same_make_comma
     'job "test" in .github/workflows/ci.yml has no step "run: make lint"'
     'job "lint" in .github/workflows/ci.yml has no step "run: make lint"'
     'job "multi" in .github/workflows/ci.yml has no step "run: make test"'
+    'job "guarded" in .github/workflows/ci.yml has no step "run: make test"'
+    'job "optional" in .github/workflows/ci.yml has no step "run: make test"'
+    'job "skipped" in .github/workflows/ci.yml has no step "run: make test"'
+    'job "elsewhere" in .github/workflows/ci.yml has no step "run: make test"'
+    'job "nested" in .github/workflows/ci.yml has no step "run: make test"'
+    'job "commented" in .github/workflows/ci.yml has no step "run: make test"'
     'allowed only for a block that is a single make command'
     'allowed only for a block that is a single make command'
     'allowed only for a block that is a single make command'

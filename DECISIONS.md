@@ -1075,11 +1075,17 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
     - Docker layer caches for the other jobs only. Not done: once Trivy has its own job
       (below), `readme-smoke` is the longest job again, so they would save runner
       minutes but no wall time. They would also need a buildx builder with the
-      docker-container driver (the runner's Docker Engine is 28.0.4, whose default
-      driver cannot export a cache), and that builder loads each image into the daemon
-      again in every job;
-    - a registry cache on GHCR. Rejected: it needs `packages: write`, and CI is
-      `contents: read` only (DEL-07).
+      docker-container driver: the runner image lists Docker Server 28.0.4
+      (https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md,
+      checked 2026-11-29), and the default `docker` driver exports these caches "only
+      if you have enabled the containerd image store"
+      (https://docs.docker.com/build/cache/backends/, checked 2026-11-29), which the
+      runner does not do (assumption). That builder would then load each image into the
+      daemon again in every job (assumption);
+    - a registry cache on GHCR. Rejected: pushing to it needs `packages: write`
+      (GitHub's "Publishing and installing a package with GitHub Actions",
+      https://docs.github.com/en/packages/managing-github-packages-using-github-actions-workflows/publishing-and-installing-a-package-with-github-actions,
+      checked 2026-11-29), and CI is `contents: read` only (DEL-07).
   - After the first two changes were measured, `readme-smoke` had dropped to about
     155 s and `security` (184 s) set the wall time: its gitleaks step spent 83 s
     building the toolbox, and its Trivy step 73 s building and scanning the runtime
@@ -1089,10 +1095,14 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
   - `scripts/readme-commands` accepts `<!-- ci: run-by-job <job> -->` before a block
     that is a single `make` command. The script checks that the named job in
     `.github/workflows/ci.yml` has exactly that command as a single-line `run:` step,
-    and fails otherwise. README hands `make test` to the `test` job (NFR-OPS-02).
+    and fails otherwise. The step and its job must always run: neither may have `if:` or
+    `continue-on-error:`, and the step may have no key besides `name`, `id`, `env` and
+    `run` (so no `working-directory:` or `shell:`). README hands `make test` to the
+    `test` job (NFR-OPS-02).
   - `make status` asks nginx from inside the web container, five tries two seconds
     apart, and no longer builds the toolbox image. `make smoke` no longer needs it
-    either.
+    either. busybox wget exits non-zero on a 503 and when the container is not running
+    (checked locally, with the db stopped and with the stack down).
   - The `lint` and `test` jobs restore the toolbox's Go module, build and golangci-lint
     caches with `actions/cache` v6.1.0 (pinned by SHA, the only new action). The make
     step sets `COMPOSE_FILE=compose.yaml:compose.ci.yaml` and `CI_CACHE_DIR`;
@@ -1112,16 +1122,26 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
   - Compiling the dependencies again in every run was most of `go vet` and
     `go test -race`. The cache keeps the clean-clone proof where it matters
     (`readme-smoke`) and speeds up the two jobs that only check code.
+  - Measured on the pull request (runs 46261371177, 46261761166 attempts 1 and 2,
+    46262681011): the wall time went from 304-318 s to 151 s, with `readme-smoke` the
+    longest job again (148 s). Identical runs vary by about ±25 s per job.
 - **Cost:**
   - `readme-smoke` alone no longer proves every README command; together with the
     `test` job it does. A block can be handed over only while that job runs it as one
     plain `run:` line.
+  - README's plain `make test` (named volumes, cold caches) runs nowhere in CI: the
+    `test` job runs it with `compose.ci.yaml` and the restored Go caches. The two differ
+    only in how warm the caches are, since `tools/Dockerfile` leaves the module and
+    build caches empty in the image, so a named volume and an empty bind mount start
+    the same.
   - `make status` depends on the web container running. When it is not, it fails
     after about 8 s with "service web is not running", as before it failed on a
     refused connection.
-  - The first run after a key change is cold. A pull request's run saves its cache for
-    that pull request's merge ref only, and can restore the caches of its base branch,
-    so the pull request that adds this stays cold until its own re-run, and later pull
+  - Only a job's first run is fully cold. After a key change, `restore-keys` restores
+    the newest cache of the same job, so only what changed is built again, and the new
+    key is saved at the end. A pull request's run saves its cache for that pull
+    request's merge ref only, and can restore the caches of its base branch, so the
+    pull request that adds this stays cold until its own re-run, and later pull
     requests start warm once `main` has run (GitHub's "Restrictions for accessing a
     cache", https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache,
     checked 2026-11-29). The same page says that entries "not been accessed in over 7
@@ -1131,8 +1151,8 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
     change.
   - The jobs write the cache as root inside the toolbox. The files are world-readable
     (checked locally: a non-root `tar` read all 290 MB), so `actions/cache` can save
-    them.
-- **Spec:** NFR-OPS-02, NFR-OPS-01, DEL-07.
+    them. The warm re-run of this pull request restored them in 2 to 4 s.
+- **Spec:** NFR-OPS-02, NFR-OPS-01, DEL-07, NFR-SEC-07.
 
 ## D-18 Every change goes through a pull request that the user merges
 - **Status:** accepted, 2026-11-29. Before slice 1 (`ai-sessions/04-audience`), the
@@ -1143,9 +1163,12 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
   - The user wants each piece of work on its own branch, a pull request with a
     description, CI on the pull request, the reviewer's findings on the pull request,
     and to merge every pull request themselves.
-  - GitHub branch protection would enforce "no direct push to main" on the server, but
-    it is not available for this private repository on the free plan. The user turns
-    it on when the repository goes public.
+  - GitHub branch protection would enforce "no direct push to main" on the server. The
+    user reports that it is not available for this private repository on their plan,
+    and turns it on when the repository goes public. GitHub's "About protected
+    branches" page does not name the plans
+    (https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches,
+    checked 2026-11-29), so this rests on the user's observation.
 - **Options considered:**
   - The rule in CLAUDE.md only. *(raised, not chosen)*
   - The rule in CLAUDE.md, plus `permissions.deny` for `gh pr merge` and the plain
@@ -1154,6 +1177,13 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
     bare `git push` on main names no branch and no deny pattern sees it. **(chosen by
     the user)** It is a separate hook, so the `.env` hook stays as simple as D-16 left
     it.
+  - How the hook judges a push:
+    - its first version read only the first push of a command, up to the next `;`,
+      `&` or `|`, and the branch checked out before the command ran. The reviewer found
+      that ordinary commands got past it: `git switch main && git merge --ff-only x &&
+      git push`, a second push in the same command, and `main` in quotes or brackets;
+    - in doubt, block (as D-16): a command that pushes is blocked when it also names
+      main anywhere, switches branch, or pushes every branch. **(chosen)**
 - **Decision:**
   - Every piece of work starts from an up-to-date `main` on its own branch (`s1-audience`
     for a slice, a short name such as `ci-speed` otherwise). Claude commits there and
@@ -1168,9 +1198,16 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
     new commits.
   - Only the user merges. Session exports may go to `main` straight from the user.
   - Guardrails: `permissions.deny` holds `Bash(gh pr merge*)`,
-    `Bash(git push origin main*)` and `Bash(git push origin HEAD:main*)`;
-    `.claude/hooks/block-push-main.sh` blocks a push from `main` or a detached HEAD and
-    a push that names main as its target (TOOL-10).
+    `Bash(git push origin main*)` and `Bash(git push origin HEAD:main*)`. Claude Code
+    applies a deny rule "when any subcommand matches", so `gh pr create … && gh pr
+    merge` is denied too (https://code.claude.com/docs/en/permissions, "Compound
+    commands", checked 2026-11-29). `.claude/hooks/block-push-main.sh` blocks a command
+    with `git push` while `main` or a detached HEAD is checked out, or when the command
+    also names main, switches branch (`git switch`, `git checkout`) or pushes every
+    branch (`--all`, `--mirror`, `*`) (TOOL-10).
+  - `git push` runs as a Bash command of its own, and `gh pr create` gets no `--base`:
+    without one it uses "the repository's default branch"
+    (https://cli.github.com/manual/gh_pr_create, checked 2026-11-29).
 - **Why:** every change gets a diff the user reads and a CI run before it lands, and
   the user keeps the one irreversible step, the merge.
 - **Cost:**
@@ -1180,6 +1217,12 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
     behind a variable, a script or another directory gets past them, and so does a
     merge through `gh api`. Until branch protection is on, they and CLAUDE.md are the
     only gate.
+  - In doubt the hook blocks harmless commands too: a push followed by `git log main`,
+    or by `gh pr create --base main` on the next line. A test pins this, as D-16 did,
+    and the rule above avoids it.
   - `Bash(git push origin main*)` also blocks a branch whose name starts with `main`,
-    such as `maintenance`; the hook alone would let it pass.
+    such as `maintenance`: "A `*` in a Bash rule matches any text, including spaces",
+    and the page's own example `Bash(ls*)` matches `lsof`
+    (https://code.claude.com/docs/en/permissions, "Wildcard patterns", checked
+    2026-11-29). The hook alone would let that push pass.
 - **Spec:** TOOL-10, TOOL-09, D-14, NFR-OPS-05.

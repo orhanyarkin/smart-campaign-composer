@@ -259,22 +259,71 @@ parse_annotation() {
   fi
 }
 
-# job_runs JOB COMMAND: the workflow has job JOB, and one of its single-line `run:` steps
-# is exactly COMMAND. A `run: |` block does not count. Job names sit at two spaces under
-# `jobs:`, as in the CI tests.
+# job_runs JOB COMMAND: the workflow has job JOB, and one of its steps always runs
+# exactly COMMAND as a single-line `run:`. Job names sit at two spaces under `jobs:` and
+# job keys at four, as in the CI tests; a step's keys sit two spaces deeper than its
+# `- `. What does not count, because the step may then not run or run differently:
+#   - a job with `if:` or `continue-on-error:`;
+#   - a step with any key besides `name`, `id`, `env` and `run` (`if:`,
+#     `continue-on-error:`, `working-directory:`, `shell:`, `with:` ...);
+#   - a `run: |` block, a `run:` nested deeper than a step key, and comment lines.
+# Exit 0 when it runs, 1 when the job has no such step, 3 when there is no such job.
 job_runs() {
   [[ -f "$workflow" ]] || return 2
   awk -v job="$1" -v want="$2" '
+    function step_key(text,   key, value) {
+      key = text
+      sub(/:.*/, "", key)
+      value = text
+      if (!sub(/^[A-Za-z0-9_-]+:[[:space:]]*/, "", value)) value = ""
+      sub(/[[:space:]]+$/, "", value)
+      if (key == "run") step_run = value
+      else if (key != "name" && key != "id" && key != "env") step_other = 1
+    }
+    function flush() {
+      if (in_step && step_run == want && !step_other) candidate = 1
+      in_step = 0; step_run = ""; step_other = 0
+    }
     /^jobs:/ { in_jobs = 1; next }
     in_jobs && /^[^ #]/ { in_jobs = 0 }
-    in_jobs && /^  [A-Za-z0-9_-]+:/ { current = $1; sub(/:$/, "", current); if (current == job) found = 1; next }
-    in_jobs && current == job && /^[[:space:]]+(- )?run:[[:space:]]/ {
-      line = $0
-      sub(/^[[:space:]]+(- )?run:[[:space:]]+/, "", line)
-      sub(/[[:space:]]+$/, "", line)
-      if (line == want) matched = 1
+    !in_jobs { next }
+    /^[[:space:]]*#/ { next }
+    /^  [A-Za-z0-9_-]+:/ {
+      flush()
+      current = $1; sub(/:$/, "", current)
+      if (current == job) found = 1
+      in_steps = 0; step_indent = -1
+      next
     }
-    END { exit !found ? 3 : (matched ? 0 : 1) }
+    current != job { next }
+    /^    [A-Za-z0-9_-]+:/ {
+      flush()
+      key = $1; sub(/:.*/, "", key)
+      if (key == "if" || key == "continue-on-error") job_guarded = 1
+      in_steps = (key == "steps")
+      next
+    }
+    in_steps {
+      match($0, /^[[:space:]]*/)
+      indent = RLENGTH
+      if ($0 ~ /^[[:space:]]*- / && (step_indent < 0 || indent == step_indent)) {
+        flush()
+        step_indent = indent
+        in_step = 1
+        text = $0
+        sub(/^[[:space:]]*- /, "", text)
+        step_key(text)
+      } else if (in_step && indent == step_indent + 2) {
+        text = $0
+        sub(/^[[:space:]]+/, "", text)
+        step_key(text)
+      }
+    }
+    END {
+      flush()
+      if (!found) exit 3
+      exit (candidate && !job_guarded) ? 0 : 1
+    }
   ' "$workflow"
 }
 

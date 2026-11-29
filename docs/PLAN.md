@@ -148,8 +148,8 @@ order the work is done, what each slice closes, and when a slice counts as done.
   Trivy in its own `image-scan` job (D-17); the branch and pull-request workflow with
   its guardrails (D-18).
 - **Closes:** TOOL-10. Changes NFR-OPS-02 (the `run-by-job` annotation), DEL-07 (the
-  caches and the `image-scan` job), NFR-SEC-07 (the job that runs Trivy) and TOOL-09
-  (the reviewer runs before the pull request).
+  caches and the `image-scan` job), NFR-SEC-07 (the job that runs Trivy), NFR-OPS-01
+  (`readme-smoke` stays cold) and TOOL-09 (the reviewer runs before the pull request).
 - **Done when:** CI is green on the pull request, its description compares the job
   times before and after, and the user has merged it. It is the first pull request.
 

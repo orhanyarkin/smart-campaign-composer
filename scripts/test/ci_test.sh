@@ -104,7 +104,8 @@ test_ci_readme_smoke_runs_without_overrides_or_caches() {
   # security, image-scan and trace have no Go caches, so they do not need the override;
   # image-scan builds the runtime images it scans as a clean clone would.
   for job in readme-smoke security image-scan trace; do
-    if grep -nE 'COMPOSE_FILE|compose\.ci\.yaml|CI_CACHE_DIR|actions/cache@|cache-from|cache_from|cache-to|cache_to' \
+    # actions/cache[@/] also catches actions/cache/restore and actions/cache/save.
+    if grep -nE 'COMPOSE_FILE|compose\.ci\.yaml|CI_CACHE_DIR|actions/cache[@/]|cache-from|cache_from|cache-to|cache_to' \
       <<<"$(job_block "$job")"; then
       fail "the $job job must use no compose override and no cache (D-17)"
     fi

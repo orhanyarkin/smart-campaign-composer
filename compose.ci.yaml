@@ -1,9 +1,10 @@
 # CI only (D-17). The lint and test jobs add this file with
 # COMPOSE_FILE=compose.yaml:compose.ci.yaml and CI_CACHE_DIR set, so the toolbox keeps
 # its Go module, build and golangci-lint caches in runner directories that
-# actions/cache saves and restores between runs. Compose merges volumes by their
-# container path, so these three replace the named volumes of compose.yaml and the
-# read-only repo mount stays.
+# actions/cache saves and restores between runs. Compose merges a service's volumes by
+# their `target`, the container path (https://docs.docker.com/reference/compose-file/merge/,
+# "Unique resources", checked 2026-11-29), so these three replace the named volumes of
+# compose.yaml and the read-only repo mount stays.
 #
 # It may add nothing else: no environment, ports, command, image or build, and no other
 # service (test_ci_compose_override_only_adds_cache_mounts). readme-smoke never uses it,

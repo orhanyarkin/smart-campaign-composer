@@ -20,13 +20,14 @@ runs in Docker.
   assumes, say so before acting on it.
 
 ## Branches and pull requests (D-18, TOOL-10)
-- Every piece of work starts from an up-to-date `main` on its own branch: `s<N>-<name>`
-  for a slice (`s1-audience`), a short kebab-case name otherwise (`ci-speed`). Never
-  commit on `main`, and never push to it.
+- Every piece of work starts from an up-to-date `main` on its own branch, made with
+  `git switch -c <name>`: `s<N>-<name>` for a slice (`s1-audience`), a short kebab-case
+  name otherwise (`ci-speed`). Never commit on `main`, and never push to it.
 - Commit on the branch as the work goes. When it is done and `make verify` is green,
-  push the branch and open a pull request with `gh pr create --body-file <file>`. The
-  description says what changed and why, the SPEC IDs it closes and starts, how it was
-  verified, and any measurements. CI runs on the pull request.
+  push the branch (`git push -u origin <name>` the first time) and open a pull request
+  with `gh pr create --body-file <file>`; it targets `main` by default, so it needs no
+  `--base`. The description says what changed and why, the SPEC IDs it closes and
+  starts, how it was verified, and any measurements. CI runs on the pull request.
 - At the end of a slice, run the `slice-reviewer` before opening the pull request. Fix
   each finding or write down why it stays. Once the pull request exists, post all of
   them as one comment (`gh pr comment --body-file <file>`): a table with severity,
@@ -34,9 +35,12 @@ runs in Docker.
 - Never rewrite pushed history; review fixes are new commits.
 - Only the user merges. After the merge, switch to `main` and pull before the next
   branch. Session exports may go to `main` straight from the user.
-- `permissions.deny` blocks `gh pr merge` and pushes to main, and
-  `.claude/hooks/block-push-main.sh` blocks any `git push` while `main` (or a detached
-  HEAD) is checked out. They bind Claude only.
+- `permissions.deny` blocks `gh pr merge` and the literal pushes
+  `git push origin main…` and `git push origin HEAD:main…`. The push hook
+  (`.claude/hooks/block-push-main.sh`) blocks, in doubt, any command with `git push`
+  while `main` or a detached HEAD is checked out, or when the same command also names
+  main, switches branch, or pushes every branch. So run `git push` as a Bash command of
+  its own. They bind Claude only.
 
 ## Invariants (do not change without an explicit decision)
 - LLM output is untrusted. It must be structured JSON and is validated in the backend

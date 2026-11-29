@@ -272,10 +272,41 @@ test_push_hook_blocks_push_on_main() {
 test_push_hook_blocks_a_push_that_names_main_from_any_branch() {
   new_temp_dir
   git_repo "$TEST_TMP/repo" s1-audience
+  # The plain targets, a second push in the same command, and main in quotes, brackets
+  # or before a redirection.
   assert_push_blocked "$TEST_TMP/repo" 'git push origin main' 'git push -u origin main' \
     'git push origin HEAD:main' 'git push origin s1-audience:main' \
-    'git push origin s1-audience:refs/heads/main' 'git push origin main --dry-run'
-  assert_contains "$OUTPUT" "the push targets main"
+    'git push origin s1-audience:refs/heads/main' 'git push origin main --dry-run' \
+    'git push -u origin s1-audience && git push origin s1-audience:main' \
+    'git push origin s1-audience; git push -u origin main' \
+    'git push origin "HEAD:main"' "git push origin 'main'" '(git push origin main)' \
+    'git push origin main>push.log'
+  assert_contains "$OUTPUT" "the command pushes and names main"
+  # In doubt it blocks (D-16): main named anywhere in a command that pushes, even where
+  # it is harmless. These are the accepted false alarms; push in a command of its own.
+  assert_push_blocked "$TEST_TMP/repo" 'git push origin s1-audience && git log --oneline main' \
+    $'git push -u origin s1-audience\ngh pr create --base main --body-file pr.md'
+}
+
+# Covers: TOOL-10
+test_push_hook_blocks_a_push_combined_with_a_branch_switch() {
+  new_temp_dir
+  git_repo "$TEST_TMP/repo" s1-audience
+  # The branch read before the command runs is not the one the push starts from.
+  assert_push_blocked "$TEST_TMP/repo" \
+    'git switch main && git merge --ff-only s1-audience && git push' \
+    'git checkout main && git push' 'git -C . switch other; git push' \
+    'git checkout -q @{-1} && git push'
+  assert_contains "$OUTPUT" "also switches branch"
+}
+
+# Covers: TOOL-10
+test_push_hook_blocks_pushes_of_every_branch() {
+  new_temp_dir
+  git_repo "$TEST_TMP/repo" s1-audience
+  assert_push_blocked "$TEST_TMP/repo" 'git push --all origin' 'git push --mirror' \
+    'git push --all=origin' "git push origin 'refs/heads/*:refs/heads/*'"
+  assert_contains "$OUTPUT" "every branch"
 }
 
 # Covers: TOOL-10
@@ -283,8 +314,8 @@ test_push_hook_allows_push_on_a_feature_branch() {
   new_temp_dir
   git_repo "$TEST_TMP/repo" ci-speed
   assert_push_allowed "$TEST_TMP/repo" 'git push' 'git push -u origin ci-speed' \
-    'git push origin HEAD' 'git push origin maintenance' \
-    'git push -q 2>&1 | tail -2' 'git push origin ci-speed && git log --oneline main'
+    'git push origin HEAD' 'git push origin maintenance' 'git push origin feature/main' \
+    'git push -u origin main-fix' 'git push -q 2>&1 | tail -2' 'git --no-pager push origin ci-speed'
 }
 
 # Covers: TOOL-10
@@ -293,7 +324,8 @@ test_push_hook_ignores_commands_without_git_push() {
   git_repo "$TEST_TMP/repo" main
   assert_push_allowed "$TEST_TMP/repo" 'git status' 'git log --grep push main' \
     'git commit -F msg.txt' 'gh pr create --draft --body-file pr.md' 'make test' \
-    'git pull --ff-only' 'git switch -c s1-audience'
+    'git pull --ff-only' 'git switch -c s1-audience' 'git stash push -m wip' \
+    'git config push.default' 'git switch main && git pull --ff-only' 'ls *.go'
   # Outside a repository a push fails by itself, and there is no branch to judge.
   assert_push_allowed "$TEST_TMP" 'git push'
 }
