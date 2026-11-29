@@ -25,10 +25,10 @@ disagree, fix one of them in the same change.
 - Test names state the requirement (CLAUDE.md). Each test carries a `Covers:` comment
   (`// Covers: FR-AUD-02` in Go and TS, `# Covers: TOOL-02` in shell) on the comment
   lines directly above its declaration. One test may cover several IDs.
-- How **Tests** names a test: Go `TestX_Y` and shell `test_x_y` in backticks; a vitest
-  or e2e test as its full name in backticks after the word `vitest` or `e2e`. A vitest
-  or e2e test carries that full name in its `it()` or `test()` call, with no `describe`
-  prefix.
+- How **Tests** names a test: Go `TestX_Y` (or a fuzz target `FuzzX_Y`, whose seed
+  corpus `go test` runs as tests) and shell `test_x_y` in backticks; a vitest or e2e test
+  as its full name in backticks after the word `vitest` or `e2e`. A vitest or e2e test
+  carries that full name in its `it()` or `test()` call, with no `describe` prefix.
 - **External claims:**
   - Every statement about the outside world needs a source link and a checked date.
     This covers providers, regulation, operators, the Claude API, prices and scale
@@ -379,8 +379,14 @@ attempts.**
 - Accept:
   - The shape is `{sms:{body}, email:{subject, body}}`. Unknown fields are rejected, and
     every field must be non-empty after trim.
-  - The subject is a single line. Control characters other than `\n` are rejected.
+  - A duplicated key, a missing one and a key in another case are rejected too.
+    `encoding/json` alone keeps the last of two keys and matches keys in any case, so the
+    text the stream showed could differ from the text that was validated.
+  - The subject is a single line. Control characters other than `\n` are rejected, and
+    so are the bidirectional controls (U+061C, U+200E, U+200F, U+202A-U+202E,
+    U+2066-U+2069), which can make text read differently from what it is.
 - Tests: `TestContentDecode_RejectsUnknownField`, `TestContentValidate_RejectsEmptyField`,
+  `TestContentDecode_RejectsDuplicateMissingOrRecasedKey`,
   `TestContentValidate_RejectsMultilineSubject`,
   `TestContentValidate_RejectsControlCharacters`,
   `TestContentValidate_AcceptsWellFormedContent`
@@ -432,9 +438,15 @@ attempts.**
 
 **FR-CNT-05 Name normalisation and fallback.**
 - Accept:
-  - Names are trimmed. An empty or whitespace-only name becomes `FALLBACK_FIRST_NAME`.
+  - Names are trimmed, and inner runs of white space become one space. An empty or
+    whitespace-only name becomes `FALLBACK_FIRST_NAME`.
   - Names are title-cased with Turkish rules: ayşe->Ayşe, ışıl->Işıl, ismail->İsmail,
     AYŞE NUR->Ayşe Nur, IŞIL->Işıl.
+  - The longest name of an audience is found in SQL by `char_length(btrim(first_name))`
+    inside the count query (so NFR-SEC-06 keeps its two functions), then normalised in
+    Go. Normalising can only shorten a name, except for the few letters whose title case
+    is longer (such as ß -> Ss); a longer name that only such a letter makes the longest
+    is not found (assumption: no such name in a Turkish audience).
 - Tests: `TestRenderName_TitleCasesWithTurkishRules`,
   `TestRenderName_UsesFallbackForEmptyOrWhitespace`
 - Code: `internal/content/render.go`
@@ -549,7 +561,8 @@ attempts.**
   `TestAnthropicAdapter_SendsContentSchemaInStreamOrder`, vitest
   `ContentEditor explains each failure and clears the partial text`, vitest
   `ContentEditor treats a stream that ends without a result as failed`
-- Code: `internal/llm/stream.go`, `internal/httpapi/sse.go`,
+- Code: `internal/llm/jsondelta.go` (the parser, with its fuzz corpus in
+  `internal/llm/testdata/fuzz`), `internal/llm/stream.go`, `internal/httpapi/sse.go`,
   `web/src/composables/useContentStream.ts`
 
 **FR-CNT-10 Live counters and SMS segment info.**
@@ -617,7 +630,8 @@ attempts.**
     (§4.5).
 - Tests: `TestRender_AppendsLegalFooterToEverySMSAndEmail`,
   `TestLimits_IncludeLegalFooter`, `TestConfig_DefaultFooterValuesAreObviousPlaceholders`,
-  `TestConfig_RejectsSMSConfigLeavingUnder60RunesForCopy`
+  `TestConfig_RejectsSMSConfigLeavingUnder60RunesForCopy`,
+  `TestConfig_RejectsFooterWithControlCharactersOrBraces`
 - Code: `internal/content/footer.go`, `internal/config`
 
 **FR-CNT-15 The email unsubscribe link works.**
@@ -1271,6 +1285,7 @@ attempts.**
   `test_trace_check_requires_accepts_and_rejects_for_validator_ids`,
   `test_trace_check_requires_a_covers_test_when_the_spec_names_none`,
   `test_trace_check_does_not_count_skipped_tests`,
+  `test_trace_check_counts_go_fuzz_targets`,
   `test_trace_check_passes_on_this_repo`
 - Proof: `scripts/trace-check#Covers:`
 - Code: `scripts/trace-check`, `scripts/test/trace_check_test.sh`
