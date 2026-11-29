@@ -12,6 +12,7 @@ const campaign: Campaign = {
   brief_revision: 1,
   rule: {},
   requested_channels: [],
+  content: null,
   audience_stage_seconds: 180,
 }
 

@@ -572,7 +572,7 @@ attempts.**
 - Code: `internal/llm/jsondelta.go` (the parser, with its fuzz corpus in
   `internal/llm/testdata/fuzz`), `internal/llm/stream.go`, `internal/httpapi/sse.go`,
   `internal/campaign/content_http.go`, `internal/llm/anthropic` (the streamed call),
-  `web/src/composables/useContentStream.ts`
+  `web/src/composables/useContentStream.ts`, `web/src/components/ContentEditor.vue`
 
 **FR-CNT-10 Live counters and SMS segment info.**
 - Accept:
@@ -1032,9 +1032,14 @@ attempts.**
     reference column on the left; the current step's work fills the wide column on the
     right. The content step stacks SMS above email, the order in which they stream. On a
     narrow screen the columns stack, with the brief on top.
-- Tests: vitest `styles use only design tokens outside tokens.css`
+- Tests: vitest `styles use only design tokens outside tokens.css`, vitest
+  `shipped font files carry every Turkish letter` (the woff2 files the build bundles,
+  circumflexed letters included; the user asked in slice 2), e2e
+  `brief stays in view beside the content`
 - Code: `web/src/styles/` (`tokens.css`, `base.css`, the checks in `tokenMath.ts` and
-  `styleLiterals.ts`), `web/src/components/ui/`, `web/src/views/StatusView.vue`
+  `styleLiterals.ts`, the font check in `fonts.test.ts`), `web/src/components/ui/`
+  (`UiCounter.vue` since slice 2), `web/src/views/StatusView.vue`,
+  `web/src/views/CampaignView.vue` (the two columns), `web/e2e/campaign.spec.ts`
 
 **FR-UI-02 Light and dark themes, following the system with a manual toggle.**
 - Accept:
