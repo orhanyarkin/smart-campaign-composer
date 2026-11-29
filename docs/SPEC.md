@@ -198,7 +198,7 @@ by one newline.
 - **Stack:** see D-11 in `DECISIONS.md`.
 - **Tables:** `users`, `user_events`, `cities`, `campaigns`, `generations` (with
   attempts), `approvals`, `deliveries` (also the queue), `worker_heartbeat`,
-  `channel_state`.
+  `channel_state`, `seed_state` (the seed's anchor, FR-SEED-01).
 - **API (planned):**
   - `POST /api/campaigns` and `PUT /api/campaigns/{id}/brief`
   - `POST /api/campaigns/{id}/audience`
@@ -1699,8 +1699,10 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
 - **A-26 Regenerate:** starting a generation clears the current content. The UI asks for
   confirmation if the content was edited.
 - **A-27 Content edits:** an edit carries `base_content_hash`; a stale hash -> 409.
-- **A-28 Integration test DB:** real Postgres from the compose `test` profile, one
-  database per package from a template DB. No testcontainers.
+- **A-28 Integration test DB:** real Postgres from the compose `test` profile. Each test
+  gets its own database, copied from a template database that holds the migrations; the
+  template is built once per set of migrations (`pgtest.NewDatabase`). Tests of the
+  migrations themselves start from an empty database. No testcontainers.
 - **A-29 Where tests run:** `make test` runs entirely in containers.
 - **A-30 Eval set:** 26 cases (8 rule extraction, 8 unsupported criteria, 4 injection,
   6 numeric facts). The "zero" gates in A-41 need enough cases to tell models apart,
