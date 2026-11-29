@@ -15,7 +15,7 @@
 #
 # In doubt it blocks (D-16): it reads the whole command text and does not try to tell
 # data from code, so a commit message or heredoc that only names .env is blocked too.
-# File contents go through the Write tool and commit messages through
+# No file is written with a Bash heredoc and commit messages go through
 # `git commit -F <file>` (CLAUDE.md), which avoids those false alarms.
 #
 # It uses only bash builtins plus jq, so it still runs with a minimal PATH.

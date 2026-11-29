@@ -10,7 +10,7 @@
 #     pushes from is not the one checked out now; or
 #   - the push covers every branch (`--all`, `--mirror`, a `*` refspec).
 # `gh pr merge` is blocked by permissions.deny in settings.json. The hook binds Claude
-# only: the user can still push to main, for example a session export.
+# only: the user can still push to main.
 #
 # In doubt it blocks (D-16): a command that pushes and only mentions main elsewhere, such
 # as `git push && git log main` or `gh pr create --base main` on the next line, is

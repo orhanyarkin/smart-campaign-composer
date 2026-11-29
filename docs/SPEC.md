@@ -1311,8 +1311,8 @@ is verified.
   - In doubt it blocks (D-16). It looks at the whole command text and does not try to
     tell data from code, so a command that only names `.env` (an inline commit message,
     a heredoc, a search pattern) is blocked too. That false alarm is accepted and is
-    avoided by how commands are written (CLAUDE.md): file contents through the Write
-    tool, commit messages through `git commit -F <file>`.
+    avoided by how commands are written (CLAUDE.md): no file is written with a Bash
+    heredoc, commit messages go through `git commit -F <file>`.
   - It fails closed: if `jq` is missing, it blocks with a message saying jq is needed.
   - README states the limit: it is a guardrail, not a sandbox.
 - Tests: `test_hook_blocks_cat_env`, `test_hook_blocks_source_env`,
@@ -1384,8 +1384,8 @@ is verified.
   - It checks the slice against its SPEC IDs, the CLAUDE.md rules and the security
     guidance, checks that the docs are in sync, and checks that each test proves what it
     claims. It reports findings by severity and fixes nothing.
-  - From slice 1 on it runs at the end of every slice, before the pull request is
-    opened, in a fresh context that did not write the code. The main agent fixes each
+  - From slice 1 on it runs at the end of every slice, before the slice's draft pull
+    request is marked ready, in a fresh context that did not write the code. The main agent fixes each
     finding or records why not, and posts every finding with its outcome as a comment on
     the pull request (PLAN §2, TOOL-10).
 - Tests: `test_reviewer_agent_is_read_only`,

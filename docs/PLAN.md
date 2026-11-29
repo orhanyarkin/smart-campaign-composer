@@ -36,8 +36,10 @@ order the work is done, what each slice closes, and when a slice counts as done.
   same change, and SPEC "Code" paths are updated when the code lands.
 - **Branches and pull requests** (D-18, TOOL-10). From slice 1 on, every piece of work,
   a slice or anything else, is done on its own branch and arrives as a pull request with
-  a description. CI runs on the pull request, the reviewer's findings are posted on it,
-  and only the user merges. CLAUDE.md "Branches and pull requests" has the steps.
+  a description. A slice opens its pull request as a draft at its start, so CI runs on
+  every push, and marks it ready when the slice is done. The reviewer's findings are
+  posted on it, and only the user merges. CLAUDE.md "Branches and pull requests" has the
+  steps.
 
 ## 2. Definition of done (every slice)
 1. `make verify` is green: lint, typecheck, `make test` with `-race`, trace-check, and
@@ -51,9 +53,10 @@ order the work is done, what each slice closes, and when a slice counts as done.
 5. From slice 1 on, the e2e happy path is extended to the slice's new end point.
 6. The slice's demo works from a clean `docker compose up`.
 7. The session is exported, `scripts/scrub-sessions --fix` then `--check` is clean, and
-   the export is committed: by the user straight to `main`, or by Claude on the open
-   branch if the user asks.
-8. From slice 1 on: before the pull request is opened, the `slice-reviewer` agent
+   Claude commits the export on the slice's branch, so the pull request carries it
+   (D-18).
+8. From slice 1 on: before the slice's draft pull request is marked ready, the
+   `slice-reviewer` agent
    (TOOL-09) has reviewed the slice in a fresh context, from a file with the slice's
    diff. Each finding is fixed, or the reason it stays is written down, and all of them
    are posted with their outcome as one comment on the pull request.

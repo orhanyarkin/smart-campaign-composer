@@ -28,13 +28,19 @@ runs in Docker.
   with `gh pr create --body-file <file>`; it targets `main` by default, so it needs no
   `--base`. The description says what changed and why, the SPEC IDs it closes and
   starts, how it was verified, and any measurements. CI runs on the pull request.
-- At the end of a slice, run the `slice-reviewer` before opening the pull request. Fix
-  each finding or write down why it stays. Once the pull request exists, post all of
-  them as one comment (`gh pr comment --body-file <file>`): a table with severity,
-  `path:line`, the finding, and the outcome (fixed in `<commit>`, or kept: reason).
+- A slice opens its pull request early, as a draft (`gh pr create --draft`), so CI runs
+  on every push. Push after each logical step with `make verify` green, not after every
+  small commit (CI minutes). The description is updated as the slice goes; the pull
+  request is marked ready (`gh pr ready`) when the slice is done.
+- At the end of a slice, run the `slice-reviewer` before marking the pull request ready
+  (or, without a draft, before opening it). Fix each finding or write down why it
+  stays, then post all of them as one comment (`gh pr comment --body-file <file>`): a
+  table with severity, `path:line`, the finding, and the outcome (fixed in `<commit>`,
+  or kept: reason).
 - Never rewrite pushed history; review fixes are new commits.
 - Only the user merges. After the merge, switch to `main` and pull before the next
-  branch. Session exports may go to `main` straight from the user.
+  branch. A slice's session exports are committed on its branch, so they are part of
+  its pull request.
 - `permissions.deny` blocks `gh pr merge` and the literal pushes
   `git push origin main…` and `git push origin HEAD:main…`. The push hook
   (`.claude/hooks/block-push-main.sh`) blocks, in doubt, any command with `git push`
@@ -80,12 +86,15 @@ Everything runs in containers; `make help` lists the targets.
   full SPEC name in the `it()`/`test()` call, with no `describe` prefix.
 - When a commit closes an ID, remove it from README "Not done" and update the SPEC
   "Code" paths in the same commit. trace-check fails on an open ID missing from the list.
-- File contents are always written with the Write or Edit tool. Never write a file
-  with a Bash heredoc (`cat > file <<EOF`, `python3 - <<EOF`, `tee`).
+- New files and larger changes are written with the Write or Edit tool. Small,
+  mechanical edits may use `sed` or a similar tool; the format hook runs only after
+  Write and Edit, so `make verify` (lint) catches a code file left unformatted. Never
+  write a file with a Bash heredoc (`cat > file <<EOF`, `python3 - <<EOF`, `tee`).
 - Commit messages are written to a file with the Write tool and passed with
   `git commit -F <file>`; no `-m` text and no heredoc.
 - The `.env` hook blocks, in doubt, any Bash command whose text names `.env`, including
-  a commit message, a heredoc or a search pattern (D-16); the two rules above avoid
+  a commit message, a heredoc or a search pattern (D-16); the heredoc and commit rules
+  above avoid
   those false alarms. It also blocks `docker inspect` and `env`/`printenv` in a
   container; use `docker compose ps` for health.
 - If the hook blocks a Bash command, do the job with Read, Grep, Edit or Write when they

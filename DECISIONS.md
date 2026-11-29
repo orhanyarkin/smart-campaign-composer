@@ -898,7 +898,8 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
 ## D-14 An independent, read-only reviewer agent at the end of every slice
 - **Status:** accepted, 2026-11-28. The S0 checkpoint (S-16), the user's decision.
   Changed on 2026-11-29 by D-18: it runs before the pull request is opened, and its
-  findings go on the pull request.
+  findings go on the pull request. Changed again in `04b-audience` (D-18): a slice's
+  pull request opens early as a draft, so the reviewer runs before it is marked ready.
 - **Context:**
   - PLAN asked, after slice 0, whether an independent reviewer was needed; it was to
     be added only on a real need.
@@ -917,7 +918,8 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
   - It checks the SPEC IDs, the CLAUDE.md rules, the security guidance, the docs, and
     whether each test proves what it claims. It reports findings by severity.
   - The main agent fixes the findings. It runs at the end of every slice from slice 1
-    on, before the pull request is opened (PLAN §2, item 8). Every finding, with what
+    on, before the slice's draft pull request is marked ready (PLAN §2, item 8). Every
+    finding, with what
     was done about it, is posted as one comment on the pull request (D-18).
 - **Why:** a review by the author misses what the author assumed; a separate context
   with no write access gives a second reading at little cost.
@@ -1011,7 +1013,7 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
 
 ## D-16 The `.env` Bash hook stays simple: in doubt it blocks
 - **Status:** accepted, 2026-11-29. Slice 0 follow-up (`ai-sessions/03b-skeleton`), the
-  user's decision.
+  user's decision. Changed on 2026-11-29 in `04b-audience`: small edits may use `sed`.
 - **Context:**
   - `.claude/hooks/block-env-bash.sh` (TOOL-02) blocks a Bash command whose text names
     `.env`, plus the commands that print the interpolated or a container's environment.
@@ -1038,8 +1040,10 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
     parser. The additions from the S0 review stay: `docker inspect`, `env` or
     `printenv` in a container, and `/proc/*/environ`.
   - False alarms are accepted, and solved by behaviour (CLAUDE.md):
-    - file contents are always written with the Write or Edit tool, never with a Bash
-      heredoc;
+    - a file is never written with a Bash heredoc. New files and larger changes go
+      through the Write or Edit tool; small, mechanical edits may use `sed` or a similar
+      tool (relaxed on 2026-11-29 in `04b-audience`, the user's decision: Write/Edit
+      only had cost repeated errors and workarounds; no hook enforces either rule);
     - commit messages are written to a file with the Write tool and passed with
       `git commit -F <file>`.
   - When the hook blocks a Bash command, Claude uses Read, Grep, Edit or Write if they
@@ -1173,7 +1177,8 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
 
 ## D-18 Every change goes through a pull request that the user merges
 - **Status:** accepted, 2026-11-29. Before slice 1 (`ai-sessions/04-audience`), the
-  user's decision.
+  user's decision. Changed on 2026-11-29 in `04b-audience`, the user's decision: a slice
+  opens a draft pull request at its start, and its session exports go on its branch.
 - **Context:**
   - Until slice 1, Claude committed on `main` and pushed when the user asked, and the
     reviewer (D-14) ran "before the push request".
@@ -1210,12 +1215,20 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
   - When the work is done and `make verify` is green, Claude pushes the branch and opens
     a pull request whose description says what changed and why, the SPEC IDs it closes
     and starts, how it was verified, and any measurements. CI runs on the pull request.
-  - At the end of a slice the `slice-reviewer` runs before the pull request is opened.
-    Each finding is fixed or its reason written down, and once the pull request exists,
-    all of them go on it as one comment: severity, location, finding and outcome.
+  - A slice opens its pull request early, as a draft, so CI runs on every push and a
+    problem shows up while the slice is still small. Claude pushes after each logical
+    step with `make verify` green, not after every commit, and marks the pull request
+    ready when the slice is done. (Before `04b-audience` the pull request opened only
+    at the end, so CI ran once per slice.)
+  - At the end of a slice the `slice-reviewer` runs before the pull request is marked
+    ready (or opened, without a draft). Each finding is fixed or its reason written
+    down, and all of them go on the pull request as one comment: severity, location,
+    finding and outcome.
   - Pushed history is not rewritten (force pushes are denied anyway); review fixes are
     new commits.
-  - Only the user merges. Session exports may go to `main` straight from the user.
+  - Only the user merges. A slice's session exports are committed on its branch, so the
+    pull request carries its own session record. (Before `04b-audience` the user pushed
+    them to `main`.)
   - Guardrails: `permissions.deny` holds `Bash(gh pr merge*)`,
     `Bash(git push origin main*)` and `Bash(git push origin HEAD:main*)`. Claude Code
     applies a deny rule "when any subcommand matches", so `gh pr create … && gh pr
@@ -1232,6 +1245,10 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
 - **Cost:**
   - A pull request per piece of work, and a wait for the user's merge before the next
     piece that builds on it.
+  - The draft pull request runs CI on every push. The repository is private, so the
+    minutes count against the plan's quota: the last `main` run (46265299613) had six
+    jobs of 1:24 to 2:19, about 15 billed minutes if each job is rounded up to the
+    minute (assumption). Pushing per logical step, not per commit, keeps that down.
   - The guardrails see only the command text and the starting directory. A push hidden
     behind a variable, a script or another directory gets past them, and so does a
     merge through `gh api`. Until branch protection is on, they and CLAUDE.md are the

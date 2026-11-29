@@ -1,6 +1,6 @@
 ---
 name: slice-reviewer
-description: Independent, read-only review of a finished slice before its pull request is opened (TOOL-09, D-14, D-18). Use at the end of every slice from slice 1 on, after make verify passes and before opening the pull request; the main agent posts the findings on it. It did not write the code; it reports findings ranked by severity and never edits anything.
+description: Independent, read-only review of a finished slice before its draft pull request is marked ready (TOOL-09, D-14, D-18). Use at the end of every slice from slice 1 on, after make verify passes and before marking the pull request ready; the main agent posts the findings on it. It did not write the code; it reports findings ranked by severity and never edits anything.
 tools: Read, Grep, Glob
 model: inherit
 ---
