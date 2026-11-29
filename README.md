@@ -181,7 +181,6 @@ Every requirement that is still open, with the slice planned to close it
 (`docs/PLAN.md`). `scripts/trace-check` fails when an open requirement is missing from
 this list, and each slice removes its own IDs when it closes them.
 
-- FR-AUD-11 (planned: S1)
 - FR-CNT-01 (planned: S2)
 - FR-CNT-02 (planned: S2)
 - FR-CNT-04 (planned: S2)

@@ -302,8 +302,8 @@ func TestAudiencePreview_ReturnsPerChannelCountsAndWindowInDisplayZone(t *testin
 	if p.Description == nil || !strings.HasPrefix(p.Description.Sentence, "İstanbul'daki") || p.Blocked || p.Attempts != 1 {
 		t.Errorf("preview = %+v", p)
 	}
-	if p.Campaign.Status != campaign.AudienceReady || p.Campaign.Rule == nil {
-		t.Errorf("campaign = %+v, want audience_ready with the rule", p.Campaign)
+	if p.Campaign.Status != campaign.AudienceReady || p.Campaign.Rule == nil || p.Campaign.AudienceStageSeconds != 180 {
+		t.Errorf("campaign = %+v, want audience_ready with the rule and the 180 s stage limit", p.Campaign)
 	}
 }
 

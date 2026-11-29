@@ -46,6 +46,10 @@ type Campaign struct {
 	RequestedChannels []string      `json:"requested_channels"`
 	CreatedAt         time.Time     `json:"created_at"`
 	UpdatedAt         time.Time     `json:"updated_at"`
+	// AudienceStageSeconds is how long an audience run may take (LLM_STAGE_TIMEOUT), so
+	// the screen can show the elapsed time against it (FR-AUD-11). The API sets it; it is
+	// not stored.
+	AudienceStageSeconds int `json:"audience_stage_seconds"`
 }
 
 // MaxBriefRunes is the longest brief, counted in runes after trimming (FR-BRF-01).

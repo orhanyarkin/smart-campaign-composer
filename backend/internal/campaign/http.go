@@ -92,7 +92,7 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 	if created {
 		status = http.StatusCreated
 	}
-	httpapi.WriteJSON(w, status, c)
+	httpapi.WriteJSON(w, status, a.withLimits(c))
 }
 
 func (a *API) get(w http.ResponseWriter, r *http.Request) {
@@ -101,7 +101,7 @@ func (a *API) get(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	httpapi.WriteJSON(w, http.StatusOK, c)
+	httpapi.WriteJSON(w, http.StatusOK, a.withLimits(c))
 }
 
 func (a *API) updateBrief(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +114,7 @@ func (a *API) updateBrief(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	httpapi.WriteJSON(w, http.StatusOK, c)
+	httpapi.WriteJSON(w, http.StatusOK, a.withLimits(c))
 }
 
 func (a *API) audience(w http.ResponseWriter, r *http.Request) {
@@ -125,6 +125,7 @@ func (a *API) audience(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
+	p.Campaign = a.withLimits(p.Campaign)
 	httpapi.WriteJSON(w, http.StatusOK, p)
 }
 
@@ -176,4 +177,10 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 			httpapi.InternalError(w, r, a.Logger, err)
 		}
 	}
+}
+
+// withLimits fills the fields of a campaign that come from the configuration.
+func (a *API) withLimits(c Campaign) Campaign {
+	c.AudienceStageSeconds = int(a.Audience.StageTimeout / time.Second)
+	return c
 }

@@ -30,12 +30,12 @@ const { steps } = defineProps<{ steps: readonly Step[] }>()
       >
         <RouterLink v-if="step.state === 'done' && step.to" :to="step.to" class="ui-step-label">
           <span class="ui-step-index t-num">{{ index + 1 }}</span>
-          {{ step.name }}
+          <span class="ui-step-name">{{ ' ' + step.name }}</span>
           <UiIcon name="check" />
         </RouterLink>
         <span v-else class="ui-step-label">
           <span class="ui-step-index t-num">{{ index + 1 }}</span>
-          {{ step.name }}
+          <span class="ui-step-name">{{ ' ' + step.name }}</span>
           <UiIcon v-if="step.state === 'done'" name="check" />
           <span v-if="step.state === 'upcoming'" class="visually-hidden">, henüz açılmadı</span>
         </span>
@@ -100,5 +100,19 @@ a.ui-step-label:hover {
 .ui-step--upcoming {
   border-bottom-style: dashed;
   border-bottom-color: var(--border-strong);
+}
+
+/* On a phone the five names do not fit: only the current step keeps its name on screen,
+   the others show their number and mark. Screen readers still read every name. */
+@media (max-width: 40rem) {
+  /* literal-ok: the visually-hidden clip box, as in base.css. */
+  .ui-step:not(.ui-step--current) .ui-step-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 </style>

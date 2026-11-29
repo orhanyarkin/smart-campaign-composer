@@ -6,7 +6,10 @@ import ThemeToggle from './ui/ThemeToggle.vue'
   <header class="app-header">
     <div class="app-header-inner">
       <RouterLink to="/" class="app-header-brand">Smart Campaign Composer</RouterLink>
-      <ThemeToggle />
+      <nav class="app-header-nav" aria-label="Uygulama">
+        <RouterLink to="/durum" class="app-header-link t-sm">Sistem durumu</RouterLink>
+        <ThemeToggle />
+      </nav>
     </div>
   </header>
 </template>
@@ -24,6 +27,17 @@ import ThemeToggle from './ui/ThemeToggle.vue'
   max-width: var(--layout-max);
   margin: 0 auto;
   padding: var(--space-4) var(--space-6);
+}
+
+.app-header-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.app-header-link {
+  white-space: nowrap;
+  color: var(--text-muted);
 }
 
 .app-header-brand {
