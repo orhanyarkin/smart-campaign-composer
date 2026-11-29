@@ -113,9 +113,17 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
 - **Decision:**
   - The rule carries a `version`, its conditions, `requested_channels` and
     `unsupported_criteria`. It is decoded strictly: unknown fields, unknown enums and
-    wrong types are rejected, never coerced.
+    wrong types are rejected, never coerced. Keys are matched exactly, since
+    `encoding/json` alone would accept `Field` for `field`.
+  - Each condition has `field` and `op` and names its parameters, so every value has one
+    JSON type (slice 1, `internal/segment/rule.go`): `value` for `city eq`, `values` for
+    `city in`, `min` and `max` for `age` (`gte` takes `min`, `lte` takes `max`,
+    `between` both), and `count` and `within_days` for the events (`none` takes only
+    `within_days`). A parameter the pair does not take must be absent, so the rule means
+    exactly what its description says.
   - Whitelist v1 is `city`, `age` and the events `cart_add`, `purchase`, `product_view`,
-    with the bounds of A-38.
+    with the bounds of A-38. `city` and `age` appear at most once each (several cities go
+    in one `in`); event conditions may repeat.
   - The compiler maps each (field, operator) to SQL from a table in code. Every value is
     a bound parameter, so two rules that differ only in values give identical SQL text.
   - Code appends the channel consent and contact-present filter to every audience query,

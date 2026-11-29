@@ -105,7 +105,11 @@ func Validate(r Rule, cat Catalog) []FieldError {
 		}
 		if !c.Field.IsEvent() {
 			if seen[c.Field] {
-				add(path+".field", "only one "+string(c.Field)+" condition is allowed; use in for several cities")
+				hint := "; use between for an age range"
+				if c.Field == FieldCity {
+					hint = "; use in for several cities"
+				}
+				add(path+".field", "only one "+string(c.Field)+" condition is allowed"+hint)
 			}
 			seen[c.Field] = true
 		}

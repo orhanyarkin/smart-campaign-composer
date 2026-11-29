@@ -54,8 +54,10 @@ func Load(ctx context.Context, pool *pgxpool.Pool, rngSeed uint64, now time.Time
 	case err != nil:
 		return Result{}, fmt.Errorf("reading the seed state: %w", err)
 	default:
-		if _, err := tx.Exec(ctx, "UPDATE user_events SET occurred_at = occurred_at + ($1::timestamptz - $2::timestamptz)",
-			now, anchor); err != nil {
+		// The shift goes in as a Go duration, which pgx sends as an interval of microseconds
+		// only: an interval with a days part would be added in the session time zone.
+		if _, err := tx.Exec(ctx, "UPDATE user_events SET occurred_at = occurred_at + $1::interval",
+			now.Sub(anchor)); err != nil {
 			return Result{}, fmt.Errorf("shifting the event times: %w", err)
 		}
 		if _, err := tx.Exec(ctx, "UPDATE seed_state SET anchor = $1", now); err != nil {

@@ -250,7 +250,11 @@ by one newline.
   | `age` | `gte`, `lte`, `between` | integers 18-100, low <= high |
   | events `cart_add`, `purchase`, `product_view` | `at_least` (count 1-100), `none` | `within_days` 1-365 |
 
-  A rule has 1-10 conditions.
+  A rule has 1-10 conditions, or 0-10 when it lists unsupported criteria (it is then
+  blocked anyway, FR-AUD-05). `city` and `age` appear at most once each; event fields may
+  repeat. `requested_channels` lists each channel at most once, and
+  `unsupported_criteria` holds at most 10 items of 1-200 runes. A parameter that the
+  (field, operator) pair does not take must be absent (D-02).
 - Accept: anything outside the whitelist -> field-level error, and no query runs.
 - Tests: `TestSegmentRule_RejectsFieldOutsideWhitelist`,
   `TestSegmentRule_RejectsOperatorNotAllowedForField`,
@@ -1739,8 +1743,9 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
 - **A-37 Create idempotency:** `POST /api/campaigns` takes an `Idempotency-Key` header.
   The UI generates one per form submission.
 - **A-38 Numeric bounds:**
-  - Rule: `within_days` 1-365, `count` 1-100, `in` lists at most 20, 1-10 conditions,
-    `age` 18-100.
+  - Rule: `within_days` 1-365, `count` 1-100, `in` lists at most 20, 1-10 conditions
+    (0-10 with unsupported criteria), `age` 18-100, `unsupported_criteria` at most 10
+    items of 1-200 runes.
   - Lengths: brief 2000 and email body 2000.
   - Retry: 3 LLM attempts, and 5 provider attempts plus 20 rate-limit retries.
 - **A-39 Footer example values:**
