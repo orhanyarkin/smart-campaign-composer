@@ -5,9 +5,10 @@ rule and SMS/email copy, a human approves it, and the messages go through a queu
 mock provider while a dashboard shows live status. Vue frontend, Go backend; everything
 runs in Docker.
 
-> **Status:** slice 0 (walking skeleton): the stack, the status page, CI and the
-> tooling are in place; the campaign flow starts in slice 1. "Not done" below lists
-> every requirement that is still open.
+> **Status:** slice 1 (audience) is in review: a brief becomes a validated audience
+> rule, described in plain Turkish and counted per channel on 5,000 seeded users.
+> Content, approval, sending and the dashboard follow in slices 2-7. "Not done" below
+> lists every requirement that is still open.
 
 - Requirements: [`docs/SPEC.md`](docs/SPEC.md) (the case brief is
   [`docs/CASE.md`](docs/CASE.md))
@@ -43,10 +44,26 @@ takes a few minutes.
 docker compose up
 ```
 
-Open http://localhost:8080: the status page shows whether the UI reaches the api
-through nginx, whether the api reaches the database, whether the migrations are
-current, and which LLM provider is active (the mock, unless you configured Claude).
-The same check from a terminal:
+Open http://localhost:8080 and write a brief, for example the CASE sample: "Son 30
+günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim
+hatırlatması gönder." "Kitleyi çıkar" turns it into an audience rule, shows it as one
+plain Turkish sentence with its conditions, and counts the users per channel (consent
+and a contact applied). A brief that asks for something the rule cannot express, such
+as income or gender, is blocked and the screen lists the fields that can be used.
+
+**Demo mode.** With no API key the app uses a demo LLM. It reads the brief with keyword
+rules over a small Turkish vocabulary: city names, "son N gün/hafta/ay", sepet,
+alışveriş or satın alma, ürün görüntüleme, ages ("25-40 yaş", "30 yaş üstü"), "en az N
+kez", SMS and e-posta. It is not language understanding: a brief outside that
+vocabulary comes back as unsupported. To use Claude instead, put
+`LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` in `.env`. Then one audience run makes
+at most `3 × (1 + LLM_MAX_RETRIES)` HTTP requests, 9 by default, and gets at most 3
+billed answers, assuming that a request failing with 429, 5xx or a dropped connection
+is not billed.
+
+http://localhost:8080/durum shows whether the UI reaches the api through nginx, whether
+the api reaches the database, whether the migrations are current, how many users the
+seed loaded, and which LLM provider is active. The same check from a terminal:
 
 ```sh
 make status
