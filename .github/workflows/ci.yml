@@ -84,10 +84,20 @@ jobs:
         run: make govulncheck
       - name: npm audit (high and above)
         run: make npm-audit
-      - name: Trivy image scan (HIGH and CRITICAL fail)
-        run: make trivy
       - name: Session exports are scrubbed
         run: scripts/scrub-sessions --check ai-sessions/
+
+  # Split from security (D-17): it builds the runtime images and scans them, which took
+  # as long as the rest of security, so the two run side by side.
+  image-scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Trivy image scan (HIGH and CRITICAL fail)
+        run: make trivy
 
   trace:
     runs-on: ubuntu-24.04

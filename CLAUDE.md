@@ -107,8 +107,8 @@ Everything runs in containers; `make help` lists the targets.
 - `compose.yaml`: the app services, plus the `test` profile (`tools`, `test-db`,
   `web-dev`, `e2e`, `trivy`). `compose.ci.yaml`: CI only, the toolbox's Go cache
   mounts for the lint and test jobs (D-17).
-- `.github/workflows/ci.yml`: the jobs `lint`, `test`, `security`, `trace` and
-  `readme-smoke`. `.github/dependabot.yml`: weekly dependency updates.
+- `.github/workflows/ci.yml`: the jobs `lint`, `test`, `security`, `image-scan`,
+  `trace` and `readme-smoke`. `.github/dependabot.yml`: weekly dependency updates.
 - `.claude/`: `settings.json`, `hooks/` (`block-env-bash.sh`, `block-push-main.sh`,
   `format.sh`), `agents/slice-reviewer.md` (run it at the end of each slice, before
   opening the pull request), `claude-security-guidance.md`.

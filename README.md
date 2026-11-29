@@ -112,7 +112,8 @@ requirements are SPEC §7.3.
 app refuses when `APP_ENV=production`. The API key and the password show as
 `[redacted]` in logs and never appear in responses.
 
-**Checks in CI** (the `security` job, also `make security`):
+**Checks in CI** (the `security` job, and the `image-scan` job for Trivy; locally
+`make security` runs them all):
 
 | Check | What fails it |
 |---|---|

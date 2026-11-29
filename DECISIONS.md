@@ -38,7 +38,7 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
 | D-14 | An independent, read-only reviewer agent at the end of every slice | accepted |
 | D-15 | Supply chain: image scans with expiring exceptions, and Dependabot | accepted |
 | D-16 | The `.env` Bash hook stays simple: in doubt it blocks | accepted |
-| D-17 | CI: each command runs once, Go caches in lint and test, readme-smoke stays cold | accepted |
+| D-17 | CI: each command runs once, Go caches in lint and test, Trivy in its own job, readme-smoke stays cold | accepted |
 | D-18 | Every change goes through a pull request that the user merges | accepted |
 
 ---
@@ -929,9 +929,10 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
   - Scan postgres, and accept the gosu findings in an ignore file, each with a reason
     and an expiry. **(chosen)**
 - **Decision on image scanning (Trivy):**
-  - `make trivy` (and the `security` job) scans every image compose runs outside the
-    test profile: backend, web and db. HIGH and CRITICAL fail. The test profile's
-    toolchain images are not shipped and are not scanned.
+  - `make trivy` (and the CI job that runs it, `image-scan` since D-17) scans every
+    image compose runs outside the test profile: backend, web and db. HIGH and
+    CRITICAL fail. The test profile's toolchain images are not shipped and are not
+    scanned.
   - Trivy runs from `aquasec/trivy:0.76.2`, pinned by digest in
     `tools/trivy/Dockerfile`, on images saved as tar files and mounted read-only. It
     never gets the Docker socket, which would give it control of the host's Docker.
@@ -1042,7 +1043,7 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
     another interpreter) still gets past the hook.
 - **Spec:** TOOL-02, TOOL-01, NFR-OPS-05.
 
-## D-17 CI: each command runs once, Go caches in lint and test, readme-smoke stays cold
+## D-17 CI: each command runs once, Go caches in lint and test, Trivy in its own job, readme-smoke stays cold
 - **Status:** accepted, 2026-11-29. Before slice 1 (`ai-sessions/04-audience`), the
   user's decisions.
 - **Context:**
@@ -1071,13 +1072,19 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
     - Docker layer caches for every job, `readme-smoke` included. Rejected by the user:
       `readme-smoke` is the clean-clone run that proves NFR-OPS-01's "healthy within 5
       minutes on a CI runner", and with a layer cache it would no longer build cold;
-    - Docker layer caches for the other jobs only. Not done: `readme-smoke` stays the
-      longest job, so they would save runner minutes but no wall time. They would also
-      need a buildx builder with the docker-container driver (the runner's Docker
-      Engine is 28.0.4, whose default driver cannot export a cache), and that builder
-      loads each image into the daemon again in every job;
+    - Docker layer caches for the other jobs only. Not done: once Trivy has its own job
+      (below), `readme-smoke` is the longest job again, so they would save runner
+      minutes but no wall time. They would also need a buildx builder with the
+      docker-container driver (the runner's Docker Engine is 28.0.4, whose default
+      driver cannot export a cache), and that builder loads each image into the daemon
+      again in every job;
     - a registry cache on GHCR. Rejected: it needs `packages: write`, and CI is
       `contents: read` only (DEL-07).
+  - After the first two changes were measured, `readme-smoke` had dropped to about
+    155 s and `security` (184 s) set the wall time: its gitleaks step spent 83 s
+    building the toolbox, and its Trivy step 73 s building and scanning the runtime
+    images. Options: stop there, or move Trivy into its own job that runs beside
+    `security`. **(chosen by the user)**
 - **Decision:**
   - `scripts/readme-commands` accepts `<!-- ci: run-by-job <job> -->` before a block
     that is a single `make` command. The script checks that the named job in
@@ -1094,7 +1101,9 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
     lines). The key is the hash of `backend/go.sum` and `tools/Dockerfile` (plus
     `backend/.golangci.yml` for lint), one cache per job, since the race detector builds
     its own variants.
-  - `readme-smoke`, `security` and `trace` use neither the override nor a cache.
+  - `readme-smoke`, `security`, `image-scan` and `trace` use neither the override nor a
+    cache.
+  - `make trivy` runs in its own job, `image-scan`, beside `security` (DEL-07).
 - **Why:**
   - The README command is still proven on every run, by the job that runs it anyway,
     and a stale annotation fails the script instead of hiding a command.

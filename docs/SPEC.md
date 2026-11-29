@@ -1098,7 +1098,7 @@ attempts.**
 
 **NFR-SEC-07 The container images are scanned for known vulnerabilities (D-15).**
 - Accept:
-  - CI's `security` job runs Trivy, pinned by digest, on every image compose runs
+  - CI's `image-scan` job runs Trivy, pinned by digest, on every image compose runs
     outside the test profile: backend, web and db. A HIGH or CRITICAL finding fails it.
   - Each of those images is one we build. nginx and postgres take the fixed Alpine
     packages at build time (`apk upgrade`); the backend image is distroless.
@@ -1458,8 +1458,9 @@ is verified.
 **DEL-07 CI pipeline (GitHub Actions).**
 - Accept:
   - Jobs: `lint` (gofmt, go vet, golangci-lint, eslint, vue-tsc), `test`, `security`
-    (gitleaks, govulncheck, `npm audit --audit-level=high`, Trivy on the images,
-    NFR-SEC-07), `trace`, `readme-smoke` (with e2e).
+    (gitleaks, govulncheck, `npm audit --audit-level=high`, `scrub-sessions --check`),
+    `image-scan` (Trivy on the images, NFR-SEC-07; split from `security` so the two run
+    side by side, D-17), `trace`, `readme-smoke` (with e2e).
   - Every `uses:` is pinned to a 40-character commit SHA.
   - `permissions: contents: read`. No secrets.
   - Caches (D-17): only `lint` and `test` restore the toolbox's Go module, build and
@@ -1467,7 +1468,7 @@ is verified.
     only replace those three mounts. `readme-smoke` uses no override and no cache, so it
     still starts the stack as a clean clone does (NFR-OPS-01).
 - Tests: `test_ci_actions_pinned_by_sha`, `test_ci_permissions_read_only`,
-  `test_ci_uses_no_secrets`, `test_ci_has_the_five_required_jobs`,
+  `test_ci_uses_no_secrets`, `test_ci_has_the_required_jobs`,
   `test_ci_compose_override_only_adds_cache_mounts`,
   `test_ci_readme_smoke_runs_without_overrides_or_caches`
 - Code: `.github/workflows/ci.yml`, `compose.ci.yaml`, `scripts/test/ci_test.sh`

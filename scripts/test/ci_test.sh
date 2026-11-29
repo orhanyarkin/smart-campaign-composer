@@ -14,9 +14,9 @@ job_block() {
 }
 
 # Covers: DEL-07
-test_ci_has_the_five_required_jobs() {
+test_ci_has_the_required_jobs() {
   local job
-  for job in lint test security trace readme-smoke; do
+  for job in lint test security image-scan trace readme-smoke; do
     [[ -n "$(job_block "$job")" ]] || fail "ci.yml has no '$job' job"
   done
   assert_contains "$(job_block lint)" "run: make lint typecheck"
@@ -24,8 +24,8 @@ test_ci_has_the_five_required_jobs() {
   assert_contains "$(job_block security)" "make gitleaks"
   assert_contains "$(job_block security)" "make npm-audit"
   assert_contains "$(job_block security)" "make govulncheck"
-  assert_contains "$(job_block security)" "make trivy"
   assert_contains "$(job_block security)" "scripts/scrub-sessions --check ai-sessions/"
+  assert_contains "$(job_block image-scan)" "run: make trivy"
   assert_contains "$(job_block trace)" "run: make trace"
   assert_contains "$(job_block readme-smoke)" "scripts/readme-commands --run README.md"
 }
@@ -101,8 +101,9 @@ test_ci_readme_smoke_runs_without_overrides_or_caches() {
   local job
   [[ -n "$(job_block readme-smoke)" ]] || fail "ci.yml has no readme-smoke job"
   # readme-smoke proves the clean-clone start (NFR-OPS-01): no override, no cache.
-  # security and trace have no Go caches either, so they do not need the override.
-  for job in readme-smoke security trace; do
+  # security, image-scan and trace have no Go caches, so they do not need the override;
+  # image-scan builds the runtime images it scans as a clean clone would.
+  for job in readme-smoke security image-scan trace; do
     if grep -nE 'COMPOSE_FILE|compose\.ci\.yaml|CI_CACHE_DIR|actions/cache@|cache-from|cache_from|cache-to|cache_to' \
       <<<"$(job_block "$job")"; then
       fail "the $job job must use no compose override and no cache (D-17)"

@@ -144,10 +144,12 @@ order the work is done, what each slice closes, and when a slice counts as done.
 
 ### Before S1: faster CI and the pull-request workflow (`04-audience`, branch `ci-speed`)
 - **Builds:** each README command runs once per CI run, `make status` without the
-  toolbox, and Go caches in the lint and test jobs while `readme-smoke` stays cold
-  (D-17); the branch and pull-request workflow with its guardrails (D-18).
+  toolbox, Go caches in the lint and test jobs while `readme-smoke` stays cold, and
+  Trivy in its own `image-scan` job (D-17); the branch and pull-request workflow with
+  its guardrails (D-18).
 - **Closes:** TOOL-10. Changes NFR-OPS-02 (the `run-by-job` annotation), DEL-07 (the
-  caches) and TOOL-09 (the reviewer runs before the pull request).
+  caches and the `image-scan` job), NFR-SEC-07 (the job that runs Trivy) and TOOL-09
+  (the reviewer runs before the pull request).
 - **Done when:** CI is green on the pull request, its description compares the job
   times before and after, and the user has merged it. It is the first pull request.
 
