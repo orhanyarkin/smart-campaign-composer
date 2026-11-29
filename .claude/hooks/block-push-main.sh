@@ -22,8 +22,8 @@
 # This is a guardrail against accidents, not a sandbox. It reads the branch of the
 # directory the command starts in, so `cd other && git push` or `git -C other push` is
 # judged by the starting directory, and a command built to hide `git push` gets past it.
-# GitHub branch protection would be the real gate; the user reports that it is not
-# available for this private repository on their plan (D-18).
+# GitHub branch protection would be the real gate; on GitHub Free it is available only
+# in public repositories, so it comes when this repository goes public (D-18).
 #
 # It uses only bash builtins plus jq and git.
 set -uo pipefail

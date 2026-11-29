@@ -1163,12 +1163,14 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`.
   - The user wants each piece of work on its own branch, a pull request with a
     description, CI on the pull request, the reviewer's findings on the pull request,
     and to merge every pull request themselves.
-  - GitHub branch protection would enforce "no direct push to main" on the server. The
-    user reports that it is not available for this private repository on their plan,
-    and turns it on when the repository goes public. GitHub's "About protected
-    branches" page does not name the plans
+  - GitHub branch protection would enforce "no direct push to main" on the server, but
+    not for this private repository on GitHub Free. GitHub's "About protected branches"
+    page, in its "Who can use this feature?" box: "Protected branches are available in
+    public repositories with GitHub Free and GitHub Free for organizations. Protected
+    branches are also available in public and private repositories with GitHub Pro,
+    GitHub Team, GitHub Enterprise Cloud, and GitHub Enterprise Server."
     (https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches,
-    checked 2026-11-29), so this rests on the user's observation.
+    checked 2026-11-29). The user turns it on when the repository goes public.
 - **Options considered:**
   - The rule in CLAUDE.md only. *(raised, not chosen)*
   - The rule in CLAUDE.md, plus `permissions.deny` for `gh pr merge` and the plain
