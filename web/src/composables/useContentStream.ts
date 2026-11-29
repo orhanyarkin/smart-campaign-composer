@@ -24,21 +24,23 @@ export interface FieldProblem {
   message: string
 }
 
+// The codes an answer from the server can carry; anything else is shown as `internal`.
+const KNOWN = [
+  'generation_failed',
+  'llm_refused',
+  'llm_timeout',
+  'llm_unavailable',
+  'sms_budget_too_small',
+  'brief_changed',
+  'audience_blocked',
+  'audience_required',
+  'campaign_approved',
+  'network',
+] as const
+const KNOWN_CODES = new Set<string>(KNOWN)
+
 /** Why a run ended without copy. `broken` is a stream that stopped without an end. */
-export type FailureCode =
-  | 'generation_failed'
-  | 'llm_refused'
-  | 'llm_timeout'
-  | 'llm_unavailable'
-  | 'sms_budget_too_small'
-  | 'brief_changed'
-  | 'audience_blocked'
-  | 'audience_required'
-  | 'campaign_approved'
-  | 'canceled'
-  | 'broken'
-  | 'network'
-  | 'internal'
+export type FailureCode = (typeof KNOWN)[number] | 'canceled' | 'broken' | 'internal'
 
 export type StreamState =
   | { kind: 'idle' }
@@ -68,19 +70,6 @@ export type StreamState =
       details: Record<string, unknown>
     }
   | { kind: 'superseded' }
-
-const KNOWN_CODES = new Set<string>([
-  'generation_failed',
-  'llm_refused',
-  'llm_timeout',
-  'llm_unavailable',
-  'sms_budget_too_small',
-  'brief_changed',
-  'audience_blocked',
-  'audience_required',
-  'campaign_approved',
-  'network',
-])
 
 function emptyFields(): Record<ContentField, string> {
   return { 'sms.body': '', 'email.subject': '', 'email.body': '' }

@@ -14,7 +14,7 @@ html {
   color: var(--text);
   font-family: var(--font-sans);
   /* The screen shows the characters that are sent: Geist would draw "->" in the SMS
-     footer as one arrow, a character the SMS does not hold (FR-CNT-10). */
+     footer as one arrow, a character the SMS does not hold (FR-CNT-13). */
   font-variant-ligatures: none;
   font-size: 100%;
   line-height: var(--line-height-body);

@@ -16,11 +16,10 @@ import (
 // validated, failed or superseded. A client that went away gets nothing more.
 
 type attemptEvent struct {
-	N              int                   `json:"n"`
-	Of             int                   `json:"of"`
-	AttemptSeconds int                   `json:"attempt_seconds"`
-	StageSeconds   int                   `json:"stage_seconds"`
-	RenderContext  content.RenderContext `json:"render_context"`
+	N             int                   `json:"n"`
+	Of            int                   `json:"of"`
+	StageSeconds  int                   `json:"stage_seconds"`
+	RenderContext content.RenderContext `json:"render_context"`
 }
 
 type deltaEvent struct {
@@ -77,8 +76,7 @@ func (a *API) generateContent(w http.ResponseWriter, r *http.Request) {
 		switch e.Kind {
 		case llm.EventAttempt:
 			_ = stream.Send("attempt", attemptEvent{
-				N: e.Attempt, Of: llm.MaxAttempts, AttemptSeconds: int(e.Budget / time.Second),
-				StageSeconds: stageSeconds, RenderContext: gen.Render(),
+				N: e.Attempt, Of: llm.MaxAttempts, StageSeconds: stageSeconds, RenderContext: gen.Render(),
 			})
 		case llm.EventDelta:
 			// Only the three content fields are shown; anything else in an answer is for

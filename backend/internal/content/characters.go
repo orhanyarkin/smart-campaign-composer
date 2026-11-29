@@ -65,23 +65,21 @@ func CheckCharacters(c Content, brief string) CharacterReport {
 	return r
 }
 
+// unicodeCost ends each SMS message: why one such character matters.
+const unicodeCost = "; tek biri bile SMS'i Unicode'a çevirip parça sayısını artırır"
+
 // Problems are the repair messages: fixed text and counts, never a rune of the copy.
+// Each kind gets its own message, so none is cut by the repair notice's length limit.
 func (r CharacterReport) Problems() []Problem {
 	var out []Problem
-	if n := r.SMSOutside(); n > 0 {
-		msg := "SMS'te GSM-7 ve Türkçe karakter tablosunda olmayan " + strconv.Itoa(n) +
-			" karakter var; tek biri bile SMS'i Unicode'a çevirip parça sayısını artırır"
-		if r.SMSCircumflex > 0 {
-			msg += "; â, î, û yerine a, i, u yazın, brief'teki adlarda da"
+	sms := func(n int, msg string) {
+		if n > 0 {
+			out = append(out, Problem{FieldSMSBody, "SMS'te " + strconv.Itoa(n) + " " + msg + unicodeCost})
 		}
-		if r.SMSPunctuation > 0 {
-			msg += "; tipografik tırnak, tire ve üç nokta yerine düz ' \" - ve ... kullanın"
-		}
-		if r.SMSOther > 0 {
-			msg += "; emoji, simge ve başka alfabelerin harflerini kullanmayın, ₺ yerine TL yazın"
-		}
-		out = append(out, Problem{FieldSMSBody, msg})
 	}
+	sms(r.SMSCircumflex, "şapkalı harf var; â, î, û yerine a, i, u yazın, brief'teki adlarda da")
+	sms(r.SMSPunctuation, "tipografik işaret var; tırnak, tire ve üç nokta yerine düz ' \" - ve ... kullanın")
+	sms(r.SMSOther, "karakter GSM-7 ve Türkçe tabloda yok; emoji, simge ve başka alfabelerin harflerini kullanmayın, ₺ yerine TL yazın")
 	words := func(field string, n int) {
 		if n > 0 {
 			out = append(out, Problem{field, "brief'te geçmeyen, şapkalı harfli " + strconv.Itoa(n) +

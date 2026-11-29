@@ -780,8 +780,8 @@ slice 2 (`ai-sessions/05-content`, built in `05b-content`).
   - Layout (slice 2, the user's choice): two columns from the audience step on. A narrow
     reference column on the left holds the brief, and from the content step on a short
     audience summary; the wide column on the right holds the current step's work. The
-    content step stacks SMS above email, the order they stream in. Below the phone
-    breakpoint the columns stack, brief first.
+    content step stacks SMS above email, the order they stream in. Below 64rem (1024 px)
+    the columns stack, brief first.
     - How it was lost once: direction B was drawn with the brief left and the audience
       right, in a throwaway preview that was deleted before the commit. This entry, the
       ui-taste skill and the session notes recorded every other trait of B but not the

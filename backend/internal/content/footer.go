@@ -22,9 +22,3 @@ func (f Footer) AppendEmail(body, unsubscribeURL string) string {
 
 // SMSLength is how many runes the SMS footer adds, its newline included.
 func (f Footer) SMSLength() int { return runes(f.AppendSMS("")) }
-
-// EmailLength is how many runes the email footer adds for an unsubscribe link of the
-// given length.
-func (f Footer) EmailLength(unsubscribeURLRunes int) int {
-	return runes(f.AppendEmail("", "")) + unsubscribeURLRunes
-}

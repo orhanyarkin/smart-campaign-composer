@@ -107,6 +107,20 @@ function startEditing() {
   editing.value = true
 }
 
+// The campaign changed elsewhere, for example its brief in another tab: show it as it is
+// now, on the step its status opens (FR-CNT-09).
+async function reload() {
+  if (!campaign.value) {
+    return
+  }
+  try {
+    campaign.value = await getCampaign(campaign.value.id)
+    step.value = campaign.value.status === 'draft' ? 'audience' : 'content'
+  } catch (error) {
+    loadError.value = error instanceof ApiError ? error.message : 'Kampanya yüklenemedi.'
+  }
+}
+
 const steps = computed<Step[]>(() => {
   const c = campaign.value
   const open = c !== null && !editing.value
@@ -198,6 +212,7 @@ const steps = computed<Step[]>(() => {
             :has-content="campaign.content !== null"
             @updated="campaign = $event"
             @edit-brief="startEditing"
+            @reload="reload"
             @approve="step = 'approval'"
           />
         </UiSection>

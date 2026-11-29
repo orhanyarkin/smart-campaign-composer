@@ -55,37 +55,52 @@ export class ApiError extends Error {
   }
 }
 
+/** Sends a request. Not reaching the server is an ApiError with status 0. */
+async function send(path: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(path, init)
+  } catch (error) {
+    if (init.signal?.aborted) {
+      throw init.signal.reason
+    }
+    throw new ApiError(
+      0,
+      'network',
+      'Sunucuya ulaşılamadı. Bağlantıyı kontrol edip yeniden deneyin.',
+      { cause: String(error) },
+    )
+  }
+}
+
+/** The error envelope of a refused request, `{code, message, details}`, as an ApiError. */
+function refused(status: number, data: unknown): ApiError {
+  const e = (typeof data === 'object' && data !== null ? data : {}) as Record<string, unknown>
+  return new ApiError(
+    status,
+    typeof e.code === 'string' ? e.code : 'error',
+    typeof e.message === 'string' ? e.message : 'Beklenmeyen bir hata oluştu.',
+    typeof e.details === 'object' && e.details !== null
+      ? (e.details as Record<string, unknown>)
+      : {},
+  )
+}
+
 async function call<T>(
   method: string,
   path: string,
   options: { body?: unknown; headers?: Record<string, string>; signal?: AbortSignal } = {},
 ): Promise<T> {
   const { body, headers = {}, signal } = options
-  let response: Response
-  try {
-    response = await fetch(path, {
-      method,
-      headers: {
-        Accept: 'application/json',
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-        ...headers,
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal,
-    })
-  } catch (error) {
-    if (signal?.aborted) {
-      throw signal.reason
-    }
-    throw new ApiError(
-      0,
-      'network',
-      'Sunucuya ulaşılamadı. Bağlantıyı kontrol edip yeniden deneyin.',
-      {
-        cause: String(error),
-      },
-    )
-  }
+  const response = await send(path, {
+    method,
+    headers: {
+      Accept: 'application/json',
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...headers,
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
+  })
 
   let data: unknown
   try {
@@ -98,15 +113,7 @@ async function call<T>(
     )
   }
   if (!response.ok) {
-    const e = (typeof data === 'object' && data !== null ? data : {}) as Record<string, unknown>
-    throw new ApiError(
-      response.status,
-      typeof e.code === 'string' ? e.code : 'error',
-      typeof e.message === 'string' ? e.message : 'Beklenmeyen bir hata oluştu.',
-      typeof e.details === 'object' && e.details !== null
-        ? (e.details as Record<string, unknown>)
-        : {},
-    )
+    throw refused(response.status, data)
   }
   return data as T
 }
@@ -174,7 +181,6 @@ export interface ContentView {
   content: ContentCopy | null
   content_hash?: string
   render_context: RenderContext
-  stage_seconds: number
 }
 
 /** The stored copy and its render context, without the LLM (after a reload). */
@@ -191,36 +197,13 @@ export async function startContentStream(
   id: string,
   signal: AbortSignal,
 ): Promise<ReadableStream<Uint8Array>> {
-  let response: Response
-  try {
-    response = await fetch(`/api/campaigns/${encodeURIComponent(id)}/content/generate`, {
-      method: 'POST',
-      headers: { Accept: 'text/event-stream' },
-      signal,
-    })
-  } catch (error) {
-    if (signal.aborted) {
-      throw signal.reason
-    }
-    throw new ApiError(
-      0,
-      'network',
-      'Sunucuya ulaşılamadı. Bağlantıyı kontrol edip yeniden deneyin.',
-      {
-        cause: String(error),
-      },
-    )
-  }
+  const response = await send(`/api/campaigns/${encodeURIComponent(id)}/content/generate`, {
+    method: 'POST',
+    headers: { Accept: 'text/event-stream' },
+    signal,
+  })
   if (!response.ok || !response.body) {
-    const e = (await response.json().catch(() => ({}))) as Record<string, unknown>
-    throw new ApiError(
-      response.status,
-      typeof e.code === 'string' ? e.code : 'error',
-      typeof e.message === 'string' ? e.message : 'Beklenmeyen bir hata oluştu.',
-      typeof e.details === 'object' && e.details !== null
-        ? (e.details as Record<string, unknown>)
-        : {},
-    )
+    throw refused(response.status, await response.json().catch(() => ({})))
   }
   return response.body
 }

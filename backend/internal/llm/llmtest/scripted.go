@@ -31,10 +31,9 @@ type Step struct {
 	// "took" counts toward the attempt and the stage.
 	Advance time.Duration
 
-	// For Stream: the answer's text goes out in pieces of ChunkSize bytes (7 when 0).
-	// With Err or Block, BreakAfter pieces go out first, so the stream breaks or stalls
-	// part of the way through.
-	ChunkSize  int
+	// For Stream: the answer's text goes out in pieces of chunkSize bytes, so a piece
+	// can end inside a letter. With Err or Block, BreakAfter pieces go out first, so the
+	// stream breaks or stalls part of the way through.
 	BreakAfter int
 }
 
@@ -70,7 +69,7 @@ func (s *Scripted) Stream(ctx context.Context, req llm.Request, onText func(stri
 	s.mu.Unlock()
 
 	if onText != nil {
-		pieces := chunks(step.Response.Text, step.ChunkSize)
+		pieces := chunks(step.Response.Text, chunkSize)
 		if step.Err != nil || step.Block {
 			pieces = pieces[:min(step.BreakAfter, len(pieces))]
 		}
@@ -98,10 +97,10 @@ func (s *Scripted) Stream(ctx context.Context, req llm.Request, onText func(stri
 
 // chunks cuts text into pieces of size bytes, which may split a character, as a real
 // stream can.
+// chunkSize is the bytes of one streamed piece.
+const chunkSize = 7
+
 func chunks(text string, size int) []string {
-	if size <= 0 {
-		size = 7
-	}
 	var out []string
 	for len(text) > size {
 		out = append(out, text[:size])

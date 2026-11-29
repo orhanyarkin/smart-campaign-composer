@@ -67,7 +67,7 @@ function serve(stream: Stream) {
 }
 
 function attempt(n: number) {
-  return { n, of: 3, attempt_seconds: 120, stage_seconds: 180, render_context: renderContext }
+  return { n, of: 3, stage_seconds: 180, render_context: renderContext }
 }
 
 function render() {
@@ -112,7 +112,7 @@ it('ContentEditor shows attempt number and elapsed time', async () => {
   })
   stream.send('attempt', attempt(2))
   await flushPromises()
-  expect(wrapper.text()).toContain('Deneme 2/3 · 1:12 / 3:00')
+  expect(wrapper.text()).toContain('Yeniden deneniyor · Deneme 2/3 · 1:12 / 3:00')
   expect(wrapper.text()).toContain('Doğrulanıyor')
 })
 
@@ -258,7 +258,7 @@ it('ContentEditor explains each failure and clears the partial text', async () =
       code: 'generation_failed',
       title: 'Claude 3 denemede kurallara uyan bir metin yazamadı',
       errors: [{ field: 'sms.body', message: 'SMS 172 karakter; sınır 160' }],
-      action: 'Mesajları üret',
+      action: 'Yeniden üret',
     },
     {
       code: 'llm_refused',
@@ -270,13 +270,19 @@ it('ContentEditor explains each failure and clears the partial text', async () =
       code: 'llm_timeout',
       title: 'Claude süresi içinde bitiremedi',
       errors: [],
-      action: 'Mesajları üret',
+      action: 'Yeniden üret',
     },
     {
       code: 'llm_unavailable',
       title: "Claude'a ulaşılamadı ya da yanıtı yarıda kesildi",
       errors: [],
-      action: 'Mesajları üret',
+      action: 'Yeniden üret',
+    },
+    {
+      code: 'brief_changed',
+      title: 'Brief bu sırada değişti',
+      errors: [],
+      action: 'Güncel durumu yükle',
     },
   ]
   for (const c of cases) {
@@ -298,7 +304,11 @@ it('ContentEditor explains each failure and clears the partial text', async () =
       expect(text, c.code).toContain(`SMS: ${e.message}`)
     }
     expect(wrapper.get('[role="alert"]').text()).toContain(c.title)
-    button(wrapper, c.action)
+    const action = button(wrapper, c.action)
+    if (c.code === 'brief_changed') {
+      await action.trigger('click')
+      expect(wrapper.emitted('reload')).toHaveLength(1)
+    }
     expect(button(wrapper, 'Onaya geç').attributes('disabled'), c.code).toBeDefined()
     mounted?.unmount()
     mounted = undefined
@@ -418,7 +428,7 @@ it('ContentEditor treats a stream that ends without a result as failed', async (
   expect(wrapper.text()).toContain('Bağlantı koptu')
   expect(wrapper.text()).toContain('Hiçbir şey kaydedilmedi.')
   expect(wrapper.text()).not.toContain('YARIM')
-  button(wrapper, 'Mesajları üret')
+  button(wrapper, 'Yeniden üret')
 })
 
 // Covers: FR-CNT-13

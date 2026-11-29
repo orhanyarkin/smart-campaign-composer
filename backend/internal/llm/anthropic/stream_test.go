@@ -126,15 +126,18 @@ func TestAnthropicAdapter_SendsContentSchemaInStreamOrder(t *testing.T) {
 
 // Covers: FR-CNT-09, FR-LLM-01
 func TestAnthropicAdapter_StreamsAnswerTextAndRecordsUsage(t *testing.T) {
+	// The answer takes 2.5 s on the fake clock, from the request to the last event.
+	clk := clock.NewFake(epoch)
 	srv, _ := rawServer(t, func(w http.ResponseWriter) {
 		streamStart(w)
 		for _, p := range pieces(answer, 5) {
 			textDelta(w, p)
 		}
+		clk.Advance(2500 * time.Millisecond)
 		streamEnd(w, "end_turn", 87)
 	})
 	var got []string
-	resp, err := newClient(t, srv, 0, clock.NewFake(epoch)).Stream(t.Context(), contentRequest(), func(s string) { got = append(got, s) })
+	resp, err := newClient(t, srv, 0, clk).Stream(t.Context(), contentRequest(), func(s string) { got = append(got, s) })
 	if err != nil {
 		t.Fatalf("Stream: %v", err)
 	}
@@ -146,6 +149,9 @@ func TestAnthropicAdapter_StreamsAnswerTextAndRecordsUsage(t *testing.T) {
 	}
 	if want := (llm.Usage{InputTokens: 1200, CacheReadInputTokens: 900, OutputTokens: 87}); resp.Usage != want {
 		t.Fatalf("usage %+v, want %+v", resp.Usage, want)
+	}
+	if resp.Latency != 2500*time.Millisecond {
+		t.Fatalf("latency %v, want 2.5s", resp.Latency)
 	}
 }
 

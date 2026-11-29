@@ -149,7 +149,7 @@ func TestContentStream_EmitsFieldDeltasThenValidated(t *testing.T) {
 	}
 	// A reload gets the copy back with the same context.
 	view := decode[campaign.View](t, h.do(t.Context(), http.MethodGet, "/api/campaigns/"+c.ID+"/content", ""))
-	if view.Content == nil || *view.Content != want || view.RenderContext.Fallback != settings.Fallback || view.StageSeconds != 180 {
+	if view.Content == nil || *view.Content != want || view.RenderContext.Fallback != settings.Fallback {
 		t.Fatalf("view %+v", view)
 	}
 }
@@ -385,6 +385,36 @@ func (c *claimElsewhere) Stream(ctx context.Context, req llm.Request, onText fun
 		c.claimed = true
 	}
 	return c.Streamer.Stream(ctx, req, onText)
+}
+
+// cancelAfterAnswer cancels the request once the content answer is complete, the way an
+// "İptal" that lands just after the last token does.
+type cancelAfterAnswer struct {
+	llm.Streamer
+	cancel context.CancelFunc
+}
+
+func (c cancelAfterAnswer) Stream(ctx context.Context, req llm.Request, onText func(string)) (llm.Response, error) {
+	resp, err := c.Streamer.Stream(ctx, req, onText)
+	if req.Stage == llm.StageContent {
+		c.cancel()
+	}
+	return resp, err
+}
+
+// Covers: FR-CNT-09
+func TestGeneration_CancelAfterTheLastAnswerSavesNothing(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	h := newHarness(t, options{wrap: func(c llm.Client) llm.Client {
+		return cancelAfterAnswer{Streamer: c.(llm.Streamer), cancel: cancel}
+	}}, llmtest.Answer(sampleRule), llmtest.Answer(validCopy))
+	c := h.readyCampaign()
+	h.generate(ctx, c.ID)
+	// The handler returns once the run has ended, so the campaign is final here.
+	if got := h.campaign(c.ID); got.Status != campaign.AudienceReady || got.Content != nil {
+		t.Fatalf("a canceled generation saved copy: %s %+v", got.Status, got.Content)
+	}
 }
 
 // Covers: FR-CNT-12, NFR-CON-02

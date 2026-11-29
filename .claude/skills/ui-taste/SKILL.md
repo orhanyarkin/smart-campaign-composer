@@ -35,7 +35,10 @@ copy) is the main thing on the page; numbers support it and line up.
   summary); the wide column on the right holds the current step's work. The content
   step stacks SMS above email. On a phone the columns stack, brief first (D-11).
 - **No cards.** Space and hierarchy separate the parts; a hairline only where a list needs
-  rows. The only framed things are inputs, buttons and a blocking `UiBanner`.
+  rows. The only framed things are inputs, buttons and a blocking `UiBanner`. One
+  exception (the user's decision, slice 2): the box around the text that will be sent,
+  the SMS and the email in the content step, which marks exactly what goes out and
+  becomes the edit field in slice 4.
 - **The sentence leads.** The plain-Turkish rule is `.t-lead`, the largest text in its
   column after the page title. Then the checkable conditions, then the counts.
 - **Numbers are moderate.** `UiFigure` rows: name left, tabular count right, at

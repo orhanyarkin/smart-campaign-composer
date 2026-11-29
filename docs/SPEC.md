@@ -221,7 +221,8 @@ by one newline.
     `campaign_approved`, 422 `sms_budget_too_small` with the budget in `details`
     (FR-CNT-03). Otherwise it answers 200 with the event stream of FR-CNT-09, whose last
     event is `validated`, `failed{code,message,attempts,errors}` (the codes of the
-    audience call, plus `brief_changed`) or `superseded` (slice 2).
+    audience call, plus `brief_changed`, `campaign_approved` when the campaign was
+    approved meanwhile, and `internal` for an unexpected error) or `superseded` (slice 2).
 
 ## 6. Functional requirements
 
@@ -555,13 +556,18 @@ attempts.**
       `attempt` starts; then the fields are cleared.
     - On `failed`, on "İptal", and when the stream ends without `validated` or `failed`
       (the connection broke), the partial text is cleared. The panel says what happened,
-      that nothing was saved, and the next action: "Yeniden üret", or "Brief'i düzenle"
-      for `llm_refused` and `sms_budget_too_small`.
+      that nothing was saved, and the next action: "Yeniden üret"; "Brief'i düzenle" for
+      `llm_refused` (with "Yeniden üret" beside it), and alone for `sms_budget_too_small`
+      and `audience_blocked`, where the same audience gives the same answer; "Güncel
+      durumu yükle" for `brief_changed` and `audience_required`, which loads the campaign
+      as it is now and opens the step its status needs.
+    - A cancel that lands after the last answer still saves nothing.
     - Each code has its own sentence: `generation_failed` (with the last attempt's field
       errors, which are our validator's words), `llm_refused` (never the model's words),
       `llm_timeout`, `llm_unavailable`, `sms_budget_too_small`, a broken connection, a
       cancel, and `superseded` (the page loads the current state).
-    - The attempt number and the elapsed time stay on screen until the end.
+    - The attempt number and the elapsed time stay on screen until the end; from the
+      second attempt the line starts with "Yeniden deneniyor".
     - A stream from the LLM that breaks after it started is not retried: the SDK
       retries a request only until its response starts (SDK v2.15.0,
       `internal/requestconfig`), and the docs say the SDK ends the stream with an error
@@ -584,7 +590,8 @@ attempts.**
   `ContentEditor explains each failure and clears the partial text`, vitest
   `ContentEditor treats a stream that ends without a result as failed`, vitest
   `ContentEditor keeps a rejected answer in red until the next attempt clears it`, vitest
-  `ContentEditor shows what the campaign has after a newer generation supersedes it`
+  `ContentEditor shows what the campaign has after a newer generation supersedes it`,
+  `TestGeneration_CancelAfterTheLastAnswerSavesNothing` (integration)
 - Code: `internal/llm/jsondelta.go` (the parser, with its fuzz corpus in
   `internal/llm/testdata/fuzz`), `internal/llm/stream.go`, `internal/httpapi/sse.go`,
   `internal/campaign/content_http.go`, `internal/llm/anthropic` (the streamed call),
@@ -748,6 +755,7 @@ attempts.**
   `TestCharacters_RejectsCircumflexWordsTheBriefDoesNotWriteInEmail`,
   `TestCharacters_AcceptsCircumflexWordsTheBriefWritesInEmail`,
   `TestCharacters_RejectsWithoutQuotingTheCopy`,
+  `TestCharacters_RejectsEachKindInAMessageShortEnoughForTheRepairNotice`,
   `TestCharacters_AcceptsSMSExactlyWhenTheSharedVectorsAvoidUCS2`,
   `TestGeneration_RejectsCircumflexThatManualEditValidationAccepts` (integration),
   `TestConfig_RejectsSMSFooterOrFallbackNameOutsideSMSTables`,
@@ -1010,8 +1018,10 @@ attempts.**
 **FR-LLM-02 Prompt hygiene.**
 - Accept:
   - The system prompt is fixed in code. The brief is passed as delimited data.
-  - The prompt contains only the brief, the field catalog, the window and the validated
-    rule. No user record data goes to the LLM.
+  - The audience prompt contains only the brief, the field catalog, the window and the
+    validated rule; the content prompt only the brief, the audience's plain-Turkish
+    sentence and the limits (FR-CNT-03), which are numbers. No user record data goes to
+    the LLM.
 - Tests: `TestPrompt_WrapsBriefAsDelimitedData`,
   `TestPrompt_ContainsNoUserRecordData`
 - Code: `internal/llm/prompts`

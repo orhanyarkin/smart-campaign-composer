@@ -156,7 +156,6 @@ type View struct {
 	Content       *content.Content      `json:"content"`
 	ContentHash   string                `json:"content_hash,omitempty"`
 	RenderContext content.RenderContext `json:"render_context"`
-	StageSeconds  int                   `json:"stage_seconds"`
 }
 
 // Show returns the content step of campaign id, without the LLM.
@@ -169,7 +168,7 @@ func (s *Content) Show(ctx context.Context, id string) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	return View{Content: c.Content, ContentHash: c.ContentHash, RenderContext: rc, StageSeconds: int(s.StageTimeout / time.Second)}, nil
+	return View{Content: c.Content, ContentHash: c.ContentHash, RenderContext: rc}, nil
 }
 
 // longer returns the longer of two names by trimmed length, as the count query ranks
@@ -220,6 +219,11 @@ func (g *Generation) Run(emit func(llm.Event)) (Campaign, int, error) {
 	}
 	if genErr != nil {
 		return Campaign{}, attempts, &RunError{Attempts: attempts, Err: genErr, Errors: lastErrors(res.Attempts)}
+	}
+	// A cancel that lands after the last answer still wins: the marketer was told that
+	// nothing is saved, so nothing is (FR-CNT-09).
+	if g.ctx.Err() != nil {
+		return Campaign{}, attempts, &RunError{Attempts: attempts, Err: context.Canceled}
 	}
 
 	copyText, err := content.Decode(res.Output)

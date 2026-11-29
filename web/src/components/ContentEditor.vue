@@ -52,7 +52,12 @@ const {
   stageSeconds: number
   hasContent?: boolean
 }>()
-const emit = defineEmits<{ updated: [campaign: Campaign]; editBrief: []; approve: [] }>()
+const emit = defineEmits<{
+  updated: [campaign: Campaign]
+  editBrief: []
+  approve: []
+  reload: []
+}>()
 
 const LABELS: Record<ContentField, string> = {
   'sms.body': 'SMS',
@@ -160,7 +165,9 @@ const progress = computed(() => {
     return ''
   }
   const limit = s.stageSeconds || stageSeconds
-  return `Deneme ${s.attempt}/${s.of} · ${formatDuration(elapsed.seconds.value)} / ${formatDuration(limit)}`
+  // A second or third attempt says so on screen too, not only to screen readers.
+  const retry = s.attempt > 1 ? 'Yeniden deneniyor · ' : ''
+  return `${retry}Deneme ${s.attempt}/${s.of} · ${formatDuration(elapsed.seconds.value)} / ${formatDuration(limit)}`
 })
 
 // The fields before the one being written are complete.
@@ -203,6 +210,8 @@ interface Failure {
   editBrief: boolean
   /** Generating again cannot help: the same audience gives the same answer. */
   noRetry?: boolean
+  /** The campaign changed elsewhere: load it as it is now, which opens the right step. */
+  reload?: boolean
 }
 
 function failure(code: FailureCode, message: string): Failure {
@@ -248,16 +257,24 @@ function failure(code: FailureCode, message: string): Failure {
     case 'brief_changed':
       return {
         title: 'Brief bu sırada değişti',
-        body: `${nothingSaved} Mesajları yeni brief için yeniden üretin.`,
+        body: `${nothingSaved} Yeni brief'in kitlesi henüz çıkarılmadı; güncel durumu yükleyin.`,
         editBrief: false,
+        reload: true,
       }
     case 'audience_blocked':
-    case 'audience_required':
       return {
         title: 'Önce kullanılabilir bir kitle gerekli',
         body: message,
         editBrief: true,
         noRetry: true,
+      }
+    case 'audience_required':
+      // The audience was cleared elsewhere: the campaign as it is now leads to that step.
+      return {
+        title: 'Önce kitleyi çıkarın',
+        body: 'Kampanyanın kullanılabilir bir kitlesi yok. Güncel durumu yükleyip kitle adımına geçin.',
+        editBrief: false,
+        reload: true,
       }
     case 'campaign_approved':
       return {
@@ -400,9 +417,12 @@ const previews = computed(() => {
         <UiButton variant="primary" @click="emit('editBrief')">Brief'i düzenle</UiButton>
         <UiButton v-if="!fail.noRetry" icon="refresh-cw" @click="generate">Yeniden üret</UiButton>
       </template>
-      <UiButton v-else-if="!validated && !loading" variant="primary" @click="generate"
-        >Mesajları üret</UiButton
+      <UiButton v-else-if="fail?.reload" variant="primary" @click="emit('reload')"
+        >Güncel durumu yükle</UiButton
       >
+      <UiButton v-else-if="!validated && !loading" variant="primary" @click="generate">{{
+        state.kind === 'idle' ? 'Mesajları üret' : 'Yeniden üret'
+      }}</UiButton>
       <UiButton v-else-if="validated" icon="refresh-cw" @click="generate">Yeniden üret</UiButton>
       <UiButton variant="primary" :disabled="!validated" @click="emit('approve')"
         >Onaya geç</UiButton

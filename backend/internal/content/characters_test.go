@@ -3,6 +3,7 @@ package content
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // decomposed writes a letter followed by U+0302, the circumflex as a combining mark.
@@ -46,10 +47,29 @@ func TestCharacters_RejectsTypographicPunctuationAndSymbolsInSMS(t *testing.T) {
 	if r != want {
 		t.Fatalf("report %+v, want %+v", r, want)
 	}
-	msg := r.Problems()[0].Message
-	for _, hint := range []string{"tipografik", "TL", "emoji"} {
-		if !strings.Contains(msg, hint) {
-			t.Errorf("message lacks %q: %s", hint, msg)
+	p := r.Problems()
+	if len(p) != 2 || !strings.Contains(p[0].Message, "4 tipografik") || !strings.Contains(p[1].Message, "3 karakter") {
+		t.Fatalf("problems %v", p)
+	}
+	for _, hint := range []string{"tipografik", "TL", "emoji", "Unicode"} {
+		if !strings.Contains(p[0].Message+p[1].Message, hint) {
+			t.Errorf("the messages lack %q: %v", hint, p)
+		}
+	}
+}
+
+// Covers: FR-CNT-17
+func TestCharacters_RejectsEachKindInAMessageShortEnoughForTheRepairNotice(t *testing.T) {
+	// Every kind at once: each gets its own message, and none is longer than the 300
+	// runes that llm's repair notice keeps of a message (maxNoticeTextLen).
+	c := characterCopy("Lâl “Butik” ₺", "Hâlâ", "Kâr")
+	p := CheckCharacters(c, "").Problems()
+	if len(p) != 5 {
+		t.Fatalf("problems %v", p)
+	}
+	for _, q := range p {
+		if n := utf8.RuneCountInString(q.Message); n > 300 {
+			t.Errorf("%s: %d runes would be cut: %s", q.Field, n, q.Message)
 		}
 	}
 }
@@ -84,7 +104,7 @@ func TestCharacters_AcceptsCircumflexWordsTheBriefWritesInEmail(t *testing.T) {
 func TestCharacters_RejectsWithoutQuotingTheCopy(t *testing.T) {
 	c := characterCopy("{{first_name}}, “Zümrütlü” Kâmilcan fırsatı 😀", "Kâmilcan seni bekliyor", "Merhaba, Kâmilcan'ın fırsatı.")
 	p := CheckCharacters(c, "").Problems()
-	if len(p) != 3 {
+	if len(p) != 5 { // three SMS kinds, the subject and the body
 		t.Fatalf("problems %v", p)
 	}
 	for _, q := range p {

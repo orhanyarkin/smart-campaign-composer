@@ -67,7 +67,7 @@ test('brief stays in view beside the content', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const created = await page.request.post('/api/campaigns', {
     data: { brief: SAMPLE_BRIEF },
-    headers: { 'Idempotency-Key': `layout-${Date.now()}` },
+    headers: { 'Idempotency-Key': `layout-${crypto.randomUUID()}` },
   })
   const { id } = (await created.json()) as { id: string }
   expect((await page.request.post(`/api/campaigns/${id}/audience`)).ok()).toBe(true)

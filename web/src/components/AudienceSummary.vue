@@ -14,6 +14,13 @@ showAudience(campaignId)
   .catch(() => (failed.value = true))
 
 const counts = new Intl.NumberFormat('tr-TR')
+
+// The time is the count's own, so the summary says when it was counted (ui-taste).
+function time(iso: string, zone: string) {
+  return new Intl.DateTimeFormat('tr-TR', { timeStyle: 'short', timeZone: zone }).format(
+    new Date(iso),
+  )
+}
 </script>
 
 <template>
@@ -21,8 +28,10 @@ const counts = new Intl.NumberFormat('tr-TR')
     <template v-if="preview?.description && preview.counts">
       <p class="t-body">{{ preview.description.sentence }}</p>
       <p class="t-sm t-muted t-num">
-        SMS {{ counts.format(preview.counts.sms) }} kişi, e-posta
-        {{ counts.format(preview.counts.email) }} kişi
+        İzinli ve iletişim bilgisi kayıtlı: SMS {{ counts.format(preview.counts.sms) }} kişi,
+        e-posta {{ counts.format(preview.counts.email) }} kişi<template v-if="preview.as_of"
+          >, {{ time(preview.as_of, preview.zone) }} itibarıyla</template
+        >.
       </p>
     </template>
     <p v-else-if="failed" class="t-sm t-muted">Kitle yüklenemedi.</p>
