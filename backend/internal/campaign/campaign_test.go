@@ -303,6 +303,7 @@ func TestUpdateBrief_RejectedAfterApproval(t *testing.T) {
 		h.exec("UPDATE campaigns SET status = $2 WHERE id = $1::uuid", c.ID, string(status))
 		wantError(t, h.do(t.Context(), http.MethodPut, "/api/campaigns/"+c.ID+"/brief", briefJSON("Yeni")), http.StatusConflict, "campaign_approved")
 		wantError(t, h.audience(c.ID), http.StatusConflict, "campaign_approved")
+		wantError(t, h.generate(t.Context(), c.ID), http.StatusConflict, "campaign_approved")
 	}
 	if got := decode[campaign.Campaign](t, h.do(t.Context(), http.MethodGet, "/api/campaigns/"+c.ID, "")); got.Brief != "İstanbul" {
 		t.Errorf("the brief changed after approval: %q", got.Brief)

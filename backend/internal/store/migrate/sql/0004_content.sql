@@ -14,6 +14,8 @@ ALTER TABLE campaigns
 
 ALTER TABLE campaigns
 	ADD CONSTRAINT campaigns_content_with_hash CHECK ((content IS NULL) = (content_hash IS NULL)),
-	-- Content exists exactly from content_ready on: a new generation, a new audience and a
-	-- brief edit all clear it, and approval keeps it.
-	ADD CONSTRAINT campaigns_content_by_status CHECK ((status IN ('draft', 'audience_ready')) = (content IS NULL));
+	-- A draft and an audience_ready campaign have no copy (a new generation, a new audience
+	-- and a brief edit all clear it), and content_ready has one. Slice 4 constrains the
+	-- approved states with the approval itself.
+	ADD CONSTRAINT campaigns_no_content_before_ready CHECK (status NOT IN ('draft', 'audience_ready') OR content IS NULL),
+	ADD CONSTRAINT campaigns_content_when_ready CHECK (status <> 'content_ready' OR content IS NOT NULL);

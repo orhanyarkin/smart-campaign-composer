@@ -47,6 +47,8 @@ var allowedWords = map[string]bool{
 	"users": true, "u": true, "user_events": true, "e": true, "id": true, "user_id": true,
 	"city": true, "birth_date": true, "kind": true, "occurred_at": true,
 	"sms_consent": true, "email_consent": true, "phone": true, "email": true,
+	// The longest-name aggregate of the count query (FR-CNT-03).
+	"array_agg": true, "order": true, "by": true, "desc": true, "char_length": true, "btrim": true, "first_name": true,
 }
 
 var word = regexp.MustCompile(`[A-Za-z_]+`)
@@ -121,11 +123,13 @@ func TestAudienceQuery_AlwaysAppliesChannelConsent(t *testing.T) {
 	email := "count(*) FILTER (WHERE " + segment.EmailFilter + ")"
 	for _, c := range everyPair() {
 		q := countQuery(t, rule(c))
-		if !strings.HasPrefix(q.SQL, "SELECT "+sms+", "+email+" FROM users u WHERE ") {
+		if !strings.HasPrefix(q.SQL, "SELECT "+sms+", "+email+", ") {
 			t.Errorf("%s %s: the query does not start with both channel filters: %s", c.Field, c.Op, q.SQL)
 		}
-		// The rule's conditions come after WHERE and cannot reach into the filters.
-		if strings.Count(q.SQL, "consent") != 2 {
+		// The rule's conditions come after WHERE and cannot reach into the filters, which
+		// appear twice each: in the counts and in the longest-name aggregates.
+		selectPart, _, _ := strings.Cut(q.SQL, " FROM users u WHERE ")
+		if strings.Count(selectPart, segment.SMSFilter) != 2 || strings.Count(selectPart, segment.EmailFilter) != 2 || strings.Count(q.SQL, "consent") != 4 {
 			t.Errorf("%s %s: consent appears outside the two filters: %s", c.Field, c.Op, q.SQL)
 		}
 	}

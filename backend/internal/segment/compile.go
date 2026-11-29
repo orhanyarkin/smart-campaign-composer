@@ -61,8 +61,9 @@ const countPrefix = "SELECT count(*) FILTER (WHERE " + SMSFilter + "), count(*) 
 	longestSMSName + ", " + longestEmailName + " FROM users u WHERE "
 
 const (
-	longestSMSName   = "coalesce((array_agg(u.first_name ORDER BY char_length(btrim(u.first_name)) DESC, u.first_name) FILTER (WHERE " + SMSFilter + "))[1], '')"
-	longestEmailName = "coalesce((array_agg(u.first_name ORDER BY char_length(btrim(u.first_name)) DESC, u.first_name) FILTER (WHERE " + EmailFilter + "))[1], '')"
+	// NULL for an empty audience; the scan makes that "".
+	longestSMSName   = "(array_agg(u.first_name ORDER BY char_length(btrim(u.first_name)) DESC, u.first_name) FILTER (WHERE " + SMSFilter + "))[1]"
+	longestEmailName = "(array_agg(u.first_name ORDER BY char_length(btrim(u.first_name)) DESC, u.first_name) FILTER (WHERE " + EmailFilter + "))[1]"
 )
 
 // Query is a compiled rule: SQL text from the fragments above and its bound arguments.
@@ -207,8 +208,15 @@ func CountAudience(ctx context.Context, db Querier, r Rule, now time.Time) (Coun
 		return Counts{}, err
 	}
 	var c Counts
-	if err := db.QueryRow(ctx, q.SQL, q.Args...).Scan(&c.SMS, &c.Email, &c.Longest.SMS, &c.Longest.Email); err != nil {
+	var sms, email *string
+	if err := db.QueryRow(ctx, q.SQL, q.Args...).Scan(&c.SMS, &c.Email, &sms, &email); err != nil {
 		return Counts{}, fmt.Errorf("counting the audience: %w", err)
+	}
+	if sms != nil {
+		c.Longest.SMS = *sms
+	}
+	if email != nil {
+		c.Longest.Email = *email
 	}
 	return c, nil
 }

@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -54,16 +56,25 @@ func streamEnd(w http.ResponseWriter, stop string, outputTokens int) {
 	sse(w, "message_stop", map[string]any{})
 }
 
-// rawServer keeps the raw body of the last request and answers with respond.
-func rawServer(t *testing.T, respond func(w http.ResponseWriter)) (*httptest.Server, *[]byte) {
+// rawServer keeps the raw body of the last request and answers with respond. The body
+// is handed over through a lock: the handler runs on the server's goroutine.
+func rawServer(t *testing.T, respond func(w http.ResponseWriter)) (*httptest.Server, func() []byte) {
 	t.Helper()
+	var mu sync.Mutex
 	var raw []byte
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, _ = io.ReadAll(r.Body)
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		raw = body
+		mu.Unlock()
 		respond(w)
 	}))
 	t.Cleanup(srv.Close)
-	return srv, &raw
+	return srv, func() []byte {
+		mu.Lock()
+		defer mu.Unlock()
+		return raw
+	}
 }
 
 const answer = `{"sms":{"body":"Merhaba {{first_name}}, %30 indirim!"},"email":{"subject":"Kaçırma","body":"Satır 1\nSatır 2"}}`
@@ -96,7 +107,7 @@ func TestAnthropicAdapter_SendsContentSchemaInStreamOrder(t *testing.T) {
 	if _, err := newClient(t, srv, 0, clock.NewFake(epoch)).Stream(t.Context(), contentRequest(), nil); err != nil {
 		t.Fatalf("Stream: %v", err)
 	}
-	body := string(*raw)
+	body := string(raw())
 	if !strings.Contains(body, `"stream":true`) {
 		t.Errorf("the request does not stream: %s", body)
 	}
@@ -156,9 +167,9 @@ func TestContentStream_UpstreamBreakEndsWithUnavailable(t *testing.T) {
 	}
 	for name, breakOff := range breaks {
 		t.Run(name, func(t *testing.T) {
-			requests := 0
+			var requests atomic.Int32
 			srv, _ := rawServer(t, func(w http.ResponseWriter) {
-				requests++
+				requests.Add(1)
 				streamStart(w)
 				textDelta(w, answer[:30])
 				breakOff(w)
@@ -183,8 +194,8 @@ func TestContentStream_UpstreamBreakEndsWithUnavailable(t *testing.T) {
 			if llm.CodeOf(err) != llm.CodeUnavailable {
 				t.Fatalf("error %v, want %s", err, llm.CodeUnavailable)
 			}
-			if len(res.Attempts) != 1 || requests != 1 {
-				t.Fatalf("%d attempts and %d requests, want 1 and 1: a broken stream must not be retried", len(res.Attempts), requests)
+			if len(res.Attempts) != 1 || requests.Load() != 1 {
+				t.Fatalf("%d attempts and %d requests, want 1 and 1: a broken stream must not be retried", len(res.Attempts), requests.Load())
 			}
 			if !strings.HasPrefix(answer, `{"sms":{"body":"`+deltas) || deltas == "" {
 				t.Fatalf("deltas before the break: %q", deltas)

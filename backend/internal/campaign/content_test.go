@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -228,6 +229,19 @@ func rawData(events []event) string {
 	return string(b)
 }
 
+// waitFor polls cond until it holds, and fails the test after ten seconds.
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	giveUp := time.After(10 * time.Second)
+	for !cond() {
+		select {
+		case <-giveUp:
+			t.Fatalf("timed out waiting until %s", what)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
 // Covers: FR-CNT-09, FR-CNT-12
 // The real server, so the cancel comes from a client that closes the connection.
 func TestContentStream_ClientDisconnectCancelsLLMCall(t *testing.T) {
@@ -250,13 +264,9 @@ func TestContentStream_ClientDisconnectCancelsLLMCall(t *testing.T) {
 
 	// The blocked LLM call returns only when its context ends; then the attempt is
 	// recorded as canceled.
-	deadline := time.Now().Add(10 * time.Second)
-	for h.count("SELECT count(*) FROM generations WHERE campaign_id = $1::uuid AND stage = 'content' AND outcome = 'canceled'", c.ID) == 0 {
-		if time.Now().After(deadline) {
-			t.Fatal("the LLM call was not canceled")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitFor(t, "the LLM call was canceled", func() bool {
+		return h.count("SELECT count(*) FROM generations WHERE campaign_id = $1::uuid AND stage = 'content' AND outcome = 'canceled'", c.ID) > 0
+	})
 	if got := h.campaign(c.ID); got.Status != campaign.AudienceReady || got.Content != nil {
 		t.Fatalf("after the cancel: %s, content %v", got.Status, got.Content)
 	}
@@ -276,9 +286,7 @@ func TestGeneration_CancelLeavesCampaignWithoutContent(t *testing.T) {
 		defer close(done)
 		h.generate(ctx, c.ID)
 	}()
-	for len(h.llm.Calls()) < 3 {
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitFor(t, "the second generation reached the LLM", func() bool { return len(h.llm.Calls()) >= 3 })
 	cancel()
 	<-done
 	if got := h.campaign(c.ID); got.Status != campaign.AudienceReady || got.Content != nil || got.ContentHash != "" {
@@ -294,9 +302,7 @@ func TestGeneration_NewRequestCancelsPreviousAndDiscardsStaleResult(t *testing.T
 	c := h.readyCampaign()
 	first := make(chan *httptest.ResponseRecorder)
 	go func() { first <- h.generate(context.Background(), c.ID) }()
-	for len(h.llm.Calls()) < 2 {
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitFor(t, "the first generation reached the LLM", func() bool { return len(h.llm.Calls()) >= 2 })
 	second := readEvents(t, h.generate(t.Context(), c.ID).Body.String())
 	old := readEvents(t, (<-first).Body.String())
 	if old[len(old)-1].Name != "superseded" || second[len(second)-1].Name != "validated" {
@@ -363,8 +369,8 @@ func TestGeneration_ParallelStartsLeaveExactlyOneCurrentContent(t *testing.T) {
 			events := readEvents(t, h.generate(context.Background(), c.ID).Body.String())
 			last := events[len(events)-1]
 			ends[i] = last.Name
-			if h, ok := last.Data["content_hash"].(string); ok {
-				hashes[i] = h
+			if hash, ok := last.Data["content_hash"].(string); ok {
+				hashes[i] = hash
 			}
 		})
 	}
@@ -381,6 +387,10 @@ func TestGeneration_ParallelStartsLeaveExactlyOneCurrentContent(t *testing.T) {
 	}
 	if n := h.count("SELECT count(*) FROM campaigns WHERE id = $1::uuid AND content_generation_id IS NOT NULL", c.ID); n != 1 {
 		t.Fatalf("the campaign has no current generation")
+	}
+	// The copy that stayed is one that a request saw validated.
+	if !slices.Contains(hashes, got.ContentHash) {
+		t.Fatalf("the stored hash %s is not one any request validated: %v", got.ContentHash, hashes)
 	}
 }
 
@@ -399,4 +409,34 @@ func TestAudience_UnsupportedCriteriaBlocksContentAndApproval(t *testing.T) {
 	}
 	other := h.create("Henüz kitlesi yok")
 	wantError(t, h.generate(t.Context(), other.ID), http.StatusConflict, "audience_required")
+}
+
+// Covers: FR-CNT-03
+// An audience whose longest name leaves under 30 runes of SMS for the copy stops before
+// the LLM: no tokens are spent, and the campaign keeps its state.
+func TestGeneration_RejectsTooSmallSMSBudgetBeforeCallingLLM(t *testing.T) {
+	h := newHarness(t, options{}, llmtest.Answer(sampleRule), llmtest.Answer(validCopy))
+	c := h.readyCampaign()
+	// 160 - 40 (footer and newline) - 95 (the name) leaves 25 without a link.
+	h.exec("UPDATE users SET first_name = $1 WHERE id = 1", strings.Repeat("a", 95))
+	rec := h.generate(t.Context(), c.ID)
+	wantError(t, rec, http.StatusUnprocessableEntity, "sms_budget_too_small")
+	var e struct {
+		Details map[string]any `json:"details"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &e)
+	if e.Details["budget_without_link"] != 25.0 || e.Details["min"] != 30.0 {
+		t.Errorf("details %v", e.Details)
+	}
+	if calls := len(h.llm.Calls()); calls != 1 {
+		t.Fatalf("%d LLM calls, want only the audience one", calls)
+	}
+	if got := h.campaign(c.ID); got.Status != campaign.AudienceReady {
+		t.Fatalf("status %s", got.Status)
+	}
+	// A name of 90 leaves exactly 30, which is enough.
+	h.exec("UPDATE users SET first_name = $1 WHERE id = 1", strings.Repeat("a", 90))
+	if rec := h.generate(t.Context(), c.ID); rec.Code != http.StatusOK {
+		t.Fatalf("a budget of exactly 30: %d %s", rec.Code, rec.Body)
+	}
 }
