@@ -125,7 +125,10 @@ gives the reason. trace-check enforces this, as described in §1.
      attempt and the elapsed time beside it in words ("2. deneme · 1 dk 12 sn · en
      fazla 3 dakika"). Approval is not offered until the backend has checked the copy.
    - The screen names no model or assistant (the model is chosen in the
-     configuration); the messages carry one plain label, "Yapay zekâ ile hazırlandı".
+     configuration); the messages carry one plain label, "Yapay zekâ ile hazırlandı",
+     beside their heading: the page title on this step, the section title on the
+     approval and sending steps (the user's decision, 2026-11-30: next to the name
+     switch it read as the switch's label).
    - A rejected answer stays, dimmed, while it is rewritten ("Mesajlar kurallara uymadı,
      yeniden yazılıyor"); it is not shown as an error. "İptal" stops the generation.
    - On success the status reads "Kontrolden geçti", the SMS says how many messages it
@@ -754,6 +757,11 @@ attempts.**
       emoji, a typographic quote: they are the marketer's own, so the screen may quote
       them), and how many it would go out as without them. Cost never blocks a save; the
       160-rune limit does (FR-CNT-03).
+    - on the approval step, the sentence above "Onayla" says how many SMS the approval
+      sends at most, before it is given (the user's decision, 2026-11-30): the people
+      times the worst case's parts, "Onaylarsanız 246 kişiye en fazla 492 SMS ve 286
+      kişiye e-posta ...", or "246 kişiye birer SMS" when it is one part. "En fazla",
+      since a recipient with a shorter name, or without one, may take fewer.
   - The counts are of the worst-case render, the text the recipient with the longest
     name gets (the newline and the footer included). The first encoding that holds
     every character wins (S-09, accepted 2026-11-29):
@@ -782,7 +790,8 @@ attempts.**
   `TestSMSSegments_CountTheWorstCaseRenderLikeTheScreen`,
   vitest `counter matches shared limit vectors`,
   vitest `ContentEditor shows the SMS parts the shared vectors expect`,
-  vitest `MessageEdit shows the SMS cost and the characters that cause it while the marketer types`
+  vitest `MessageEdit shows the SMS cost and the characters that cause it while the marketer types`,
+  vitest `ApprovalPanel says how many SMS the approval sends at most before it is given`
 - Code: `internal/content/sms.go`, `web/src/composables/useLimits.ts` (`smsCost`,
   `smsCostReasons`), `web/src/components/ContentMessages.vue`,
   `web/src/components/MessageEdit.vue`, `web/src/testdata/limits_vectors.json`

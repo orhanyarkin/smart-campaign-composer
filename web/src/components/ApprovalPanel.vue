@@ -32,9 +32,10 @@ import {
   type ContentField,
   type ContentView,
 } from '../api/campaigns'
-import { LIMITS } from '../composables/useLimits'
+import { LIMITS, smsCost } from '../composables/useLimits'
 import ApprovalSummary from './ApprovalSummary.vue'
 import ContentMessages from './ContentMessages.vue'
+import ContentOrigin from './ContentOrigin.vue'
 import UiBanner from './ui/UiBanner.vue'
 import UiButton from './ui/UiButton.vue'
 import UiSection from './ui/UiSection.vue'
@@ -238,12 +239,24 @@ async function doApprove() {
   }
 }
 
-// What "Onayla" does, with the numbers (the reviewer's U4).
+// What "Onayla" does, with the numbers (the reviewer's U4), and what the SMS costs before
+// it is given (the user's decision, 2026-11-30): how many SMS go out at most, the people
+// times the worst case's parts (FR-CNT-10). A recipient with a shorter name, or without
+// one, may take fewer, so "en fazla"; with one part each, every recipient gets one.
+const smsSentence = computed(() => {
+  const people = counts.value.sms ?? 0
+  const each =
+    texts.value && view.value
+      ? smsCost(texts.value['sms.body'], view.value.render_context).parts
+      : 1
+  return each > 1
+    ? `${number.format(people)} kişiye en fazla ${number.format(people * each)} SMS`
+    : `${number.format(people)} kişiye birer SMS`
+})
+
 const outcome = computed(() => {
   const parts = selected.value.map((ch) =>
-    ch === 'sms'
-      ? `${number.format(counts.value.sms ?? 0)} kişiye SMS`
-      : `${number.format(counts.value.email ?? 0)} kişiye e-posta`,
+    ch === 'sms' ? smsSentence.value : `${number.format(counts.value.email ?? 0)} kişiye e-posta`,
   )
   return `Onaylarsanız ${parts.join(' ve ')} gönderilmek üzere sıraya alınır. Sonra brief, kitle ve mesajlar değiştirilemez.`
 })
@@ -295,6 +308,9 @@ const approvedChannels = computed(() => approval.value?.channels ?? [])
         Mesajlar gönderim için sırada; henüz hiçbir şey gönderilmedi.
       </p>
       <UiSection title="Onaylanan mesajlar">
+        <template v-if="texts && view" #meta>
+          <ContentOrigin :edited="campaign.content_edited" />
+        </template>
         <ContentMessages
           v-if="texts && view"
           :texts="texts"
@@ -302,7 +318,6 @@ const approvedChannels = computed(() => approval.value?.channels ?? [])
           mode="checked"
           :level="3"
           links-final
-          :edited="campaign.content_edited"
           :channels="approvedChannels"
         />
       </UiSection>
@@ -331,13 +346,15 @@ const approvedChannels = computed(() => approval.value?.channels ?? [])
       </UiBanner>
 
       <UiSection title="Gidecek mesajlar">
+        <template v-if="selected.length > 0" #meta>
+          <ContentOrigin :edited="campaign.content_edited" />
+        </template>
         <ContentMessages
           v-if="selected.length > 0"
           :texts="texts"
           :render-context="view.render_context"
           mode="checked"
           :level="3"
-          :edited="campaign.content_edited"
           :channels="selected"
         />
         <p v-else class="t-body t-muted">Kanal seçilmedi.</p>

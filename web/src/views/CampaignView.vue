@@ -32,6 +32,7 @@ import ApprovalPanel from '../components/ApprovalPanel.vue'
 import AudiencePanel from '../components/AudiencePanel.vue'
 import AudienceSummary from '../components/AudienceSummary.vue'
 import ContentEditor from '../components/ContentEditor.vue'
+import ContentOrigin from '../components/ContentOrigin.vue'
 import UiBanner from '../components/ui/UiBanner.vue'
 import UiButton from '../components/ui/UiButton.vue'
 import UiField from '../components/ui/UiField.vue'
@@ -157,6 +158,13 @@ async function reload() {
 
 const STEP_TITLES = { audience: 'Kitle', content: 'Mesajlar', approval: 'Onay' } as const
 
+// On the messages step "Yapay zekâ ile hazırlandı" sits beside the title, which names
+// the messages (ContentOrigin); ContentEditor says when messages are shown.
+const contentOrigin = shallowRef<boolean | null>(null)
+const showOrigin = computed(
+  () => step.value === 'content' && !editing.value && contentOrigin.value !== null,
+)
+
 const title = computed(() => {
   if (!id) {
     return 'Yeni kampanya'
@@ -239,7 +247,10 @@ const longBrief = computed(() => runeCount(campaign.value?.brief ?? '') > 90)
 <template>
   <div class="campaign-view">
     <UiSteps :steps="steps" />
-    <h1 class="t-h1">{{ title }}</h1>
+    <div class="campaign-title">
+      <h1 class="t-h1">{{ title }}</h1>
+      <ContentOrigin v-if="showOrigin" :edited="contentOrigin === true" />
+    </div>
 
     <UiBanner v-if="loadError" tone="danger" :title="loadError">
       <p><RouterLink to="/">Yeni bir kampanya başlatın.</RouterLink></p>
@@ -328,6 +339,7 @@ const longBrief = computed(() => runeCount(campaign.value?.brief ?? '') > 90)
           @reload="reload"
           @approve="goTo('approval')"
           @open-spent="openEdit = null"
+          @origin="contentOrigin = $event"
         />
         <ApprovalPanel
           v-else
@@ -349,6 +361,14 @@ const longBrief = computed(() => runeCount(campaign.value?.brief ?? '') > 90)
 .campaign-view {
   display: grid;
   gap: var(--space-8);
+}
+
+/* The title and, on the messages step, the label of who wrote them, on one baseline. */
+.campaign-title {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
 }
 
 .campaign-brief-form {
@@ -398,7 +418,7 @@ const longBrief = computed(() => runeCount(campaign.value?.brief ?? '') > 90)
   }
 
   .campaign-reference {
-    gap: var(--space-6);
+    gap: var(--space-8);
     max-height: none;
     position: static;
   }

@@ -81,7 +81,10 @@ test('marketer runs sample brief to completed dashboard', async ({ page }) => {
   await expect(page.getByRole('checkbox', { name: /^E-posta/ })).toBeChecked()
   await expect(sms).toContainText('sepetin seni bekliyor: %30 indirim!')
   // What the approval does is said beside the button, with the numbers.
-  await expect(page.getByText('Onaylarsanız 246 kişiye SMS', { exact: false })).toBeVisible()
+  // ... and the SMS it sends at most (FR-CNT-10): this copy is one SMS for everyone.
+  await expect(
+    page.getByText('Onaylarsanız 246 kişiye birer SMS ve 286 kişiye e-posta', { exact: false }),
+  ).toBeVisible()
   await page.getByRole('button', { name: 'Onayla', exact: true }).click()
   // The approval is done; the send is the step now.
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gönderim')

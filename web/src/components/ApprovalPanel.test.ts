@@ -122,6 +122,46 @@ it('ApprovalPanel preselects requested channels', async () => {
   mounted = wrapper
 })
 
+// The cost before the approval is given (the user's decision, 2026-11-30): the people
+// times the most SMS one of them gets, and the label of who wrote the messages beside
+// their heading.
+// Covers: FR-CNT-10
+it('ApprovalPanel says how many SMS the approval sends at most before it is given', async () => {
+  serve(() => json(500, {}))
+  let wrapper = await render([])
+  // This copy goes out as one SMS for everyone.
+  expect(wrapper.text()).toContain(
+    'Onaylarsanız 312 kişiye birer SMS ve 280 kişiye e-posta gönderilmek üzere sıraya alınır.',
+  )
+  const heading = wrapper.findAll('h2').find((h) => h.text() === 'Gidecek mesajlar')
+  expect(heading?.element.parentElement?.textContent).toContain('Yapay zekâ ile hazırlandı')
+  wrapper.unmount()
+
+  // An emoji makes the SMS Unicode, two parts for the longest name: "en fazla" 624.
+  const twoParts: ContentView = {
+    ...view,
+    content: {
+      ...copy,
+      sms: { body: '{{first_name}}, sepetin seni bekliyor 😀 {{campaign_url}}' },
+    },
+  }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) =>
+      url.endsWith('/audience')
+        ? json(200, preview)
+        : url.endsWith('/content')
+          ? json(200, twoParts)
+          : json(404, { code: 'not_found', message: 'x' }),
+    ),
+  )
+  wrapper = await render(['sms'])
+  expect(wrapper.text()).toContain(
+    'Onaylarsanız 312 kişiye en fazla 624 SMS gönderilmek üzere sıraya alınır.',
+  )
+  mounted = wrapper
+})
+
 // Covers: FR-APR-03
 it('ApprovalPanel shows current content on 409', async () => {
   const current = {

@@ -269,10 +269,10 @@ it('ContentEditor offers approval only once the copy is validated', async () => 
     'Muhammed Emin, %30 indirim seni bekliyor',
   )
   expectNoInternalWords(wrapper.text(), 'validated')
-  // One plain label says the messages were written by AI, and only once.
-  expect(wrapper.findAll('.content-origin').map((p) => p.text())).toEqual([
-    'Yapay zekâ ile hazırlandı',
-  ])
+  // One plain label says the messages were written by AI: the page puts it beside the
+  // title, so the editor only says that messages are shown, and not edited.
+  expect(wrapper.find('.content-origin').exists()).toBe(false)
+  expect(wrapper.emitted('origin')?.at(-1)).toEqual([false])
   // Regenerating clears the saved copy at once, and the screen says so beside the button.
   expect(wrapper.get('.content-warning').text()).toBe(
     'Yeniden üretirseniz kayıtlı mesajlar silinir; yenileri kontrolden geçmezse mesaj kalmaz.',
@@ -616,7 +616,8 @@ it('ContentEditor asks before regenerating edited messages', async () => {
   })
   const wrapper = mounted
   await flushPromises()
-  expect(wrapper.text()).toContain('Yapay zekâ ile hazırlandı, elle düzenlendi')
+  // The page's label says the messages were edited (ContentOrigin beside the title).
+  expect(wrapper.emitted('origin')?.at(-1)).toEqual([true])
   // Rule A binds generated copy only, so the checks list does not claim it.
   expect(wrapper.text()).not.toContain('SMS sayısını artıran karakterler')
 

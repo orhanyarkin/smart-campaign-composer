@@ -261,7 +261,9 @@ voice and what an SMS costs, not encodings, APIs or prompts (the user's rule aft
   subject ("Kitle çıkarılıyor", "Mesajlar yazılıyor", "Mesajlar yeniden yazılıyor");
   an error that comes from outside the app says so plainly ("Yapay zekâ hizmetine
   ulaşılamadı."). What AI wrote carries one plain label per section, "Yapay zekâ ile
-  hazırlandı", and no more.
+  hazırlandı", and no more, beside the heading of what it labels (`ContentOrigin` next
+  to the title, `UiSection`'s `meta` slot), never next to a control, where it reads as
+  the control's label (the user's point, 2026-11-30).
 - **Only what they can act on, as an error.** A problem the app fixes by itself, such
   as a rejected answer being rewritten, is told as progress, in the info tone, never in
   red. An error says what happened, whether anything was saved or sent, and the one
@@ -364,12 +366,18 @@ ux-reviewer's U9).
   |---|---|
   | Steps, title and the columns of a page | `--space-8` |
   | Between the two columns | `--space-12` (`--space-8` stacked) |
-  | Between groups in a column (the SMS, the email, the actions) | `--space-8` |
-  | A heading or label and what it names | `--space-3` |
-  | Within a group (a box and its note, lines of a list) | `--space-2` |
+  | Between groups in a column (the SMS, the email, the actions; the brief and the audience in the reference column, stacked or not) | `--space-8` |
+  | A heading and what it names (a section title and its content, "SMS" and its box) | `--space-3` |
+  | A small label and what it names (a `quiet` section's label, a field's label) | `--space-2` |
+  | Within a group (a box and its notes, the switch and the legend, lines of a list) | `--space-2` |
 
   Outer gaps are larger than inner ones; a section head with an action is no taller
-  than one without, so both columns start on one line.
+  than one without, so both columns start on one line. A block that may be empty is
+  not rendered, so it never adds a gap of its own. The messages step was measured in
+  `07b-marketing-copy` (the user found its gaps uneven): "SMS" and "E-posta" sat 8px
+  above their boxes while every other heading sat 12px above its content, the
+  reference column stacked at 24px while the work column used 32px, and the AI label
+  sat in the switch's block; all three now follow this table.
 - **Icons sit on the text's line.** An icon next to words (a status, a step, a banner)
   is centred on the line and the row aligns on the words' baseline, never on the
   icon's edge. `UiStatus` and `UiSteps` do this; a view never adjusts it with a margin.

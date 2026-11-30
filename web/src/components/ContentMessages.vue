@@ -45,7 +45,6 @@ const {
   texts,
   renderContext,
   mode,
-  edited = false,
   channels = CHANNELS,
   edit = null,
   open = null,
@@ -56,8 +55,6 @@ const {
   renderContext: RenderContext
   /** running: text streams in; rejected: a draft being rewritten; checked: usable copy. */
   mode: 'running' | 'rejected' | 'checked'
-  /** The marketer edited the copy after it was generated. */
-  edited?: boolean
   /** The channels to show; the approval step shows the selected ones. */
   channels?: readonly Channel[]
   /** Makes the messages editable. */
@@ -172,19 +169,18 @@ function onConflict(campaign: Campaign, code: string) {
 }
 
 const canEdit = computed(() => checked.value && edit !== null && editing.value === null)
+const showSwitch = computed(() => checked.value && hasNames.value && editing.value === null)
 const show = (ch: Channel) => channels.includes(ch)
 </script>
 
 <template>
   <div class="content-messages">
-    <!-- Once per section, plainly: the messages are written by AI. No model or assistant
-         name (ui-taste "Writing for the marketer"). -->
-    <div class="content-about">
-      <p class="t-label t-muted content-origin">
-        {{ edited ? 'Yapay zekâ ile hazırlandı, elle düzenlendi' : 'Yapay zekâ ile hazırlandı' }}
-      </p>
+    <!-- How to read the boxes: whose message it is, and what the marks mean. The label
+         that AI wrote the messages sits beside their heading (ContentOrigin), outside
+         this block, so it does not read as the switch's label. -->
+    <div v-if="showSwitch || mode !== 'rejected'" class="content-about">
       <UiSegmented
-        v-if="checked && hasNames && editing === null"
+        v-if="showSwitch"
         v-model="recipient"
         label="Örnek alıcı"
         :options="RECIPIENTS"
@@ -299,8 +295,14 @@ const show = (ch: Channel) => channels.includes(ch)
   gap: var(--space-8);
 }
 
+/* The spacing table of ui-taste: a heading and what it names --space-3, as every section
+   heading of the app; a box and its notes, and the lines of the legend, --space-2. */
+.content-message {
+  display: grid;
+  gap: var(--space-3);
+}
+
 .content-about,
-.content-message,
 .content-message-view,
 .content-cost-block {
   display: grid;
