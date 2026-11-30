@@ -28,36 +28,36 @@
     }
   },
   "estimate": {
-    "basis": "token sizes: Haiku measured in the sample-haiku run of 2026-11-30, Sonnet and Opus still assumed (A-42)",
+    "basis": "token sizes measured in the samples of 2026-11-30, first attempts, rounded up",
     "per_call": {
       "claude-haiku-5-5": {
         "audience": {
-          "input": 2000,
+          "input": 2850,
           "output": 300
         },
         "content": {
-          "input": 1700,
+          "input": 1800,
           "output": 1700
         }
       },
       "claude-sonnet-5-5": {
         "audience": {
-          "input": 2000,
-          "output": 1500
+          "input": 2850,
+          "output": 150
         },
         "content": {
-          "input": 1700,
-          "output": 3000
+          "input": 1800,
+          "output": 1200
         }
       },
       "claude-opus-5-5": {
         "audience": {
-          "input": 2000,
-          "output": 1000
+          "input": 2850,
+          "output": 150
         },
         "content": {
-          "input": 1700,
-          "output": 2000
+          "input": 1800,
+          "output": 900
         }
       }
     }

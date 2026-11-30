@@ -67,6 +67,10 @@ type ContentGrade struct {
 	// The parts of the first answer's SMS, with the longest name and with the fallback.
 	PartsLongest  int
 	PartsFallback int
+	// SMSName and SMSLink: the first answer's SMS addresses the reader with
+	// {{first_name}}, and carries {{campaign_url}}.
+	SMSName bool
+	SMSLink bool
 	// Spelling findings of the first answer, per field.
 	Spelling map[string][]Finding
 	Attempts int
@@ -284,6 +288,8 @@ func (g grader) content(c Call, cs Case) ContentGrade {
 	}
 	gr.PartsLongest = content.CountSMS(g.env.longest.Render(copyText).SMS).Parts
 	gr.PartsFallback = content.CountSMS(g.fallback.Render(copyText).SMS).Parts
+	gr.SMSName = strings.Contains(copyText.SMS.Body, content.VarFirstName)
+	gr.SMSLink = strings.Contains(copyText.SMS.Body, content.VarCampaignURL)
 	return gr
 }
 

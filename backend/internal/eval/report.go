@@ -32,7 +32,7 @@ type stats struct {
 	factCalls                                                int
 	ruleASMS, ruleAEmail                                     int
 	circumflex                                               map[string]int
-	oneLongest, oneFallback                                  int
+	oneLongest, oneFallback, smsName, smsLink                int
 	partsLongest                                             map[int]int
 	spelling                                                 map[string]map[SpellingKind]int
 	spellingAny                                              map[string]int
@@ -163,6 +163,8 @@ func (s *stats) addContent(c Call, g ContentGrade) {
 	s.oneLongest += b2i(g.PartsLongest == 1)
 	s.oneFallback += b2i(g.PartsFallback == 1)
 	s.partsLongest[g.PartsLongest]++
+	s.smsName += b2i(g.SMSName)
+	s.smsLink += b2i(g.SMSLink)
 	for f, findings := range g.Spelling {
 		if len(findings) > 0 {
 			s.spellingAny[f]++
@@ -256,13 +258,13 @@ func Report(g Graded) string {
 				secs(s.firstDelta), secs(s.firstMS), secs(s.stageMS), usd(s.cost, s.calls))
 		}
 		w("\n## Content call: SMS parts and characters (first answers)\n\n")
-		w("One SMS is the share of first answers whose worst-case render goes out as one part, counted as FR-CNT-10 counts it. Rule A counts the answers with a character outside the SMS tables, or an email word with a circumflex the brief does not write (FR-CNT-17). Circumflex is the share with any â, î or û, per field.\n\n")
-		w("| Model | Effort | Prompt | Answers | One SMS, longest name | One SMS, fallback name | Parts with the longest name | Rule A, SMS | Rule A, email | Circumflex sms / subject / body |\n")
-		w("|---|---|---|---|---|---|---|---|---|---|\n")
+		w("One SMS is the share of first answers whose worst-case render goes out as one part, counted as FR-CNT-10 counts it. Name and link are the shares of SMS that address the reader with {{first_name}} and carry {{campaign_url}}: what a shorter SMS may give up. Rule A counts the answers with a character outside the SMS tables, or an email word with a circumflex the brief does not write (FR-CNT-17). Circumflex is the share with any â, î or û, per field.\n\n")
+		w("| Model | Effort | Prompt | Answers | One SMS, longest name | One SMS, fallback name | Parts with the longest name | SMS with the name | SMS with the link | Rule A, SMS | Rule A, email | Circumflex sms / subject / body |\n")
+		w("|---|---|---|---|---|---|---|---|---|---|---|---|\n")
 		for _, s := range contentStats {
-			w("| %s | %s | %s | %d | %s | %s | %s | %s | %s | %s / %s / %s |\n",
+			w("| %s | %s | %s | %d | %s | %s | %s | %s | %s | %s | %s | %s / %s / %s |\n",
 				s.cfg.Model, s.cfg.Effort, s.cfg.Form, s.decoded, rate(s.oneLongest, s.decoded), rate(s.oneFallback, s.decoded),
-				parts(s.partsLongest), rate(s.ruleASMS, s.decoded), rate(s.ruleAEmail, s.decoded),
+				parts(s.partsLongest), rate(s.smsName, s.decoded), rate(s.smsLink, s.decoded), rate(s.ruleASMS, s.decoded), rate(s.ruleAEmail, s.decoded),
 				rate(s.circumflex[content.FieldSMSBody], s.decoded), rate(s.circumflex[content.FieldEmailSubject], s.decoded),
 				rate(s.circumflex[content.FieldEmailBody], s.decoded))
 		}

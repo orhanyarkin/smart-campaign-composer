@@ -1953,6 +1953,9 @@ is verified.
     - with the seed's longest name (A-09), which is what the screen's "En uzun isimle"
       shows for an audience that holds that user;
     - with the fallback name, as for an audience of short or empty names.
+    - Beside it, the shares of first-answer SMS that address the reader with
+      `{{first_name}}` and carry `{{campaign_url}}`: what a shorter SMS may give up
+      (the user asked whether the copy gets worse when it is shortened).
   - Turkish spelling (the user's request, 2026-11-30), per field on first attempts:
     the share of answers with at least one finding, and the findings by kind. It is
     measured only: the validator does not check it, and the prompt does not change for

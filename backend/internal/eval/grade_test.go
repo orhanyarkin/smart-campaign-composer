@@ -248,6 +248,16 @@ func TestEvalGrader_CountsSingleSMSWithLongestAndFallbackName(t *testing.T) {
 				tc.units, g.PartsLongest, g.PartsFallback, tc.longest, tc.fallback)
 		}
 	}
+	// What a shorter SMS may give up is counted: the name and the link.
+	if g := grade(t, recorded(c, llm.StageContent, mustJSON(t, fits(30)))).Content[0]; !g.SMSName || !g.SMSLink {
+		t.Errorf("an SMS with the name and the link graded %+v", g)
+	}
+	bare := c.Reference
+	bare.SMS.Body = "Sepetindeki ürünlerde %30 indirim seni bekliyor."
+	if g := grade(t, recorded(c, llm.StageContent, mustJSON(t, bare))).Content[0]; g.SMSName || g.SMSLink || !g.FirstValid {
+		t.Errorf("an SMS without the name and the link graded %+v", g)
+	}
+
 	// A Turkish letter costs two units: a space, one ş and 47 a's are 49 runes but 50
 	// units.
 	turkish := c.Reference
