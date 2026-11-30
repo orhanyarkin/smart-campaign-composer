@@ -2160,7 +2160,7 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
     |---|---|---|---|---|
     | Sample | Haiku on all cases, Sonnet and Opus on 4; both prompt forms; Haiku's audience again on the per-operator schema | about $0.9 | $2 | $0.356 in three runs |
     | Phase 1 | 3 models × 26 cases, the audience call and the content call in both prompt forms (the user's decision after the sample) | about $2.5 (input priced uncached, so high) | $4 | $1.5939 (the Console: $1.59) |
-    | Phase 2 | each call's winner at other efforts, that call only: Sonnet 5.5 audience at low and medium, Opus 5.5 content at low and high | $0.37 + $1.31 | $1 + $3 | $0.0783 + $0.9562 |
+    | Phase 2 | each call's winner at other efforts, that call only: Sonnet 5.5 audience at low and medium, Opus 5.5 content at low and high | $0.37 + $1.31 | $1 + $3 | $0.0783 + $0.9562 (the Console: $1.03) |
     | Reserve | one run again after a prompt fix (A-41), only if needed | - | $4 | - |
 
   - The caps add up to $14, under the $20 limit. The samples measured the token sizes

@@ -611,7 +611,8 @@ the sample run and budget in D-09 come from slice 3 (`ai-sessions/06-eval`).
   - Tests never use a real model; they run on the mock.
 - **Cost:**
   - The eval cost $2.98 computed from usage: $0.36 for the samples, $1.59 for phase 1,
-    $1.03 for phase 2. The Console matched the samples and phase 1 (`eval/results/ledger.md`).
+    $1.03 for phase 2. The Console showed the same $2.98 in all
+    (`eval/results/ledger.md`).
   - Each run had its own cap; the caps added up to $14 of the $20 monthly limit (A-42).
   - With `REPEAT=1`, p95 latency is noisy, and the 2-case margins above are within that
     noise.
