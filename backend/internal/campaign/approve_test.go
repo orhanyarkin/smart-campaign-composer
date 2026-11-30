@@ -129,9 +129,18 @@ WHERE a.content = c.content AND a.rule = c.audience_rule AND a.content_hash = c.
 func TestApprove_RejectsWithoutValidatedContent(t *testing.T) {
 	h := newHarness(t, options{}, llmtest.Answer(sampleRule))
 	draft := h.create("Henüz kitlesi yok")
-	wantError(t, h.approve(draft.ID, approveBody("x", n(1), nil)), http.StatusConflict, "audience_required")
+	rec := h.approve(draft.ID, approveBody("x", n(1), nil))
+	wantError(t, rec, http.StatusConflict, "audience_required")
+	// A wrong state answers with the campaign as it is now (FR-APR-03).
+	if cur := errorDetails(t, rec)["campaign"].(map[string]any); cur["status"] != "draft" || cur["id"] != draft.ID {
+		t.Errorf("409 details %v", cur)
+	}
 	c := h.readyCampaign()
-	wantError(t, h.approve(c.ID, approveBody("x", n(2), nil)), http.StatusConflict, "content_required")
+	rec = h.approve(c.ID, approveBody("x", n(2), nil))
+	wantError(t, rec, http.StatusConflict, "content_required")
+	if cur := errorDetails(t, rec)["campaign"].(map[string]any); cur["status"] != "audience_ready" {
+		t.Errorf("409 details %v", cur)
+	}
 	wantError(t, h.approve("00000000-0000-4000-8000-000000000000", approveBody("x", n(2), nil)), http.StatusNotFound, "not_found")
 	if n := h.count("SELECT count(*) FROM deliveries"); n != 0 {
 		t.Errorf("%d deliveries", n)
@@ -150,6 +159,7 @@ func TestApprove_RejectsEmptyChannelSelection(t *testing.T) {
 		`{"content_hash":"` + c.ContentHash + `","channels":["push"],"preview_counts":{"sms":2}}`,
 		`{"content_hash":"` + c.ContentHash + `","channels":["sms","sms"],"preview_counts":{"sms":2}}`,
 		`{"content_hash":"` + c.ContentHash + `","channels":["sms"],"preview_counts":{"sms":-1}}`,
+		`{"content_hash":"","channels":["sms"],"preview_counts":{"sms":2}}`,
 	} {
 		wantError(t, h.approve(c.ID, body), http.StatusBadRequest, "invalid_body")
 	}
@@ -181,18 +191,35 @@ func TestApprove_DatabaseRefusesChangesToAnApprovedCampaign(t *testing.T) {
 	h := newHarness(t, options{}, llmtest.Answer(sampleRule), llmtest.Answer(validCopy))
 	c := h.contentReady()
 	h.approved(c)
-	for _, set := range []string{
-		"brief = 'Başka brief'", "content = '{}'::jsonb", "content_hash = 'x'", "audience_rule = NULL",
-		"status = 'content_ready'", "short_code = 'AAAAAAAA'", "sms_target_url = 'https://evil.example'",
-		"requested_channels = '{sms}'", "content_edited = true", "brief_revision = brief_revision + 1",
+	// Whole statements, so no test builds SQL from parts (the security guidance).
+	for _, stmt := range []string{
+		"UPDATE campaigns SET brief = 'Başka brief' WHERE id = $1::uuid",
+		"UPDATE campaigns SET content = '{}'::jsonb WHERE id = $1::uuid",
+		"UPDATE campaigns SET content_hash = 'x' WHERE id = $1::uuid",
+		"UPDATE campaigns SET audience_rule = NULL WHERE id = $1::uuid",
+		"UPDATE campaigns SET status = 'content_ready' WHERE id = $1::uuid",
+		"UPDATE campaigns SET short_code = 'AAAAAAAA' WHERE id = $1::uuid",
+		"UPDATE campaigns SET sms_target_url = 'https://evil.example' WHERE id = $1::uuid",
+		"UPDATE campaigns SET requested_channels = '{sms}' WHERE id = $1::uuid",
+		"UPDATE campaigns SET content_edited = true WHERE id = $1::uuid",
+		"UPDATE campaigns SET brief_revision = brief_revision + 1 WHERE id = $1::uuid",
 	} {
-		if _, err := h.pool.Exec(t.Context(), "UPDATE campaigns SET "+set+" WHERE id = $1::uuid", c.ID); err == nil ||
-			!strings.Contains(err.Error(), "cannot change") {
-			t.Errorf("%s: %v", set, err)
+		if _, err := h.pool.Exec(t.Context(), stmt, c.ID); err == nil || !strings.Contains(err.Error(), "cannot change") {
+			t.Errorf("%s: %v", stmt, err)
 		}
 	}
 	if _, err := h.pool.Exec(t.Context(), "UPDATE approvals SET frozen_sms = 5"); err == nil {
 		t.Error("the approval record changed")
+	}
+	// Nor can the record go, alone or with its campaign.
+	for _, stmt := range []string{"DELETE FROM approvals", "DELETE FROM campaigns WHERE id = $1::uuid"} {
+		args := []any{}
+		if strings.Contains(stmt, "$1") {
+			args = append(args, c.ID)
+		}
+		if _, err := h.pool.Exec(t.Context(), stmt, args...); err == nil || !strings.Contains(err.Error(), "is final") {
+			t.Errorf("%s: %v", stmt, err)
+		}
 	}
 	// The send moves the campaign on (slice 5), which the guard allows.
 	h.exec("UPDATE campaigns SET status = 'sending' WHERE id = $1::uuid", c.ID)

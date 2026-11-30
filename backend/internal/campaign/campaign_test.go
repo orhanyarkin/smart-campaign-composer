@@ -101,7 +101,7 @@ func newHarness(t *testing.T, o options, steps ...llmtest.Step) *harness {
 			Call:         config.LLMCall{Model: "claude-opus-5-5", Effort: "medium", Timeout: 2 * time.Minute},
 			StageTimeout: 3 * time.Minute, Settings: settings,
 		},
-		Approvals: &campaign.Approvals{DB: pool, Clock: clk, Logger: logger, Settings: settings, Zone: o.zone},
+		Approvals: &campaign.Approvals{DB: pool, Clock: clk, Settings: settings, Zone: o.zone},
 	}
 	h.clock = clk
 	mux := http.NewServeMux()

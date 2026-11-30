@@ -180,7 +180,9 @@ func (s *Content) Show(ctx context.Context, id string) (View, error) {
 }
 
 // frozenLongestSQL finds the longest first name per channel among an approved
-// campaign's deliveries, ranked as the count query ranks them.
+// campaign's recipients, read now, as the send renders them, and ranked as the segment
+// package's byNameLength ranks them. The rule is written again here because the SQL
+// guard reads only constants of the same package (NFR-SEC-06).
 const frozenLongestSQL = "SELECT " +
 	"(array_agg(u.first_name ORDER BY char_length(btrim(u.first_name)) DESC, u.first_name) FILTER (WHERE d.channel = 'sms'))[1], " +
 	"(array_agg(u.first_name ORDER BY char_length(btrim(u.first_name)) DESC, u.first_name) FILTER (WHERE d.channel = 'email'))[1] " +

@@ -337,7 +337,8 @@ by one newline.
   `TestAudienceQuery_AlwaysAppliesChannelConsent`,
   `TestAudienceCount_ExcludesUsersWithoutChannelConsent` (integration)
 - Note (slice 1): the preview query is built and tested here; the freeze query of
-  slice 4 must use the same channel filters, and FR-APR-02 proves it there.
+  slice 4 uses the same channel filters, and
+  `TestFreezeQuery_RunsTheCountsConditionsWithEveryValueBound` proves it (FR-APR-02).
 - Code: `internal/segment/compile.go`
 
 **FR-AUD-05 Unsupported criteria block the flow.**
@@ -443,6 +444,12 @@ attempts.**
     right after an emoji, or in a keycap (`1️⃣`). Anywhere else each is a
     `control_character` problem, so none can sit inside a word, a link or a number.
     The zero-width non-joiner U+200C stays refused.
+  - An emoji is a code point in Unicode's "Symbol, other" category, or one of the twelve
+    with the Emoji property outside it (‼ ⁉ ℹ ↔ ◻ ◼ ◽ ◾ ⤴ ⤵ 〰 〽; Unicode emoji-data.txt
+    18.0.0, https://www.unicode.org/Public/UCD/latest/ucd/emoji/emoji-data.txt, checked
+    2026-11-30, compared with Go's category tables).
+  - The same check runs on generated copy, so a generated email may carry an emoji
+    sequence too; rule A still keeps emoji out of a generated SMS (FR-CNT-17).
   - The link check reads the text with every combining mark, joiner and selector taken
     out, so a mark inside "evil.com" cannot hide the domain (FR-CNT-06); the suffix
     check already refuses a mark right after `{{first_name}}` (FR-CNT-04).
@@ -514,7 +521,8 @@ attempts.**
   `TestGeneration_RejectsTooSmallSMSBudgetBeforeCallingLLM`,
   `TestApprove_RevalidatesLimitsOnFrozenSnapshot`,
   `TestApprove_RevalidatesOnlyTheSelectedChannels` (integration), vitest
-  `ApprovalPanel opens the message edit when the frozen audience makes it too long`
+  `ApprovalPanel opens the message edit when the frozen audience makes it too long`,
+  vitest `ContentEditor opens the message edit the approval asks for, once`
 - Code: `internal/content/limits.go`, `internal/segment/compile.go` (the longest name),
   `internal/llm/prompts/content.go` (the two prompt forms), `internal/campaign/approve.go`
   (the check on the frozen snapshot)
@@ -536,7 +544,8 @@ attempts.**
   - Names are title-cased with Turkish rules: ayşe->Ayşe, ışıl->Işıl, ismail->İsmail,
     AYŞE NUR->Ayşe Nur, IŞIL->Işıl.
   - The longest name of an audience is found in SQL by `char_length(btrim(first_name))`
-    inside the count query (so NFR-SEC-06 keeps its two functions), then normalised in
+    inside the count query (so it stays inside NFR-SEC-06's listed functions), then
+    normalised in
     Go. Normalising can only shorten a name, except for the few letters whose title case
     is longer (such as ß -> Ss); a longer name that only such a letter makes the longest
     is not found (assumption: no such name in a Turkish audience).
@@ -779,6 +788,7 @@ attempts.**
   `TestEditContent_StaleBaseHashReturns409`,
   `TestEditContent_ParallelEditsWithSameBaseHashOnlyOneWins` (integration),
   `TestEditContent_RejectedAfterApproval`, `TestEditContent_MarksCopyEditedUntilRegenerated`,
+  `TestEditContent_RejectsCampaignWithoutCopy`,
   vitest `MessageEdit shows each problem under its field in the marketer's words`,
   vitest `ContentEditor asks before regenerating edited messages`
 - Code: `internal/campaign/edit.go`, `internal/content`, `web/src/components/MessageEdit.vue`,
@@ -905,7 +915,8 @@ attempts.**
   `TestShortLink_IgnoresTargetInQueryOrHeaders` (`/r/{code}?url=https://evil.com`,
   `?next=`, `Referer`), `TestShortLink_TargetHostIsAlwaysCampaignBaseURL`,
   `TestConfig_RejectsInvalidCampaignBaseURL`
-- Code: `internal/campaign/shortlink.go`, `internal/httpapi`
+- Code: `internal/campaign/shortlink.go`, `internal/campaign/approve.go` (`claimCode`
+  builds the stored target), `internal/httpapi`
 
 **FR-CNT-17 Generated copy keeps to cheap, plain characters (rule A, D-19).**
 - Why: one â, typographic quote or ₺ turns a whole SMS into UCS-2 (FR-CNT-10): a
@@ -957,7 +968,8 @@ attempts.**
     database trigger refuses a change to the brief, the rule or the copy of an approved
     campaign, so a bug in a later slice cannot either.
   - After approval the audience and content views show the frozen counts and count the
-    worst case with the frozen snapshot's longest name; nothing is counted live again.
+    worst case with the longest name among the frozen recipients, read now as the send
+    reads it (FR-SND-05); the audience is never counted live again.
   - A frozen total of 0 -> 422 `empty_audience`.
 - Tests: `TestApprove_RecordsHashesTimeChannelsAndCounts`,
   `TestApprove_RejectsWithoutValidatedContent`, `TestApprove_RejectsEmptyChannelSelection`,
@@ -976,6 +988,7 @@ attempts.**
   - A user who matches the rule only after approval is never added.
 - Tests: `TestApprove_FreezesAudienceAtApprovalTime`,
   `TestApprove_SnapshotAndQueueAreAtomic`,
+  `TestFreezeQuery_RunsTheCountsConditionsWithEveryValueBound`,
   `TestSend_UserMatchingAfterApprovalIsNotAdded` (integration)
 - Code: `internal/campaign/approve.go`, `internal/segment/compile.go` (`FreezeAudience`),
   `internal/queue` (slice 5)
@@ -989,7 +1002,8 @@ attempts.**
 - Tests: `TestApprove_ParallelRequestsWriteSnapshotOnceAndReturnSameApproval`,
   `TestApprove_RepeatWithSameHashReturnsSameApproval`,
   `TestApprove_StaleHashReturns409WithCurrentContent` (integration), vitest
-  `ApprovalPanel shows current content on 409`
+  `ApprovalPanel shows current content on 409`, vitest
+  `ApprovalPanel reloads when the campaign is no longer waiting for approval`
 - Code: `internal/campaign/approve.go`, `web/src/components/ApprovalPanel.vue`
 
 **FR-APR-04 Nothing is sent without approval.**
@@ -1013,8 +1027,10 @@ attempts.**
   - Exact equality is not required, because the rolling window moves continuously.
 - Tests: `TestApprove_LargerFrozenCountReturns409AndEnqueuesNothing`,
   `TestApprove_SmallerOrEqualFrozenCountPassesAndStoresBoth`, vitest
-  `ApprovalSummary asks again on audience_changed and shows both counts`
-- Code: `internal/campaign/approve.go`, `web/src/components/ApprovalSummary.vue`
+  `ApprovalSummary asks again on audience_changed and shows both counts`, vitest
+  `ApprovalPanel asks again with both counts when the audience grew`
+- Code: `internal/campaign/approve.go`, `web/src/components/ApprovalSummary.vue`,
+  `web/src/components/ApprovalPanel.vue`
 
 ### 6.5 Sending (FR-SND)
 **FR-SND-01 Postgres queue with SKIP LOCKED and leases, behind a `Queue` interface.**
@@ -1479,7 +1495,7 @@ attempts.**
   - No URL from the brief, the LLM or the request is ever fetched or redirected to.
 - Tests: `TestShortLink_IgnoresTargetInQueryOrHeaders`,
   `TestShortLink_TargetHostIsAlwaysCampaignBaseURL`
-- Code: `internal/campaign/shortlink.go`
+- Code: `internal/campaign/shortlink.go`, `internal/campaign/approve.go` (`claimCode`)
 
 **NFR-SEC-06 The SQL text handed to pgx is a constant (D-13).**
 - Why: gosec G201/G202 do not see pgx calls, so lint does not catch SQL built by

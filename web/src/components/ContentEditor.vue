@@ -97,6 +97,7 @@ if (hasContent) {
 }
 
 async function generate() {
+  openNow.value = null
   confirming.value = false
   justEdited.value = false
   conflict.value = ''
@@ -341,7 +342,8 @@ const conflict = shallowRef('')
 
 const isEdited = computed(() => justEdited.value || (edited && !(state.value.kind === 'validated')))
 
-function onSaved(campaign: Campaign) {
+/** Shows the campaign's copy as it is now: after a saved edit, or another tab's. */
+function showCopy(campaign: Campaign, note: string) {
   const rc = renderContext.value
   if (campaign.content && rc) {
     stored.value = {
@@ -352,8 +354,12 @@ function onSaved(campaign: Campaign) {
   }
   reset()
   justEdited.value = campaign.content_edited
-  conflict.value = ''
+  conflict.value = note
   emit('updated', campaign)
+}
+
+function onSaved(campaign: Campaign) {
+  showCopy(campaign, '')
 }
 
 function onConflict(campaign: Campaign, code: string) {
@@ -361,19 +367,21 @@ function onConflict(campaign: Campaign, code: string) {
     emit('reload')
     return
   }
-  const rc = renderContext.value
-  if (campaign.content && rc) {
-    stored.value = {
-      content: campaign.content,
-      content_hash: campaign.content_hash,
-      render_context: rc,
-    }
+  showCopy(
+    campaign,
+    'Mesajlar bu sırada başka bir yerde değişti. Değişikliğiniz kaydedilmedi; güncel hali gösteriliyor.',
+  )
+}
+
+// The edit the approval asked for opens once (the slice review's M1): when it closes, or
+// a new generation starts, it is spent, so a later remount of the messages does not
+// open it again with an old notice.
+const openNow = shallowRef(openEdit)
+function onEditing(open: boolean) {
+  editingMessage.value = open
+  if (!open) {
+    openNow.value = null
   }
-  reset()
-  justEdited.value = campaign.content_edited
-  conflict.value =
-    'Mesajlar bu sırada başka bir yerde değişti. Değişikliğiniz kaydedilmedi; güncel hali gösteriliyor.'
-  emit('updated', campaign)
 }
 
 function regenerate() {
@@ -483,10 +491,10 @@ const attemptsNote = computed(() => {
           ? { campaignId, copy: current.content, contentHash: current.hash }
           : null
       "
-      :open="openEdit"
+      :open="openNow"
       @saved="onSaved"
       @conflict="onConflict"
-      @editing="editingMessage = $event"
+      @editing="onEditing"
     />
 
     <div v-if="!running && !editingMessage" class="content-actions-block">

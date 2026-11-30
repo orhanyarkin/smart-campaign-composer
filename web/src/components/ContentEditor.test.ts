@@ -631,3 +631,57 @@ it('ContentEditor asks before regenerating edited messages', async () => {
   expect(fetchMock).toHaveBeenCalledTimes(2)
   expect(fetchMock.mock.calls[1]![0]).toBe('/api/campaigns/c1/content/generate')
 })
+
+// Covers: FR-CNT-03
+it('ContentEditor opens the message edit the approval asks for, once', async () => {
+  const stream = sse()
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string, init?: RequestInit) => {
+      if (url.endsWith('/content') && (init?.method ?? 'GET') === 'GET') {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ content: copy, content_hash: 'h1', render_context: renderContext }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        )
+      }
+      init?.signal?.addEventListener('abort', () => stream.error(init.signal?.reason))
+      return Promise.resolve(
+        new Response(stream.body, {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        }),
+      )
+    }),
+  )
+  const notice =
+    'Onay anında kitlede daha uzun bir isim çıktı. Hiçbir şey onaylanmadı. SMS bu isimle 163 karakter oluyor; 3 karakter kısaltın.'
+  mounted = mount(ContentEditor, {
+    props: {
+      campaignId: 'c1',
+      stageSeconds: 180,
+      hasContent: true,
+      openEdit: { channel: 'sms', notice },
+    },
+    attachTo: document.body,
+  })
+  const wrapper = mounted
+  await flushPromises()
+  // The SMS edit is open and has the focus, and it says why.
+  const field = wrapper.get('[aria-label="SMS"] textarea')
+  expect(document.activeElement).toBe(field.element)
+  expect(wrapper.text()).toContain(notice)
+
+  // Once closed it is spent: a new generation does not open it again, and "İptal" is there.
+  await button(wrapper, 'Vazgeç').trigger('click')
+  expect(wrapper.find('textarea').exists()).toBe(false)
+  await button(wrapper, 'Yeniden üret').trigger('click')
+  stream.send('attempt', attempt(1))
+  await flushPromises()
+  expect(hasButton(wrapper, 'İptal')).toBe(true)
+  stream.send('validated', { content: copy, content_hash: 'h2', attempts: 1, campaign: {} })
+  await flushPromises()
+  expect(wrapper.find('textarea').exists()).toBe(false)
+  expect(wrapper.text()).not.toContain(notice)
+})

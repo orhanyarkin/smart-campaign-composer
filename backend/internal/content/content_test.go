@@ -164,6 +164,12 @@ func TestContentValidate_AcceptsJoinerAndSelectorsInsideEmojiSequences(t *testin
 		man + tone + zwj + laptop,
 		"1" + vs16 + keycapMark,
 		"#" + keycapMark,
+		// Emoji outside the "Symbol, other" category, as a phone keyboard sends them.
+		string(rune(0x203C)) + vs16,
+		string(rune(0x2194)) + vs16,
+		string(rune(0x2139)) + vs16,
+		string(rune(0x3030)) + vs16,
+		string(rune(0x1F642)) + zwj + string(rune(0x2194)) + vs16,
 	} {
 		c := good()
 		c.SMS.Body = "{{first_name}}, %30 indirim " + emoji + " {{campaign_url}}"
@@ -584,7 +590,7 @@ func TestLimits_SinglePartBudgetCountsWorstCaseRenderInUnits(t *testing.T) {
 // Covers: FR-CNT-14
 func TestRender_AppendsLegalFooterToEverySMSAndEmail(t *testing.T) {
 	f := settings().Footer
-	m := RenderMessage(good(), "Ayşe", SampleLinks("http://localhost:8080", "https://shop.example.com"), f, "U")
+	m := RenderMessage(good(), "Ayşe", Links{SMS: ShortLink("http://localhost:8080", SampleCode), Email: CampaignURL("https://shop.example.com", SampleCode, "email")}, f, "U")
 	if !strings.HasSuffix(m.SMS, "\n"+f.SMS) {
 		t.Fatalf("SMS: %q", m.SMS)
 	}

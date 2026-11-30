@@ -385,7 +385,7 @@ order the work is done, what each slice closes, and when a slice counts as done.
   - 20 parallel approvals write one snapshot and all return the same approval.
   - A stale hash gets a 409, and the UI shows the current content.
   - `/r/{code}?url=https://evil.com` goes only to the stored link.
-  - The unsubscribe page revokes consent idempotently.
+  - The unsubscribe page asks, and its POST revokes consent idempotently.
   - The e2e test reaches "approved".
 - **Retires:** concurrency at the irreversible step.
 

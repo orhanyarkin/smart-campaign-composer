@@ -25,7 +25,8 @@ type RenderContext struct {
 	// LongestName is the audience's longest name; empty when the audience has none.
 	LongestName string `json:"longest_name"`
 	Fallback    string `json:"fallback"`
-	// Links hold sample links with the real lengths (SampleCode).
+	// The links: before approval samples of the real length (SampleCode), after it the
+	// campaign's own (NewRenderContextFor).
 	SMSLink   string `json:"sms_link"`
 	EmailLink string `json:"email_link"`
 	// The footers as they are appended: the SMS one with its newline, the email one

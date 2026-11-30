@@ -23,8 +23,12 @@ const (
 	// codeContentChanged: the copy the request was based on is no longer the current
 	// copy (FR-CNT-11, FR-APR-03).
 	codeContentChanged = "content_changed"
-	// codeCampaignApproved: the campaign was approved with other copy (FR-APR-03).
+	// codeCampaignApproved: the campaign was approved meanwhile (FR-APR-03, FR-CNT-11).
 	codeCampaignApproved = "campaign_approved"
+	// The states that cannot be approved yet (FR-APR-01, FR-AUD-05).
+	codeAudienceRequired = "audience_required"
+	codeAudienceBlocked  = "audience_blocked"
+	codeContentRequired  = "content_required"
 )
 
 // ConflictError is a request made on a campaign that changed meanwhile, in another tab
@@ -52,15 +56,15 @@ const editContentSQL = "UPDATE campaigns SET content = $3, content_hash = $4, co
 // a marketer may write a circumflex or an emoji, and the screen shows what it costs.
 // The worst case is counted as for the generated copy, with the audience's longest name
 // now. Copy that does not pass is an *InvalidContentError, and nothing is saved; copy
-// based on an older hash is a *ConflictError with the current campaign; after approval
-// it is ErrApproved. Saved copy is marked as edited until a new generation replaces it.
+// based on an older hash, or a campaign approved meanwhile, is a *ConflictError with the
+// current campaign. Saved copy is marked as edited until a new generation replaces it.
 func (s *Content) Edit(ctx context.Context, id, baseHash string, c content.Content) (Campaign, error) {
 	cur, err := Get(ctx, s.DB, id)
 	switch {
 	case err != nil:
 		return Campaign{}, err
 	case cur.Status == Approved || cur.Status == Sending || cur.Status == Completed:
-		return Campaign{}, ErrApproved
+		return Campaign{}, &ConflictError{Code: codeCampaignApproved, Campaign: cur}
 	case cur.Content == nil:
 		return Campaign{}, ErrContentRequired
 	case cur.ContentHash != baseHash:
@@ -90,7 +94,7 @@ func (s *Content) Edit(ctx context.Context, id, baseHash string, c content.Conte
 		case err != nil:
 			return Campaign{}, err
 		case now.Status == Approved || now.Status == Sending || now.Status == Completed:
-			return Campaign{}, ErrApproved
+			return Campaign{}, &ConflictError{Code: codeCampaignApproved, Campaign: now}
 		}
 		return Campaign{}, &ConflictError{Code: codeContentChanged, Campaign: now}
 	}

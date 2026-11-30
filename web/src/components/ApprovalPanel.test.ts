@@ -201,6 +201,58 @@ it('ApprovalPanel opens the message edit when the frozen audience makes it too l
 })
 
 // Covers: FR-APR-05
+it('ApprovalPanel asks again with both counts when the audience grew', async () => {
+  const bodies: Record<string, unknown>[] = []
+  serve((init) => {
+    bodies.push(JSON.parse(String(init?.body)))
+    return bodies.length === 1
+      ? json(409, {
+          code: 'audience_changed',
+          message: 'x',
+          details: {
+            preview_counts: { sms: 312, email: 280 },
+            frozen_counts: { sms: 318, email: 280 },
+            counted_at: '2026-11-30T14:07:00+03:00',
+          },
+        })
+      : json(500, { code: 'internal', message: 'x' })
+  })
+  const wrapper = await render([])
+  await button(wrapper, 'Onayla').trigger('click')
+  await flushPromises()
+
+  expect(wrapper.text()).toContain('Kitle onay anında yeniden sayıldı ve büyüdü.')
+  expect(wrapper.text()).toContain('Hiçbir şey onaylanmadı.')
+  const sms = wrapper.findAll('label.ui-checkbox')[0]!
+  expect(sms.text()).toContain('318')
+  expect(sms.text()).toContain('Gördüğünüz: 312 kişi.')
+  expect(wrapper.text()).toContain('14:07 itibarıyla, onay anında yeniden sayıldı.')
+  // The question replaces the usual actions until it is answered.
+  expect(wrapper.findAll('button').some((b) => b.text() === 'Onayla')).toBe(false)
+
+  // Approving again sends the counts the marketer has now seen.
+  await button(wrapper, 'Yeni sayılarla onayla').trigger('click')
+  await flushPromises()
+  expect(bodies[1]).toMatchObject({ preview_counts: { sms: 318, email: 280 } })
+})
+
+// Covers: FR-APR-03
+it('ApprovalPanel reloads when the campaign is no longer waiting for approval', async () => {
+  serve(() =>
+    json(409, {
+      code: 'content_required',
+      message: 'Önce mesajları üretin.',
+      details: { campaign: { ...campaignWith([]), status: 'audience_ready', content: null } },
+    }),
+  )
+  const wrapper = await render([])
+  await button(wrapper, 'Onayla').trigger('click')
+  await flushPromises()
+  expect(wrapper.emitted('reload')).toHaveLength(1)
+  expect(wrapper.emitted('approved')).toBeUndefined()
+})
+
+// Covers: FR-APR-05
 it('ApprovalSummary asks again on audience_changed and shows both counts', async () => {
   const wrapper = mount(ApprovalSummary, {
     props: {

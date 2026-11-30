@@ -180,10 +180,25 @@ func TestEditContent_RejectedAfterApproval(t *testing.T) {
 	h := newHarness(t, options{}, llmtest.Answer(sampleRule), llmtest.Answer(validCopy))
 	c := h.contentReady()
 	h.approved(c)
-	wantError(t, h.edit(c.ID, editBody(c.ContentHash, withSMS(t, "{{first_name}}, %30 indirim! {{campaign_url}}"))),
-		http.StatusConflict, "campaign_approved")
+	rec := h.edit(c.ID, editBody(c.ContentHash, withSMS(t, "{{first_name}}, %30 indirim! {{campaign_url}}")))
+	wantError(t, rec, http.StatusConflict, "campaign_approved")
+	// It carries the campaign as it is now, so the screen can show the approval.
+	if cur := errorDetails(t, rec)["campaign"].(map[string]any); cur["status"] != "approved" {
+		t.Errorf("409 details %v", cur)
+	}
 	if got := h.campaign(c.ID); got.ContentHash != c.ContentHash || got.ContentEdited {
 		t.Errorf("the approved copy changed: %+v", got)
+	}
+}
+
+// Covers: FR-CNT-11
+// A campaign with no checked copy has nothing to edit.
+func TestEditContent_RejectsCampaignWithoutCopy(t *testing.T) {
+	h := newHarness(t, options{}, llmtest.Answer(sampleRule))
+	c := h.readyCampaign()
+	wantError(t, h.edit(c.ID, editBody("x", copyOf(t, validCopy))), http.StatusConflict, "content_required")
+	if got := h.campaign(c.ID); got.Content != nil || got.Status != campaign.AudienceReady {
+		t.Errorf("the edit wrote copy into a campaign without one: %+v", got)
 	}
 }
 

@@ -60,10 +60,15 @@ const (
 const countPrefix = "SELECT count(*) FILTER (WHERE " + SMSFilter + "), count(*) FILTER (WHERE " + EmailFilter + "), " +
 	longestSMSName + ", " + longestEmailName + " FROM users u WHERE "
 
+// byNameLength ranks first names for the worst-case render (FR-CNT-03): the longest
+// trimmed name first, ties by the name, so the answer is stable. The count and the
+// freeze share it; the campaign package's frozen-audience query writes the same rule.
+const byNameLength = "ORDER BY char_length(btrim(u.first_name)) DESC, u.first_name"
+
 const (
 	// NULL for an empty audience; the scan makes that "".
-	longestSMSName   = "(array_agg(u.first_name ORDER BY char_length(btrim(u.first_name)) DESC, u.first_name) FILTER (WHERE " + SMSFilter + "))[1]"
-	longestEmailName = "(array_agg(u.first_name ORDER BY char_length(btrim(u.first_name)) DESC, u.first_name) FILTER (WHERE " + EmailFilter + "))[1]"
+	longestSMSName   = "(array_agg(u.first_name " + byNameLength + ") FILTER (WHERE " + SMSFilter + "))[1]"
+	longestEmailName = "(array_agg(u.first_name " + byNameLength + ") FILTER (WHERE " + EmailFilter + "))[1]"
 )
 
 // Query is a compiled rule: SQL text from the fragments above and its bound arguments.
@@ -103,8 +108,8 @@ const (
 		"WHERE ((ch.channel = 'sms' AND " + SMSFilter + ") OR (ch.channel = 'email' AND " + EmailFilter + ")) AND "
 	freezeSuffix = " RETURNING user_id, channel) " +
 		"SELECT count(*) FILTER (WHERE f.channel = 'sms'), count(*) FILTER (WHERE f.channel = 'email'), " +
-		"(array_agg(u.first_name ORDER BY char_length(btrim(u.first_name)) DESC, u.first_name) FILTER (WHERE f.channel = 'sms'))[1], " +
-		"(array_agg(u.first_name ORDER BY char_length(btrim(u.first_name)) DESC, u.first_name) FILTER (WHERE f.channel = 'email'))[1] " +
+		"(array_agg(u.first_name " + byNameLength + ") FILTER (WHERE f.channel = 'sms'))[1], " +
+		"(array_agg(u.first_name " + byNameLength + ") FILTER (WHERE f.channel = 'email'))[1] " +
 		"FROM frozen f JOIN users u ON u.id = f.user_id"
 	// freezeArgs is how many arguments come before the rule's.
 	freezeArgs = 3
@@ -243,9 +248,9 @@ type Querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// CountAudience counts r's audience per channel at now. It is the one function in the
-// application that hands pgx SQL which is not a constant: the compiled rule, built only
-// from the fragments in this file, with every value bound (NFR-SEC-06, D-13).
+// CountAudience counts r's audience per channel at now. It is one of the three
+// functions that may hand pgx SQL which is not a constant (NFR-SEC-06, D-13): the
+// compiled rule, built only from the fragments in this file, with every value bound.
 func CountAudience(ctx context.Context, db Querier, r Rule, now time.Time) (Counts, error) {
 	q, err := CountQuery(r, now)
 	if err != nil {
@@ -268,10 +273,9 @@ func CountAudience(ctx context.Context, db Querier, r Rule, now time.Time) (Coun
 // FreezeAudience writes r's audience at now, for channels, into the deliveries of
 // campaign id, and returns the frozen counts per channel with each channel's longest
 // first name among the frozen rows (FR-APR-02, FR-CNT-03). It runs inside the approval
-// transaction tx, so a failure later in the approval leaves no delivery behind. It is
-// the second function in the application that hands pgx SQL which is not a constant,
-// after CountAudience: the compiled rule inside a constant insert, every value bound
-// (NFR-SEC-06, D-13).
+// transaction tx, so a failure later in the approval leaves no delivery behind. Like
+// CountAudience it hands pgx SQL which is not a constant (NFR-SEC-06, D-13): the
+// compiled rule inside a constant insert, every value bound.
 func FreezeAudience(ctx context.Context, tx Querier, campaignID string, r Rule, channels []Channel, now time.Time) (Counts, error) {
 	q, err := FreezeQuery(r, campaignID, channels, now)
 	if err != nil {

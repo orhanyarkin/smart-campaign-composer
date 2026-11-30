@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"math/big"
 	"net/http"
 	"slices"
@@ -31,7 +30,6 @@ import (
 type Approvals struct {
 	DB       *pgxpool.Pool
 	Clock    clock.Clock
-	Logger   *slog.Logger
 	Settings content.Settings
 	// Zone formats the approval time for the screen (FR-AUD-08).
 	Zone *time.Location
@@ -211,12 +209,14 @@ func (s *Approvals) Approve(ctx context.Context, id string, req ApproveRequest) 
 		}
 		return a, c, nil
 	case Draft:
+		// A wrong state is a conflict like a stale hash: the answer carries the campaign
+		// as it is now, so the screen can show it (FR-APR-03).
 		if c.Rule == nil {
-			return Approval{}, Campaign{}, ErrAudienceRequired
+			return Approval{}, Campaign{}, &ConflictError{Code: codeAudienceRequired, Campaign: c}
 		}
-		return Approval{}, Campaign{}, ErrAudienceBlocked
+		return Approval{}, Campaign{}, &ConflictError{Code: codeAudienceBlocked, Campaign: c}
 	case AudienceReady:
-		return Approval{}, Campaign{}, ErrContentRequired
+		return Approval{}, Campaign{}, &ConflictError{Code: codeContentRequired, Campaign: c}
 	}
 	if c.ContentHash != req.ContentHash {
 		return Approval{}, Campaign{}, &ConflictError{Code: codeContentChanged, Campaign: c}
@@ -290,7 +290,9 @@ func (s *Approvals) recheck(c Campaign, channels []segment.Channel, longest segm
 		rc := content.NewRenderContext(s.Settings, name)
 		n := rc.Lengths(*c.Content)
 		for _, p := range content.Validate(*c.Content, content.Check{Brief: facts, Render: rc}) {
-			if fieldChannel(p.Field) == ch {
+			// Only the name changed since the copy passed every check, so only a length
+			// can fail now; anything else would not be about the frozen audience.
+			if fieldChannel(p.Field) == ch && p.Code == content.CodeTooLong {
 				problems = append(problems, p)
 			}
 		}
@@ -387,7 +389,8 @@ func loadApproval(ctx context.Context, q segment.Querier, id string, zone *time.
 	return a, nil
 }
 
-// Show returns the approval of campaign id; ErrNotFound before approval.
+// Show returns the approval of campaign id; ErrNoApproval before approval, ErrNotFound
+// for no such campaign.
 func (s *Approvals) Show(ctx context.Context, id string) (Approval, error) {
 	if !uuidText.MatchString(id) {
 		return Approval{}, ErrNotFound

@@ -209,6 +209,10 @@ async function doApprove() {
         break
       }
       case 'campaign_approved':
+      case 'audience_required':
+      case 'audience_blocked':
+      case 'content_required':
+        // Another tab changed the campaign: the page shows it as it is now (FR-APR-03).
         emit('reload')
         break
       case 'content_too_long':

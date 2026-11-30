@@ -47,8 +47,6 @@ export interface Preview {
   as_of?: string
   zone: string
   windows?: AudienceWindow[]
-  /** Set once approved: the counts are then the frozen ones, as of the approval. */
-  approval?: Approval
 }
 
 export type Channel = 'sms' | 'email'

@@ -173,11 +173,8 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	switch {
 	case errors.As(err, &conflict):
-		msg := "Mesajlar bu sırada başka bir yerde değişti."
-		if conflict.Code == codeCampaignApproved {
-			msg = "Kampanya bu sırada başka mesajlarla onaylandı."
-		}
-		httpapi.WriteError(w, http.StatusConflict, conflict.Code, msg, map[string]any{"campaign": a.withLimits(conflict.Campaign)})
+		httpapi.WriteError(w, http.StatusConflict, conflict.Code, conflictMessages[conflict.Code],
+			map[string]any{"campaign": a.withLimits(conflict.Campaign)})
 	case errors.As(err, &invalid):
 		httpapi.WriteError(w, http.StatusUnprocessableEntity, "invalid_content", "Mesajlar kurallara uymuyor; hiçbir şey kaydedilmedi.",
 			map[string]any{"errors": problemList(invalid.Problems)})
@@ -238,6 +235,15 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 			httpapi.InternalError(w, r, a.Logger, err)
 		}
 	}
+}
+
+// conflictMessages are the messages of the 409s that carry the campaign as it is now.
+var conflictMessages = map[string]string{
+	codeContentChanged:   "Mesajlar bu sırada başka bir yerde değişti.",
+	codeCampaignApproved: "Kampanya bu sırada onaylandı.",
+	codeAudienceRequired: "Önce kitleyi çıkarın.",
+	codeAudienceBlocked:  "Kitle, uygulamanın hedefleyemediği ölçütler içeriyor. Önce brief'i düzenleyin.",
+	codeContentRequired:  "Önce mesajları üretin.",
 }
 
 // withLimits fills the fields of a campaign that come from the configuration.

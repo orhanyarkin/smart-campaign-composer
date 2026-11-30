@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -210,21 +211,38 @@ func checkShape(c Content) []Problem {
 // 2026-11-30): the zero-width joiner of sequences like 👨‍👩‍👧, the text and emoji
 // variation selectors, the skin tones, and the keycap of 1️⃣.
 const (
-	zeroWidthJoiner = '‍'
-	textSelector    = '︎'
-	emojiSelector   = '️'
-	keycap          = '⃣'
+	zeroWidthJoiner = rune(0x200D)
+	textSelector    = rune(0xFE0E)
+	emojiSelector   = rune(0xFE0F)
+	keycap          = rune(0x20E3)
 	skinToneFirst   = rune(0x1F3FB)
 	skinToneLast    = rune(0x1F3FF)
 )
 
 func isSkinTone(r rune) bool { return r >= skinToneFirst && r <= skinToneLast }
 
-// isEmoji reports a symbol that can start or join an emoji sequence: every emoji a
-// sequence joins (people, hearts, flags, objects) is in Unicode's "Symbol, other"
-// category. It never holds a letter, a digit or a punctuation mark, so nothing a
-// joiner touches can be part of a word, a link or a number.
-func isEmoji(r rune) bool { return unicode.Is(unicode.So, r) }
+// emojiOutsideSo are the code points with the Emoji property that are not in Unicode's
+// "Symbol, other" category, apart from the keycap bases: Unicode emoji-data.txt 18.0.0
+// (https://www.unicode.org/Public/UCD/latest/ucd/emoji/emoji-data.txt, checked
+// 2026-11-30), compared with Go's category tables. A phone's emoji keyboard sends them
+// with the emoji selector ("‼️", "↔️").
+var emojiOutsideSo = []rune{
+	0x203C, 0x2049, // ‼ ⁉ (Po)
+	0x2139,                         // ℹ (Ll)
+	0x2194,                         // ↔ (Sm)
+	0x25FB, 0x25FC, 0x25FD, 0x25FE, // ◻ ◼ ◽ ◾ (Sm)
+	0x2934, 0x2935, // ⤴ ⤵ (Sm)
+	0x3030, 0x303D, // 〰 (Pd), 〽 (Po)
+}
+
+// isEmoji reports a symbol that can start or join an emoji sequence: nearly every emoji
+// (people, hearts, flags, objects) is in Unicode's "Symbol, other" category, and the
+// few that are not are listed. None is a letter of a word, a digit or a mark that
+// joins a link: "ℹ" is a letter only in name, and the link check reads it as one, so a
+// selector next to it cannot hide a domain.
+func isEmoji(r rune) bool {
+	return unicode.Is(unicode.So, r) || slices.Contains(emojiOutsideSo, r)
+}
 
 // invisibleOutsideEmoji reports a character the copy may not hold: a control character
 // other than \n, a format character (Cf), a line or paragraph separator; or an emoji

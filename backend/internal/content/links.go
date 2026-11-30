@@ -57,11 +57,6 @@ func UnsubscribeHeaders(publicBaseURL, token string) map[string]string {
 	}
 }
 
-// SampleLinks returns the per-channel links with the sample code.
-func SampleLinks(publicBaseURL, campaignBaseURL string) Links {
-	return Links{SMS: ShortLink(publicBaseURL, SampleCode), Email: CampaignURL(campaignBaseURL, SampleCode, "email")}
-}
-
 var (
 	schemeRe = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://`)
 	wwwRe    = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}])www\.`)
