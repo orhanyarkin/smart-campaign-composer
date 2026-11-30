@@ -353,6 +353,13 @@ results and its acceptance come from `ai-sessions/06b-eval`.
     `base_content_hash`, and a stale hash returns 409.
   - The approval row stores the content hash, rule hash, time, channels, and the preview
     and frozen counts.
+  - Added in slice 4 (the user's rule, 2026-11-30: what goes out is exactly what was
+    approved, and neither the copy nor the audience changes after approval):
+    - the approval row also stores the approved copy and rule themselves, read inside
+      the transaction, and the sender renders from it;
+    - a database trigger refuses a change to the brief, the rule or the copy of an
+      approved campaign, behind the API's 409s;
+    - after approval the screens show the frozen counts, never a live recount.
   - Only the approval transaction creates deliveries, and the worker claims only
     deliveries whose campaign has an approval row.
 - **Why:**
@@ -436,6 +443,13 @@ results and its acceptance come from `ai-sessions/06b-eval`.
     and MERSİS. Email: the sender identity and an unsubscribe link.
     - The LLM never writes it, and the UI cannot edit it.
     - The config values are obviously fake (A-39).
+    - The unsubscribe link asks before it acts (the user's decision, 2026-11-30, slice
+      4): a GET shows a page with one button, and its POST unsubscribes. The same POST
+      takes RFC 8058's one-click request, and every email carries the
+      `List-Unsubscribe` and `List-Unsubscribe-Post` headers. The first plan, a GET
+      that unsubscribed, was dropped: mail software and link scanners fetch links by
+      themselves, and Gmail and Yahoo ask bulk senders for the RFC 8058 form (SPEC
+      §13, FR-CNT-15).
   - In SMS, `{{campaign_url}}` renders as `/r/{code}`. It returns a 302 to the link
     stored on the campaign row and nowhere else.
   - The backend computes the copy budget per audience, with and without a link, and puts
