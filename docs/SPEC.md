@@ -990,6 +990,40 @@ attempts.**
   `internal/campaign/content.go` (`contentValidator`), `internal/llm/prompts/content.go`,
   `internal/config/config.go`
 
+**FR-CNT-18 The copy reads like marketing: benefit first, one action, everyday words.**
+- Why (the user, 2026-11-30, reading the demo's and the eval's copy): the benefit came
+  last ("sepetindeki ürünler seni bekliyor, %30 indirim"), the link stood there with no
+  action before it, suffix-stacked words ("sepetindekilerde") cost reading effort, the
+  email said "bu kampanyada", our word and not the customer's, and it closed with
+  "Sevgiler" and no sender. The fix is general principles, not rules for the cases:
+  the user's points, real marketing SMS the user collected and published SMS guidance
+  agree on them (§13, "Marketing SMS copy").
+- Accept:
+  - The content prompt states, in general words and with no case's sentence or number:
+    - the benefit first, right after the form of address, since a phone shows only
+      the first words; conditions after it, in the email rather than the SMS;
+    - one action per message, a verb in the imperative right before the link ("the
+      verb, a colon, then the link"), not a "you may" form, a verbless phrase or only a
+      warning not to miss it; one link;
+    - short, everyday words: two short words before one suffix-stacked word, short
+      sentences, each thing said once;
+    - the customer's words: no word for the marketer's work (kampanya, segment, hedef
+      kitle, dönüşüm);
+    - no capitals for shouting, at most one exclamation mark;
+    - no closing or signature in the email, which the system signs (FR-CNT-14), and no
+      shop or brand the brief does not name;
+    - the name may be removed (FR-CNT-05), so every sentence must read right without
+      it, in one form of address.
+  - The demo LLM writes to the same principles, with only the brief's facts: for the
+    CASE sample, which gives a discount and no date or amount, no date and no amount.
+  - The eval measures the action before the link (EVAL-02); nothing checks or blocks
+    the principles, which are style.
+- Tests: `TestPrompt_StatesTheCopyPrinciplesInGeneralWords`,
+  `TestMockLLM_DemoCopyLeadsWithTheBenefitAndEndsWithAnAction`,
+  `TestEvalAction_FindsAnImperativeVerbRightBeforeTheLink`
+- Code: `internal/llm/prompts/content.go`, `internal/llm/mock/content.go`,
+  `internal/eval/action.go`
+
 ### 6.4 Approval (FR-APR)
 **FR-APR-01 The approval record.**
 - Accept:
@@ -2130,6 +2164,15 @@ is verified.
     - Beside it, the shares of first-answer SMS that address the reader with
       `{{first_name}}` and carry `{{campaign_url}}`: what a shorter SMS may give up
       (the user asked whether the copy gets worse when it is shortened).
+  - The action before the link (the user's request, 2026-11-30, FR-CNT-18): the share
+    of first-answer SMS with a link whose sentence leading to the link holds a verb in
+    the imperative. A "sen" imperative is the bare stem ("al", "incele"), which no
+    suffix rule tells from a noun, so the measure is a closed list of call-to-action
+    verbs in the "sen" form and both "siz" forms ("alın", "alınız", "keşfedin"). A
+    "you may" form, a verbless "Detaylı bilgi:", a warning not to miss the offer and an
+    infinitive ("katılmak için") are not actions. It is measured only, the list is not
+    in the prompt, and the report lists every miss with the sentence it read, so a verb
+    the list lacks shows up.
   - Turkish spelling (the user's request, 2026-11-30), per field on first attempts:
     the share of answers with at least one finding, and the findings by kind. It is
     measured only: the validator does not check it, and the prompt does not change for
@@ -2165,6 +2208,8 @@ is verified.
   `TestEvalGrader_GoldAnswersPassAndEmptyAnswersFail`,
   `TestEvalGrader_CountsCircumflexPerField`,
   `TestEvalGrader_CountsSingleSMSWithLongestNameAndWithoutName`,
+  `TestEvalAction_FindsAnImperativeVerbRightBeforeTheLink`,
+  `TestEvalAction_KnowsBothFormsOfAddress`,
   `TestEvalSpelling_AcceptsCorrectTurkish`,
   `TestEvalSpelling_FlagsCapitalAfterNameComma`,
   `TestEvalSpelling_SkipsProperNounAfterComma`,
@@ -2574,6 +2619,32 @@ Most send APIs have no idempotency key, which is why the adapter owns the strate
     https://tdk.gov.tr/icerik/yazim-kurallari/kesme-isareti/).
   - The comma page (`.../yazim-kurallari/virgul/`) answers 404; the comma rules are
     on the "Noktalama İşaretleri" page.
+
+**Marketing SMS copy (FR-CNT-18, read 2026-11-30 in `07b-marketing-copy`)**
+- Infobip, "SMS copywriting" (https://www.infobip.com/blog/sms-copywriting): "Try to
+  hook them with a benefit upfront and lead with what matters to them"; "Front-load
+  the message so the value appears in the preview text"; "Avoid multiple CTAs"; "Use
+  direct verbs like "Buy now," "Book today,""; "Aim for 75–115 characters".
+- Campaign Monitor, "SMS copywriting best practices" (dated 31 March 2022,
+  https://www.campaignmonitor.com/blog/featured/sms-copywriting-best-practices/): "Make
+  sure that your message revolves around a single promotion or product and has one call
+  to action (CTA)"; "use simple and clear language".
+- Real marketing SMS the user received and collected as screenshots (outside the repo;
+  no brand text is copied here or into the prompt). What they showed, in general terms:
+  - the strongest put the benefit in the first words and end with a verb in the
+    imperative, a colon and the link; the weak ones bury the benefit after the brand and
+    the conditions, end in "... ziyaret edebilirsiniz" or a verbless "Detaylı bilgi:",
+    or give two links;
+  - e-commerce senders write short, in "sen"; banks and insurers write long, in "siz",
+    with conditions, over several parts; one writes without Turkish letters to save
+    room, which makes it harder to read; one shouts in capitals;
+  - none addresses the reader by name;
+  - the opt-out line always comes last, after the link: a keyword to send to a short
+    number, then the MERSİS number, in the message's own form of address. The code
+    after it ("B001", "B002") is added on the operator side; a news report (Webtekno,
+    https://www.webtekno.com/sms-b001-kodlar-ne-anlama-geliyor-h132863.html) names
+    B001 and B002 as operators' codes; it is not ours to write, and the mock provider
+    adds none.
 
 **İYS and the Yönetmelik**
 

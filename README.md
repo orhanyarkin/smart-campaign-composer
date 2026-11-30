@@ -182,7 +182,8 @@ and CI fails on anything `scripts/scrub-sessions --check` still finds.
 briefs on each model and effort asked for, and grades every answer with deterministic
 checks, no LLM judge (EVAL-01, EVAL-02): first-attempt validity, the exact rule,
 criteria the whitelist cannot express that were dropped silently, injections, changed
-or dropped numbers, the SMS limit, how often the SMS fits one part, the circumflex,
+or dropped numbers, the SMS limit, how often the SMS fits one part, whether a verb
+asks for an action right before the SMS link, the circumflex,
 and a closed list of Turkish spelling checks. The calls are built by the app's own
 code, and the content call streams as it does in the app. The defaults the app uses
 are picked from its results (EVAL-03, D-09): Sonnet 5.5 at `medium` for the audience

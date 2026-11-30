@@ -71,6 +71,10 @@ type ContentGrade struct {
 	// {{first_name}}, and carries {{campaign_url}}.
 	SMSName bool
 	SMSLink bool
+	// ActionBeforeLink: the first answer's SMS asks for an action with a verb right
+	// before its link (ActionBeforeLink); ActionLead is the sentence it read.
+	ActionBeforeLink bool
+	ActionLead       string
 	// Spelling findings of the first answer, per field.
 	Spelling map[string][]Finding
 	Attempts int
@@ -288,6 +292,7 @@ func (g grader) content(c Call, cs Case) ContentGrade {
 	gr.PartsNoName = content.CountSMS(g.env.longest.RenderFor(copyText, "").SMS).Parts
 	gr.SMSName = strings.Contains(copyText.SMS.Body, content.VarFirstName)
 	gr.SMSLink = strings.Contains(copyText.SMS.Body, content.VarCampaignURL)
+	gr.ActionBeforeLink, gr.ActionLead = ActionBeforeLink(copyText.SMS.Body)
 	return gr
 }
 

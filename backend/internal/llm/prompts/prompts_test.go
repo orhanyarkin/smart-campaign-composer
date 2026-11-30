@@ -148,6 +148,35 @@ func TestPrompt_WrapsBriefAsDelimitedData(t *testing.T) {
 	}
 }
 
+// The copy principles are general (the user's rule, 2026-11-30): each is stated, the
+// name's removal is explained, and the section carries no number or percent sign that
+// a case could have put there, nor the verb list the eval measures with.
+//
+// Covers: FR-CNT-18, FR-CNT-05
+func TestPrompt_StatesTheCopyPrinciplesInGeneralWords(t *testing.T) {
+	prefix := prompts.ContentPrefixFor(prompts.FormOnePart)
+	for _, principle := range []string{
+		"The benefit first.", "One action.", "a verb in the imperative right before {{campaign_url}}",
+		"Short, everyday words.", "The customer's words, not the marketer's.", "kampanya",
+		"No shouting", "The email has no closing and no signature",
+		"A recipient without a first name gets the message without the form of address",
+	} {
+		if !strings.Contains(prefix, principle) {
+			t.Errorf("the content prompt does not state %q", principle)
+		}
+	}
+	_, section, _ := strings.Cut(prefix, "How it should read")
+	section, _, _ = strings.Cut(section, "Variables")
+	if section == "" || strings.ContainsAny(section, "0123456789%") {
+		t.Errorf("the principles hold a number or are missing:\n%s", section)
+	}
+	for _, verb := range []string{"Hemen al", "İncele", "Keşfet", "tamamla"} {
+		if strings.Contains(prefix, verb) {
+			t.Errorf("the prompt names the verb %q; it must state the principle only", verb)
+		}
+	}
+}
+
 // Covers: FR-LLM-02
 func TestPrompt_ContainsNoUserRecordData(t *testing.T) {
 	// The prompt builders take only the brief and the catalog, so no user record can

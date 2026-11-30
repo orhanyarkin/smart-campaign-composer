@@ -60,9 +60,10 @@ test('marketer runs sample brief to completed dashboard', async ({ page }) => {
   // typing, and the backend checks the save again.
   const sms = page.getByRole('region', { name: 'SMS', exact: true })
   await page.getByRole('button', { name: 'Adı kayıtlı olmayana' }).click()
-  // A recipient without a name gets the copy without the address (D-23).
+  // A recipient without a name gets the copy without the address, its next word a
+  // capital (D-23).
   await expect(sms).not.toContainText('Şükriye')
-  await expect(sms).toContainText('%30 indirim')
+  await expect(sms).toContainText('Sepetinde %30 indirim seni bekliyor. Hemen al:')
   await sms.getByRole('button', { name: 'Düzenle' }).click()
   const field = sms.getByLabel('Metin')
   await expect(field).toBeFocused()
@@ -100,16 +101,16 @@ test('marketer runs sample brief to completed dashboard', async ({ page }) => {
 })
 
 // The copy the demo LLM writes for the sample brief, validated: approval opens. The SMS
-// shows as the seed's longest name gets it, and says it goes out as two messages (the
-// first case of src/testdata/limits_vectors.json), not a "152 / 160" that looks like one.
+// shows as the seed's longest name gets it: the benefit right after the name, an action
+// before the link, and only the brief's facts (FR-CNT-18). The app sends the one-part
+// prompt, so it goes out as one message even with that name.
 async function expectSampleContent(page: Page) {
   const sms = page.getByRole('region', { name: 'SMS', exact: true })
-  await expect(sms).toContainText('Şükriye Gülçiçek Ayşegül Özlem, ')
-  await expect(sms).toContainText('%30 indirim')
-  await expect(sms).not.toContainText('{{')
-  await expect(sms.getByTestId('sms-parts')).toHaveText(
-    'Kişi başına en fazla 2 SMS olarak gidecek.',
+  await expect(sms).toContainText(
+    'Şükriye Gülçiçek Ayşegül Özlem, sepetinde %30 indirim seni bekliyor. Hemen al:',
   )
+  await expect(sms).not.toContainText('{{')
+  await expect(sms.getByTestId('sms-parts')).toHaveText('1 SMS olarak gidecek.')
   await expect(page.getByText('Kontrolden geçti', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Onaya geç' })).toBeEnabled()
 }
