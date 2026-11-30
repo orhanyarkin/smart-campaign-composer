@@ -43,9 +43,17 @@ type Settings struct {
 }
 
 // NewRenderContext builds the worst-case context for an audience whose longest first
-// name is longestName (raw, as stored).
+// name is longestName (raw, as stored), with the sample code: before approval the
+// campaign has none yet.
 func NewRenderContext(s Settings, longestName string) RenderContext {
-	links := SampleLinks(s.PublicBaseURL, s.CampaignBaseURL)
+	return NewRenderContextFor(s, longestName, SampleCode)
+}
+
+// NewRenderContextFor builds it with the campaign's own code, which approval made: the
+// links are then the ones that go out. The unsubscribe link keeps the sample token,
+// since every recipient has their own.
+func NewRenderContextFor(s Settings, longestName, code string) RenderContext {
+	links := Links{SMS: ShortLink(s.PublicBaseURL, code), Email: CampaignURL(s.CampaignBaseURL, code, "email")}
 	name := ""
 	if longestName != "" {
 		name = NormalizeName(longestName, s.Fallback)

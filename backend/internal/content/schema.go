@@ -185,7 +185,8 @@ func stringValue(dec *json.Decoder, dst *string) error {
 // character is refused, and so are the invisible format characters (unicode.Cf: the
 // bidirectional controls, which can make text read differently from what it is, and the
 // zero-width spaces and soft hyphen, which can hide a suffix, a link or a number from
-// the other checks) and the line and paragraph separators.
+// the other checks) and the line and paragraph separators. The emoji joiner and
+// selectors are accepted only where an emoji sequence needs them (invisibleOutsideEmoji).
 func checkShape(c Content) []Problem {
 	var out []Problem
 	for _, f := range Fields {
@@ -198,13 +199,99 @@ func checkShape(c Content) []Problem {
 			out = append(out, Problem{f, CodeMultilineSubject, "tek satır olmalı"})
 			continue
 		}
-		if strings.ContainsFunc(text, forbiddenControl) {
+		if invisibleOutsideEmoji(text) {
 			out = append(out, Problem{f, CodeControlCharacter, "kontrol ya da görünmez biçim karakteri içeremez; yalnızca satır sonu (\\n) kullanılabilir"})
 		}
 	}
 	return out
 }
 
-func forbiddenControl(r rune) bool {
-	return r != '\n' && (unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp))
+// The characters that build emoji sequences (FR-CNT-01, the user's decision 5A,
+// 2026-11-30): the zero-width joiner of sequences like 👨‍👩‍👧, the text and emoji
+// variation selectors, the skin tones, and the keycap of 1️⃣.
+const (
+	zeroWidthJoiner = '‍'
+	textSelector    = '︎'
+	emojiSelector   = '️'
+	keycap          = '⃣'
+	skinToneFirst   = rune(0x1F3FB)
+	skinToneLast    = rune(0x1F3FF)
+)
+
+func isSkinTone(r rune) bool { return r >= skinToneFirst && r <= skinToneLast }
+
+// isEmoji reports a symbol that can start or join an emoji sequence: every emoji a
+// sequence joins (people, hearts, flags, objects) is in Unicode's "Symbol, other"
+// category. It never holds a letter, a digit or a punctuation mark, so nothing a
+// joiner touches can be part of a word, a link or a number.
+func isEmoji(r rune) bool { return unicode.Is(unicode.So, r) }
+
+// invisibleOutsideEmoji reports a character the copy may not hold: a control character
+// other than \n, a format character (Cf), a line or paragraph separator; or an emoji
+// joiner, selector or skin tone outside an emoji sequence. The joiner is accepted only
+// between two emoji, each with its selector or skin tone; a selector or a skin tone only
+// right after an emoji; the keycap only after a digit, # or *, with or without the emoji
+// selector between them. Anywhere else each could hide a suffix, a link or a number from
+// the other checks. The zero-width non-joiner U+200C stays refused, as Cf.
+func invisibleOutsideEmoji(text string) bool {
+	rs := []rune(text)
+	for i, r := range rs {
+		switch {
+		case r == '\n':
+		case r == zeroWidthJoiner:
+			if !emojiBefore(rs, i) || i+1 >= len(rs) || !isEmoji(rs[i+1]) {
+				return true
+			}
+		case r == textSelector || r == emojiSelector:
+			if !selectorAllowed(rs, i) {
+				return true
+			}
+		case isSkinTone(r):
+			if i == 0 || !isEmoji(rs[i-1]) {
+				return true
+			}
+		case r == keycap:
+			if !keycapAllowed(rs, i) {
+				return true
+			}
+		case unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp):
+			return true
+		}
+	}
+	return false
+}
+
+// emojiBefore reports an emoji right before rs[i], past its selector and skin tone.
+func emojiBefore(rs []rune, i int) bool {
+	j := i - 1
+	for j >= 0 && (rs[j] == emojiSelector || rs[j] == textSelector || isSkinTone(rs[j])) {
+		j--
+	}
+	return j >= 0 && isEmoji(rs[j])
+}
+
+func isKeycapBase(r rune) bool { return r >= '0' && r <= '9' || r == '#' || r == '*' }
+
+// selectorAllowed reports a variation selector at rs[i] right after an emoji, or the
+// emoji selector between a keycap's base and its keycap (1️⃣).
+func selectorAllowed(rs []rune, i int) bool {
+	switch {
+	case i == 0:
+		return false
+	case isEmoji(rs[i-1]):
+		return true
+	}
+	return rs[i] == emojiSelector && i+1 < len(rs) && rs[i+1] == keycap && isKeycapBase(rs[i-1])
+}
+
+// keycapAllowed reports the keycap at rs[i] after its base, with or without the emoji
+// selector between them.
+func keycapAllowed(rs []rune, i int) bool {
+	switch {
+	case i > 0 && isKeycapBase(rs[i-1]):
+		return true
+	case i > 1 && rs[i-1] == emojiSelector && isKeycapBase(rs[i-2]):
+		return true
+	}
+	return false
 }

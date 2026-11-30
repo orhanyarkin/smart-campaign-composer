@@ -384,7 +384,7 @@ func TestConfig_RejectsLocalDevDatabasePasswordInProduction(t *testing.T) {
 		t.Errorf("error echoes the password: %v", err)
 	}
 
-	if _, err := Load(envMap(with(minimalEnv(), "APP_ENV", "production"))); err != nil {
+	if _, err := Load(envMap(with(minimalEnv(), "APP_ENV", "production", "PUBLIC_BASE_URL", "https://kampanya.example.com"))); err != nil {
 		t.Errorf("APP_ENV=production with a real password failed: %v", err)
 	}
 }

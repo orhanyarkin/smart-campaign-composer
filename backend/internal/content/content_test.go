@@ -138,6 +138,101 @@ func TestContentValidate_RejectsControlCharacters(t *testing.T) {
 	}
 }
 
+// The pieces of emoji sequences, written as code points: an editor shows the joiner and
+// the selectors as nothing.
+var (
+	zwj, zwnj        = string(rune(0x200D)), string(rune(0x200C))
+	vs15, vs16       = string(rune(0xFE0E)), string(rune(0xFE0F))
+	tone, keycapMark = string(rune(0x1F3FD)), string(rune(0x20E3))
+	heart            = string(rune(0x2764))
+	man, woman       = string(rune(0x1F468)), string(rune(0x1F469))
+)
+
+// Covers: FR-CNT-01
+// A marketer may type emoji (the user's decision 5A, 2026-11-30): a family joined by
+// zero-width joiners, a heart with its selector, a flag sequence, skin tones, keycaps.
+func TestContentValidate_AcceptsJoinerAndSelectorsInsideEmojiSequences(t *testing.T) {
+	girl, fire, flag, rainbow := string(rune(0x1F467)), string(rune(0x1F525)), string(rune(0x1F3F3)), string(rune(0x1F308))
+	thumbs, laptop := string(rune(0x1F44D)), string(rune(0x1F4BB))
+	for _, emoji := range []string{
+		man + zwj + woman + zwj + girl,
+		heart + vs16,
+		heart + vs15,
+		heart + vs16 + zwj + fire,
+		flag + vs16 + zwj + rainbow,
+		thumbs + tone,
+		man + tone + zwj + laptop,
+		"1" + vs16 + keycapMark,
+		"#" + keycapMark,
+	} {
+		c := good()
+		c.SMS.Body = "{{first_name}}, %30 indirim " + emoji + " {{campaign_url}}"
+		c.Email.Body = "Merhaba {{first_name}} " + emoji + "\n\n%30 indirim seni bekliyor: {{campaign_url}}"
+		if got := problemsOf(t, c, check("")); len(got) != 0 {
+			t.Errorf("%+q: %v", emoji, got)
+		}
+	}
+}
+
+// Covers: FR-CNT-01
+// Outside an emoji sequence the joiner and the selectors are invisible characters that
+// could hide a suffix after the name, a link or a number, so each is refused there. The
+// zero-width non-joiner is refused everywhere.
+func TestContentValidate_RejectsJoinerOrSelectorOutsideEmojiSequences(t *testing.T) {
+	for _, body := range []string{
+		"{{first_name}}" + zwj + "'nin sepeti",
+		"evil" + zwj + ".com",
+		"%3" + zwj + "0",
+		heart + zwj + " indirim",
+		"indirim " + zwj + heart,
+		heart + zwj,
+		"indirim" + vs16,
+		"{{first_name}}" + vs15,
+		"Ayşe" + tone,
+		"a" + keycapMark,
+		heart + zwnj + heart,
+	} {
+		c := good()
+		c.Email.Body = "Merhaba, " + body + " %30 indirim: {{campaign_url}}"
+		mustProblem(t, c, check(""), FieldEmailBody, "görünmez biçim karakteri")
+	}
+}
+
+// Covers: FR-CNT-01, FR-CNT-06
+// A combining mark draws nothing of its own between two letters, so it cannot hide a
+// domain from the link check; a decomposed Turkish letter in a word is still no link.
+func TestContentValidate_RejectsMarksThatSplitALink(t *testing.T) {
+	for _, mark := range []rune{0x0301, 0x0327, 0xFE0F, 0x20E3} {
+		c := good()
+		c.Email.Body = "Detaylar: evil" + string(mark) + ".com %30 indirim"
+		mustProblem(t, c, check(""), FieldEmailBody, "bağlantı")
+	}
+	c := good()
+	c.Email.Body = "Kis" + string(rune(0x0327)) + " fırsatı başladı. %30 indirim: {{campaign_url}}"
+	if got := problemsOf(t, c, check("")); len(got) != 0 {
+		t.Fatalf("a decomposed ş: %v", got)
+	}
+}
+
+// Covers: FR-CNT-15
+// RFC 8058 §3.1: the link in angle brackets, one HTTPS URI and nothing else, and the
+// one-click key/value pair exactly.
+func TestUnsubscribeHeaders_FollowRFC8058(t *testing.T) {
+	got := UnsubscribeHeaders("https://ex.co", "AbCdEfGhIjKlMnOpQrStUv")
+	want := map[string]string{
+		"List-Unsubscribe":      "<https://ex.co/api/unsubscribe/AbCdEfGhIjKlMnOpQrStUv>",
+		"List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("headers %v, want %v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s: %q, want %q", k, got[k], v)
+		}
+	}
+}
+
 // Covers: FR-CNT-01, FR-CNT-02, FR-CNT-06, FR-CNT-07
 func TestContentValidate_AcceptsWellFormedContent(t *testing.T) {
 	if got := problemsOf(t, good(), check("Ayşe")); len(got) != 0 {

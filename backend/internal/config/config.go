@@ -252,6 +252,11 @@ func Load(lookup Lookup) (Config, error) {
 	if cfg.AppEnv == EnvProduction && cfg.Postgres.Password.Reveal() == LocalDevDatabasePassword {
 		r.fail("POSTGRES_PASSWORD is the local development default, which is refused when APP_ENV=production; set a real password")
 	}
+	// Every email names the unsubscribe link in its List-Unsubscribe header, and RFC 8058
+	// §3.1 asks for one HTTPS URI there (FR-CNT-15).
+	if cfg.AppEnv == EnvProduction && !strings.HasPrefix(cfg.Content.PublicBaseURL, "https://") {
+		r.fail("PUBLIC_BASE_URL=%q must be https when APP_ENV=production: the one-click unsubscribe header needs an HTTPS link (RFC 8058)", cfg.Content.PublicBaseURL)
+	}
 
 	if err := errors.Join(r.errs...); err != nil {
 		return Config{}, fmt.Errorf("invalid configuration: %w", err)
