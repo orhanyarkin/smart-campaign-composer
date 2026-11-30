@@ -2,6 +2,7 @@ package eval
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -106,19 +107,9 @@ func (p Prices) cheapestFirst(models []string) []string {
 	slices.SortStableFunc(out, func(a, b string) int {
 		pa, pb := p.Models[a], p.Models[b]
 		if pa.Output != pb.Output {
-			return cmpFloat(pa.Output, pb.Output)
+			return cmp.Compare(pa.Output, pb.Output)
 		}
-		return cmpFloat(pa.Input, pb.Input)
+		return cmp.Compare(pa.Input, pb.Input)
 	})
 	return out
-}
-
-func cmpFloat(a, b float64) int {
-	switch {
-	case a < b:
-		return -1
-	case a > b:
-		return 1
-	}
-	return 0
 }

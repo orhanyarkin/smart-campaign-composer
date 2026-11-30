@@ -393,8 +393,10 @@ func isUnbilled(err error) bool {
 	return ok
 }
 
-// inputTokens over-counts a request's input for its ceiling: two bytes per token,
-// where Turkish and English text run at about three to four.
+// inputTokens estimates a request's input for its ceiling at two bytes per token. The
+// estimate is meant to be a high one: Turkish and English text are thought to run at
+// about three to four bytes per token (assumption, no source). Nothing here measures
+// it, so the ceiling is only as high as that assumption holds.
 func inputTokens(req llm.Request) int64 { return int64(len(req.Prefix)+len(req.Data)) / 2 }
 
 func (c *cappedClient) reached() bool {

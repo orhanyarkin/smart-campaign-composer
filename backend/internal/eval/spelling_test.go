@@ -75,6 +75,17 @@ func TestEvalSpelling_FlagsCapitalAfterCommaMidSentence(t *testing.T) {
 }
 
 // Covers: EVAL-02
+func TestEvalSpelling_FlagsCapitalAfterTheCommaOfACampaignLinkOrAWrittenLink(t *testing.T) {
+	// EVAL-02 exempts only the name's comma, which check (a) covers: the comma after
+	// {{campaign_url}}, or after a link the copy writes itself, is any other comma.
+	check(t, "Linke bak {{campaign_url}}, Hemen al.", eval.SpellCapitalAfterComma)
+	check(t, "Bak: https://shop.example.com/c/x, Hemen al.", eval.SpellCapitalAfterComma)
+	check(t, "Linke bak {{campaign_url}}, hemen al.")
+	// The name's comma stays (a)'s alone, and is not counted twice.
+	check(t, "{{first_name}}, Hemen al.", eval.SpellCapitalAfterName)
+}
+
+// Covers: EVAL-02
 func TestEvalSpelling_FlagsLowercaseSentenceStart(t *testing.T) {
 	check(t, "indirim başladı.", eval.SpellLowercaseStart)
 	check(t, "İndirim başladı. sepetini unutma!", eval.SpellLowercaseStart)

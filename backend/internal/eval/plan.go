@@ -102,7 +102,7 @@ func NewPlan(o Options, all []Case, prices Prices) (Plan, error) {
 	}
 	for _, f := range o.Forms {
 		if !slices.Contains(prompts.ContentForms, f) {
-			errs = append(errs, fmt.Errorf("SMS_PROMPT has %q; use %s", f, joinForms(prompts.ContentForms)))
+			errs = append(errs, fmt.Errorf("SMS_PROMPT has %q; use %s", f, join(prompts.ContentForms, " or ")))
 		}
 	}
 	for _, m := range o.Models {
@@ -180,10 +180,22 @@ func dedupe[T comparable](in []T) []T {
 	return out
 }
 
-func joinForms(forms []prompts.ContentForm) string {
-	s := make([]string, len(forms))
-	for i, f := range forms {
-		s[i] = string(f)
+// join writes values of a string type with sep between them.
+func join[T ~string](values []T, sep string) string {
+	s := make([]string, len(values))
+	for i, v := range values {
+		s[i] = string(v)
 	}
-	return strings.Join(s, " or ")
+	return strings.Join(s, sep)
+}
+
+// variables writes the make variables of a run as one line, for the report and the
+// ledger. The report also names REPEAT, which the ledger leaves out.
+func variables(o Options, withRepeat bool) string {
+	s := fmt.Sprintf("MODELS=%q EFFORTS=%q CASES=%s CALLS=%q SMS_PROMPT=%q",
+		strings.Join(o.Models, " "), strings.Join(o.Efforts, " "), o.Cases, join(o.Calls, " "), join(o.Forms, " "))
+	if withRepeat {
+		s += fmt.Sprintf(" REPEAT=%d", o.Repeat)
+	}
+	return s + fmt.Sprintf(" EVAL_MAX_USD=%g", o.MaxUSD)
 }

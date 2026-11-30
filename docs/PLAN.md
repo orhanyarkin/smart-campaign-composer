@@ -322,12 +322,12 @@ order the work is done, what each slice closes, and when a slice counts as done.
 - **The user runs** (this spends the user's money and needs the key, so Claude does
   not run it; Claude prepares each command and its estimate):
   - the key of the project's own workspace goes into `.env`;
-  - the sample run, then the decisions it settles (prompt form, A-41 latency
-    thresholds, phase 1's cap);
-  - phase 1 with the chosen prompt form;
+  - the sample run, then the decisions it settles (the A-41 gates and latency
+    thresholds, phase 1's cap, and running both prompt forms in phase 1);
+  - phase 1 with both prompt forms, from which the user picks the form;
   - then phase 2 for each call's winner, that call only.
   - The budget is $110 of credit with a $20 monthly limit; the caps per run add up to
-    $16 (A-42). Real time, not batches (D-22).
+    $14.20 (A-42). Real time, not batches (D-22).
 - **Closes:** EVAL-01, EVAL-02, EVAL-03.
 - **Done when:**
   - `eval/results/` holds every run's record, report and ledger row, committed.

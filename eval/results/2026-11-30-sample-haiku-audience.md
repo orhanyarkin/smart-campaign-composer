@@ -24,11 +24,11 @@ Within one config the calls run back to back, so the first writes the cached pre
 
 ## A-41 gates
 
-Zero silently dropped criteria (audience), zero changed numbers (content), and first-attempt validity of at least 90%. The latency thresholds are set from the sample run before phase 1 (A-41), so latency is shown above, not judged here.
+Audience: zero silently dropped criteria, an exact final rule that blocks no campaign for nothing on at least 95% of the briefs, first-attempt validity of at least 90%, and stage p95 at most 5 s. Content: zero changed numbers, first-attempt validity of at least 90%, and p95 to the first text at most 10 s. The first-attempt and exact-rule rates in this table are of every call asked, so a call that got no answer counts as a miss (the tables above count it apart), and a call the cap stopped fails the config. Phase 1: among the configs that pass, quality picks (audience: the exact final rule with no false block; content: one SMS with the name kept, then first-attempt validity), and cost breaks a tie; the user picks the prompt form. Phase 2: the lowest effort that passes and keeps the quality its model had in phase 1 (D-09).
 
-| Config | Dropped criteria | Changed numbers | First valid | Passes |
-|---|---|---|---|---|
-| audience claude-haiku-5-5 medium | 0 | - | 100% (26/26) | yes |
+| Config | Dropped criteria | Changed numbers | First valid | Exact final rule, no false block | One SMS with the name | Latency p95 (limit) | Passes |
+|---|---|---|---|---|---|---|---|
+| audience claude-haiku-5-5 medium | 0 | - | 100% (26/26) | 85% (22/26) | - | 4.2 s (5.0 s) | no |
 
 ## Findings to spot-check
 

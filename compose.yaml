@@ -5,7 +5,7 @@ name: scc
 
 # Settings shared by the backend processes. Each process gets only what it uses: the
 # database settings go to the processes that talk to the database, and the LLM settings
-# only to the api.
+# only to the api and the eval.
 x-base-env: &base-env
   APP_ENV: ${APP_ENV:-local}
   LOG_LEVEL: ${LOG_LEVEL:-info}

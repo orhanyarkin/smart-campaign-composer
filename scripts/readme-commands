@@ -188,22 +188,39 @@ is_clone_block() {
 
 # needs_real_key JOINED: every command (not a comment) runs `make eval`, uses
 # ANTHROPIC_API_KEY, sets LLM_PROVIDER=anthropic, or creates or edits .env (not
-# .env.example), and there is at least one. A comment that only mentions the key does
-# not count, or any block could be skipped by adding one. One ordinary command makes the
-# block one that CI must run, so a skipped key block cannot hide it (the S0 review,
-# tightened in S3 with the README's eval block).
+# .env.example), and there is at least one. Commands are split at &&, || and ; as
+# is_clone_block splits them, and a pipe or a command substitution rejects the block,
+# so `make eval && make test` cannot hide `make test`. A comment that only mentions the
+# key does not count, or any block could be skipped by adding one. One ordinary command
+# makes the block one that CI must run (the S0 review, tightened in S3).
 needs_real_key() {
-  local l commands=0
+  local l seg commands=0
   while IFS= read -r l; do
     trim_to l "$l"
     if [[ -z "$l" || "$l" == '#'* ]]; then
       continue
     fi
-    if [[ "$l" != *ANTHROPIC_API_KEY* && ! "$l" =~ $re_make_eval && ! "$l" =~ $re_llm_anthropic &&
-      ! "$l" =~ $re_dot_env ]]; then
+    # shellcheck disable=SC2016 # the literal text "$(" is what is searched for
+    if [[ "$l" == *'$('* || "$l" == *'`'* ]]; then
       return 1
     fi
-    commands=$((commands + 1))
+    l="${l//&&/$'\n'}"
+    l="${l//||/$'\n'}"
+    l="${l//;/$'\n'}"
+    if [[ "$l" == *'|'* ]]; then
+      return 1
+    fi
+    while IFS= read -r seg; do
+      trim_to seg "$seg"
+      if [[ -z "$seg" ]]; then
+        continue
+      fi
+      if [[ "$seg" != *ANTHROPIC_API_KEY* && ! "$seg" =~ $re_make_eval &&
+        ! "$seg" =~ $re_llm_anthropic && ! "$seg" =~ $re_dot_env ]]; then
+        return 1
+      fi
+      commands=$((commands + 1))
+    done <<<"$l"
   done <<<"$1"
   ((commands > 0))
 }

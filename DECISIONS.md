@@ -9,7 +9,8 @@ D-15 come from slice 0 (`ai-sessions/03-skeleton`), and its follow-up session
 and D-18 come from the work before slice 1 in `ai-sessions/04-audience`. D-19 comes from
 slice 2 (`ai-sessions/05-content`, built in `05b-content`). D-20 and D-21 come from the
 work after slice 2 in `ai-sessions/05c-marketer-ux`, which also changed D-11. D-22 and
-the sample run and budget in D-09 come from slice 3 (`ai-sessions/06-eval`).
+the sample run and budget in D-09 come from slice 3 (`ai-sessions/06-eval`); D-09's
+results and its acceptance come from `ai-sessions/06b-eval`.
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -33,7 +34,7 @@ the sample run and budget in D-09 come from slice 3 (`ai-sessions/06-eval`).
 | D-06 | Double approval: approve by content hash, once, in one transaction | accepted |
 | D-07 | Audience frozen at approval: it may narrow, never widen | accepted |
 | D-08 | SMS budget and legal footer | accepted |
-| D-09 | Model selection (provisional) | provisional |
+| D-09 | Model selection | accepted |
 | D-10 | Tests run in containers, on real Postgres and mocks | accepted |
 | D-11 | Stack: few dependencies, versions checked 2026-11-28 | accepted |
 | D-12 | Local database password: a labelled default, refused in production | accepted |
@@ -473,7 +474,8 @@ the sample run and budget in D-09 come from slice 3 (`ai-sessions/06-eval`).
   - Candidates: `claude-opus-5-5`, `claude-sonnet-5-5` and `claude-haiku-5-5`, the
     latest of each family (§13).
   - Effort defaults and calibration differ per model (§13).
-  - The API budget is $10 in total (A-42).
+  - The API budget was then $10 in total; in slice 3 it became $110 of credit with a
+    $20 monthly limit (below, and A-42).
 - **Options considered:**
   - Scope of the setting:
     - one model and effort for both calls;
@@ -613,7 +615,8 @@ the sample run and budget in D-09 come from slice 3 (`ai-sessions/06-eval`).
   - The eval cost $2.98 computed from usage: $0.36 for the samples, $1.59 for phase 1,
     $1.03 for phase 2. The Console showed the same $2.98 in all
     (`eval/results/ledger.md`).
-  - Each run had its own cap; the caps added up to $14 of the $20 monthly limit (A-42).
+  - Each run had its own cap: $10.20 for the runs made ($2.20 + $4 + $1 + $3), with $4
+    kept in reserve and not used, of the $20 monthly limit (A-42).
   - With `REPEAT=1`, p95 latency is noisy, and the 2-case margins above are within that
     noise.
   - The one-part rule to keep the name came from the same sample briefs that phase 1

@@ -168,9 +168,6 @@ func (a *Audience) preview(ctx context.Context, rule segment.Rule) (Preview, err
 	return p, nil
 }
 
-// validator checks one answer: strict decoding, then the whitelist (FR-AUD-01, -02). A
-// decoding problem gets one fixed message, since encoding/json's text can repeat a key
-// the model made up, and the repair notice must hold only our own words.
 // AudienceTask is the audience call as the app makes it: the prompt, the schema, the
 // token bound and the validator of the call's model and effort. The eval builds its
 // audience calls with it, so it measures what the app sends (EVAL-01).
@@ -185,6 +182,9 @@ func AudienceTask(cat segment.Catalog, call config.LLMCall, brief string) llm.Ta
 	}
 }
 
+// validator checks one answer: strict decoding, then the whitelist (FR-AUD-01, -02). A
+// decoding problem gets one fixed message, since encoding/json's text can repeat a key
+// the model made up, and the repair notice must hold only our own words.
 func validator(cat segment.Catalog) llm.Validator {
 	return func(raw []byte) []llm.FieldError {
 		r, err := segment.Decode(raw)

@@ -155,8 +155,12 @@ func TestPrompt_ContainsNoUserRecordData(t *testing.T) {
 	// reach them. This checks the output against the whole seed anyway: no phone, no
 	// email, and none of the edge-case names that only a user record would carry.
 	d := seed.Generate(seed.DefaultRNGSeed, time.Date(2026, 11, 29, 0, 0, 0, 0, time.UTC))
-	prompt := prompts.AudiencePrefix(segment.Catalog{Cities: d.Cities}) + prompts.AudienceData(sampleBrief) +
-		prompts.ContentPrefix + prompts.ContentData(sampleBrief, "İstanbul'da yaşayan kullanıcılar", content.NewRenderContext(settings, seed.LongestName).Budgets())
+	// Both forms of the content prompt: the app sends one-part (D-09), the eval both.
+	rc := content.NewRenderContext(settings, seed.LongestName)
+	prompt := prompts.AudiencePrefix(segment.Catalog{Cities: d.Cities}) + prompts.AudienceData(sampleBrief)
+	for _, form := range prompts.ContentForms {
+		prompt += prompts.ContentPrefixFor(form) + prompts.ContentDataFor(form, sampleBrief, "İstanbul'da yaşayan kullanıcılar", rc)
+	}
 	for _, u := range d.Users {
 		if u.Phone != "" && strings.Contains(prompt, u.Phone) {
 			t.Fatalf("the prompt holds the phone of user %d", u.ID)

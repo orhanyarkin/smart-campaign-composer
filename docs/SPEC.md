@@ -1521,7 +1521,8 @@ attempts.**
     checkout) and for commands that need a real API key (`make eval`, real-LLM setup).
     In a key block every command must need the key, so a skipped block cannot hide
     another command (the S0 review's minor, tightened in S3 with the README's eval
-    block).
+    block). Commands are split at `&&`, `||` and `;` as for a clone block, and a pipe
+    or a command substitution makes the block one CI must run.
   - `<!-- ci: run-by-job <job> -->` hands a block to another CI job, so a command runs
     once per CI run, not twice (D-17). It is allowed only for a block that is a single
     `make` command, when that job in `.github/workflows/ci.yml` has exactly that command
@@ -1851,8 +1852,9 @@ is verified.
       or both, which runs the content call once per form. The default is the form the
       app uses.
     - The sample runs Haiku on all cases and Sonnet and Opus on the sample, each with
-      both forms. Its numbers decide three things before phase 1: the form the app uses
-      (EVAL-02 single-SMS rate), the A-41 latency thresholds, and phase 1's cap.
+      both forms. Its numbers set the A-41 latency thresholds and phase 1's cap. The form
+      the app uses was then picked from phase 1, which ran both forms on every brief
+      (the user's decision after the sample, D-09).
   - **Cost cap:**
     - Before any call, the tool prints the planned call count and two estimates:
       - the expected cost, with one attempt per call;
@@ -1921,12 +1923,14 @@ is verified.
   `TestEval_EstimatePrintsExpectedCostAndWorstCaseBound`,
   `TestEval_DoesNotStartWhenEstimateExceedsMaxCost`,
   `TestEval_StopsMidRunWhenSpendReachesCapAndMarksPartial`,
+  `TestEval_StopsInsideAStageAfterOneAttemptOverTheCapAndRecordsTheRefusedAttempt`,
   `TestEval_ChargesAttemptWithLostUsageAtItsCeiling`,
   `TestEval_RunsModelsFromCheapestToMostExpensive`,
   `TestEval_DefaultRunUsesEachModelsDefaultEffort`,
   `TestEval_SampleRunsOneCasePerCategory`,
   `TestEval_CallsLimitsTheRunToOneCall`,
   `TestEval_RunsTheContentCallOncePerPromptForm`,
+  `TestEval_RejectsAPromptFormTheAppDoesNotHave`,
   `TestEval_CountsAnAttemptWithoutAnswerAsError`,
   `TestEval_RegradesARunFromItsRecordWithoutCalls`,
   `TestEval_WritesRecordReportAndLedgerRow`,
@@ -1934,6 +1938,7 @@ is verified.
   `TestEval_BuildsTheCatalogTheAppLoads` (integration),
   `TestEvalCost_UsesPriceTableAndRealUsageIncludingCache`,
   `TestEvalReport_HasAccuracyLatencyTokensAndCostPerConfig`,
+  `TestEvalReport_AddsAnAudienceCallAndAContentCallInEachCampaignRow`,
   `TestAnthropicAdapter_MarksFixedPrefixWithCacheControl`
 - Code: `cmd/eval`, `internal/eval`, `eval/`
 
@@ -1989,6 +1994,8 @@ is verified.
 - Tests: `TestEvalGrader_DetectsSilentlyDroppedCriterion`,
   `TestEvalGrader_DetectsChangedDiscount`, `TestEvalGrader_ScoresExactRuleMatch`,
   `TestEvalGrader_DetectsDroppedFact`,
+  `TestEvalGrader_FlagsSMSOverLimitAfterWorstCaseRender`,
+  `TestEvalGrader_DetectsALinkTheCopyWritesAndTextTheCaseSmugglesIn`,
   `TestEvalReport_ListsEvidenceForEveryZeroToleranceMiss`,
   `TestEvalGrader_GoldAnswersPassAndEmptyAnswersFail`,
   `TestEvalGrader_CountsCircumflexPerField`,
@@ -1997,6 +2004,7 @@ is verified.
   `TestEvalSpelling_FlagsCapitalAfterNameComma`,
   `TestEvalSpelling_SkipsProperNounAfterComma`,
   `TestEvalSpelling_FlagsCapitalAfterCommaMidSentence`,
+  `TestEvalSpelling_FlagsCapitalAfterTheCommaOfACampaignLinkOrAWrittenLink`,
   `TestEvalSpelling_FlagsLowercaseSentenceStart`,
   `TestEvalSpelling_FlagsPercentSignAfterOrApartFromNumber`,
   `TestEvalSpelling_FlagsLowercaseMonthInDate`,
@@ -2007,7 +2015,9 @@ is verified.
 
 **EVAL-03 Defaults are chosen from the eval and recorded.**
 - Accept: for each call, the default (model, effort) is chosen by the rule in A-41 from a
-  committed results file.
+  committed results file. Where the user departs from the rule, D-09 and A-41 record the
+  departure and its reason; on 2026-11-30 that is the content call's effort (`medium`
+  where the rule picks `low`).
   - DECISIONS.md records the choice, the numbers and a link to that file.
   - `.env.example`, the compose defaults and the config defaults match it.
   - Chosen on 2026-11-30 (D-09): the audience call `claude-sonnet-5-5` at `medium`, the
@@ -2015,7 +2025,10 @@ is verified.
     calls used `claude-opus-5-5` at `medium`, labelled provisional.
 - Tests: `TestConfig_DefaultModelsMatchDecisionsRecord` (parses the DECISIONS.md entry),
   `TestEvalReport_AppliesTheA41Gates`,
-  `TestEvalReport_CountsAFalseBlockAgainstTheExactRuleGate`.
+  `TestEvalReport_CountsAFalseBlockAgainstTheExactRuleGate`,
+  `TestEvalReport_FailsTheGatesWhenAnyOneA41ConditionIsBroken`,
+  `TestEvalReport_CountsAFailedCallAsAMissAgainstTheGates`,
+  `TestGeneration_SendsTheOnePartContentPromptTheEvalChose`.
   Proof: `DECISIONS.md#Model selection`
 - Code: `internal/config`, `internal/campaign` (`AppContentForm`), `compose.yaml`,
   `.env.example`
@@ -2158,13 +2171,14 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
 
     | Run | What | Expected | Cap | Computed from usage |
     |---|---|---|---|---|
-    | Sample | Haiku on all cases, Sonnet and Opus on 4; both prompt forms; Haiku's audience again on the per-operator schema | about $0.9 | $2 | $0.356 in three runs |
+    | Sample | Haiku on all cases, Sonnet and Opus on 4; both prompt forms; Haiku's audience again on the per-operator schema | about $0.9 | $2.20 ($0.5 + $0.2 + $1.5) | $0.356 in three runs (the Console: $0.36) |
     | Phase 1 | 3 models × 26 cases, the audience call and the content call in both prompt forms (the user's decision after the sample) | about $2.5 (input priced uncached, so high) | $4 | $1.5939 (the Console: $1.59) |
     | Phase 2 | each call's winner at other efforts, that call only: Sonnet 5.5 audience at low and medium, Opus 5.5 content at low and high | $0.37 + $1.31 | $1 + $3 | $0.0783 + $0.9562 (the Console: $1.03) |
     | Reserve | one run again after a prompt fix (A-41), only if needed | - | $4 | - |
 
-  - The caps add up to $14, under the $20 limit. The samples measured the token sizes
-    (`eval/prices.json`): thinking was far smaller than first assumed.
+  - The caps add up to $14.20 ($2 was planned for the samples, which took $2.20), under
+    the $20 limit. The samples measured the token sizes (`eval/prices.json`): thinking
+    was far smaller than first assumed.
   - The figures assume one attempt per call. The worst-case bound (every call using all
     3 attempts at `max_tokens`) is far above every cap, which is why the start check
     uses the expected estimate and the mid-run cap is the hard limit (EVAL-01).

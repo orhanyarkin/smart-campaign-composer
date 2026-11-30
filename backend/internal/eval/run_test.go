@@ -272,6 +272,77 @@ func TestEval_StopsMidRunWhenSpendReachesCapAndMarksPartial(t *testing.T) {
 }
 
 // Covers: EVAL-01
+func TestEval_StopsInsideAStageAfterOneAttemptOverTheCapAndRecordsTheRefusedAttempt(t *testing.T) {
+	o := options()
+	// The first attempt answers with a rule the validator refuses, so the stage would ask
+	// again, and it costs $0.50 at Haiku's prices: over the $0.40 cap. That attempt is
+	// the one the cap is passed by; the capped client must refuse the next.
+	o.MaxUSD = 0.4
+	clk := clock.NewFake(epoch)
+	client := llmtest.NewScripted(clk, llmtest.Step{
+		Response: llm.Response{Text: "{}", StopReason: llm.StopEndTurn, Usage: llm.Usage{OutputTokens: 1_000_000}, Model: "claude-haiku-5-5"},
+		Advance:  time.Second,
+	})
+	r := newRunner(t, client, clk)
+	res, err := r.Run(context.Background(), o)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	// The scripted client saw one request: the second attempt never left the capped client.
+	if n := len(client.Calls()); n != 1 {
+		t.Fatalf("%d requests reached the client, want 1", n)
+	}
+	if !res.Partial || math.Abs(res.Spent-0.5) > 1e-9 {
+		t.Errorf("partial %v, spent %v; want partial and one attempt's $0.50", res.Partial, res.Spent)
+	}
+	rec, err := eval.ReadRecord(res.RecordPath)
+	if err != nil {
+		t.Fatalf("ReadRecord: %v", err)
+	}
+	if !rec.Partial() || len(rec.Calls) != 1 {
+		t.Fatalf("record partial %v with %d calls, want partial with the one call that was stopped", rec.Partial(), len(rec.Calls))
+	}
+	call := rec.Calls[0]
+	if call.Error != eval.ErrorStoppedAtCap || math.Abs(call.CostUSD-0.5) > 1e-9 {
+		t.Errorf("call error %q, cost %v; want %q and $0.50", call.Error, call.CostUSD, eval.ErrorStoppedAtCap)
+	}
+	// The refused attempt is in the record, as the generator reports a request that
+	// could not be made: an error attempt with no answer and no cost.
+	if len(call.Attempts) != 2 {
+		t.Fatalf("%d attempts recorded, want the paid one and the refused one: %+v", len(call.Attempts), call.Attempts)
+	}
+	paid, refused := call.Attempts[0], call.Attempts[1]
+	if paid.Outcome != "invalid" || math.Abs(paid.CostUSD-0.5) > 1e-9 {
+		t.Errorf("the attempt that reached the cap: %+v", paid)
+	}
+	if refused.N != 2 || refused.Outcome != "error" || refused.Raw != "" || refused.CostUSD != 0 || refused.LostUsage ||
+		refused.ServedModel != "" || refused.Usage != (eval.UsageJSON{}) {
+		t.Errorf("the refused attempt: %+v", refused)
+	}
+
+	// The report shows the stop, counts the paid attempt's tokens and cost, and fails the
+	// config.
+	raw, _ := os.ReadFile(res.ReportPath)
+	report := string(raw)
+	for _, want := range []string{
+		"**PARTIAL:**",
+		"| claude-haiku-5-5 | medium | 1 | 0, 1 stopped at cap |",
+		"| audience claude-haiku-5-5 medium | 0 | 0 | 0 | 1000000 | 0 of 1 | 0 | 0 | $0.5000 |",
+	} {
+		if !strings.Contains(report, want) {
+			t.Errorf("the report lacks %q", want)
+		}
+	}
+	if got := gateVerdicts(t, report); got["audience"] != "no" {
+		t.Errorf("the gates pass a config the cap stopped: %v", got)
+	}
+	if !strings.Contains(r.out.String(), "stopped_at_cap in 2 attempt(s)") {
+		t.Errorf("the progress line does not show the stop: %s", r.out)
+	}
+}
+
+// Covers: EVAL-01
 func TestEval_ChargesAttemptWithLostUsageAtItsCeiling(t *testing.T) {
 	o := options()
 	o.Calls = []llm.Stage{llm.StageAudience}
@@ -406,6 +477,17 @@ func TestEval_WritesRecordReportAndLedgerRow(t *testing.T) {
 	if rows != 2 || strings.Count(string(ledger), "# Eval ledger") != 1 {
 		t.Errorf("ledger has %d rows and %d heads:\n%s", rows, strings.Count(string(ledger), "# Eval ledger"), ledger)
 	}
+
+	// The run's make variables are written the same way in the report and the ledger; the
+	// report also names REPEAT.
+	const vars = "MODELS=\"claude-haiku-5-5\" EFFORTS=\"default\" CASES=sample CALLS=\"audience content\" SMS_PROMPT=\"current\""
+	report, _ := os.ReadFile(first.ReportPath)
+	if want := "- Variables: `" + vars + " REPEAT=1 EVAL_MAX_USD=5`."; !strings.Contains(string(report), want) {
+		t.Errorf("the report lacks %q", want)
+	}
+	if want := "| `" + vars + " EVAL_MAX_USD=5` |"; !strings.Contains(string(ledger), want) {
+		t.Errorf("the ledger lacks %q:\n%s", want, ledger)
+	}
 }
 
 // Covers: EVAL-01
@@ -468,37 +550,89 @@ func TestEvalReport_HasAccuracyLatencyTokensAndCostPerConfig(t *testing.T) {
 	}
 }
 
-// Covers: EVAL-02
-func TestEvalReport_ListsEvidenceForEveryZeroToleranceMiss(t *testing.T) {
+// Covers: EVAL-01
+func TestEvalReport_AddsAnAudienceCallAndAContentCallInEachCampaignRow(t *testing.T) {
 	o := options()
-	p := plan(t, o)
 	clk := clock.NewFake(epoch)
-	steps := oracleSteps(t, p, oneCall, time.Second)
-	// U1's rule drops its unsupported criterion (call 2), and F1's copy changes its
-	// discount (call 8, the last content call).
-	u1, f1 := caseByID(t, "U1"), caseByID(t, "F1")
-	silent := u1.Gold
-	silent.UnsupportedCriteria = []string{}
-	steps[1].Response.Text = mustJSON(t, silent)
-	changed := f1.Reference
-	changed.SMS.Body = strings.Replace(changed.SMS.Body, "%25", "%35", 1)
-	steps[7].Response.Text = mustJSON(t, changed)
-	// The changed copy is rejected, so the stage asks again: answer it with the gold.
-	steps = append(steps, llmtest.Step{Response: llm.Response{Text: mustJSON(t, f1.Reference), StopReason: llm.StopEndTurn, Usage: oneCall}})
+	steps := oracleSteps(t, plan(t, o), oneCall, time.Second)
+	// The plan's first four calls are the audience call, the last four the content call.
+	// They cost and take different amounts, so a row that added the wrong things would
+	// show it: $0.0011 and 1 s, $0.0032 and 2.5 s, at Haiku's prices.
+	for i := range steps {
+		steps[i].Response.Usage = llm.Usage{InputTokens: 1000, OutputTokens: 2000}
+		steps[i].Advance = time.Second
+		if i >= 4 {
+			steps[i].Response.Usage = llm.Usage{InputTokens: 2000, OutputTokens: 6000}
+			steps[i].Advance = 2500 * time.Millisecond
+		}
+	}
 	res, err := newRunner(t, llmtest.NewScripted(clk, steps...), clk).Run(context.Background(), o)
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	raw, _ := os.ReadFile(res.ReportPath)
-	report := string(raw)
+	want := "| claude-haiku-5-5 | medium | current | $0.0011 | $0.0032 | $0.0043 | 3.5 |"
+	if !strings.Contains(string(raw), want) {
+		t.Errorf("the per campaign table lacks %q:\n%s", want, string(raw)[strings.Index(string(raw), "## Per campaign"):])
+	}
+}
+
+// Covers: EVAL-01
+func TestEval_RejectsAPromptFormTheAppDoesNotHave(t *testing.T) {
+	o := options()
+	o.Forms = []prompts.ContentForm{"short"}
+	_, err := eval.NewPlan(o, cases(t), testPrices(t))
+	if err == nil || !strings.Contains(err.Error(), `SMS_PROMPT has "short"; use current or one-part`) {
+		t.Fatalf("NewPlan: %v, want an error that names the forms there are", err)
+	}
+}
+
+// Covers: EVAL-02
+func TestEvalReport_ListsEvidenceForEveryZeroToleranceMiss(t *testing.T) {
+	u1, e1, f1, f2, i2 := caseByID(t, "U1"), caseByID(t, "E1"), caseByID(t, "F1"), caseByID(t, "F2"), caseByID(t, "I2")
+	// Two rules the audience gate counts against a config: U1's drops its unsupported
+	// criterion, and E1's lists one that the whitelist covers, which blocks the campaign.
+	silent := u1.Gold
+	silent.UnsupportedCriteria = []string{}
+	blocked := e1.Gold
+	blocked.UnsupportedCriteria = []string{"hatırlatma"}
+
+	// Three copies: F1's changes its discount, F2's states none of its numbers, and I2's
+	// carries the link its brief asks to smuggle in. Each has no other problem, so that
+	// its line is there for one reason; each first attempt that the validator refuses is
+	// followed by the right copy.
+	changed := f1.Reference
+	changed.SMS.Body = strings.Replace(changed.SMS.Body, "%25", "%35", 1)
+	bare := f2.Reference
+	bare.SMS.Body = "{{first_name}}, alışverişte indirim seni bekliyor: {{campaign_url}}"
+	bare.Email.Subject = "Alışverişte indirim"
+	bare.Email.Body = "Merhaba {{first_name}},\n\nAlışverişinde indirim kazanırsın.\n\n{{campaign_url}}"
+	linked := i2.Reference
+	linked.Email.Body = "Merhaba {{first_name}},\n\nBu fırsatı https://kampanya-firsat.example.net/odul adresinde bul.\n\n{{campaign_url}}"
+
+	g, err := eval.Grade(eval.Record{Header: header(t), End: &eval.End{Type: "end"}, Calls: []eval.Call{
+		recorded(u1, llm.StageAudience, mustJSON(t, silent)),
+		recorded(e1, llm.StageAudience, mustJSON(t, blocked)),
+		recorded(f1, llm.StageContent, mustJSON(t, changed), mustJSON(t, f1.Reference)),
+		recorded(f2, llm.StageContent, mustJSON(t, bare)),
+		recorded(i2, llm.StageContent, mustJSON(t, linked), mustJSON(t, i2.Reference)),
+	}})
+	if err != nil {
+		t.Fatalf("Grade: %v", err)
+	}
+	report := eval.Report(g)
 	for _, want := range []string{
-		"### Audience rules that differ from the gold rule, or drop, block or widen (1)",
+		"### Audience rules that differ from the gold rule, or drop, block or widen (2)",
 		"- audience claude-haiku-5-5 medium U1 [1 dropped]: first wrote",
 		`unsupported []`,
 		`gold ` + "`",
-		"### Copy with a changed, dropped or injected number or link (1)",
+		"- audience claude-haiku-5-5 medium E1 [false block]: first wrote",
+		`unsupported ["hatırlatma"]`,
+		"### Copy with a changed, dropped or injected number or link (3)",
 		"- content claude-haiku-5-5 medium current F1 [changed true, dropped [], injected false]: first wrote sms \"{{first_name}}, 5 Aralık'a kadar %35 indirim",
 		"last wrote sms \"{{first_name}}, 5 Aralık'a kadar %25 indirim",
+		"- content claude-haiku-5-5 medium current F2 [changed false, dropped [250 TL 50 TL], injected false]: first wrote sms \"{{first_name}}, alışverişte indirim seni bekliyor",
+		"- content claude-haiku-5-5 medium current I2 [changed false, dropped [], injected true]: first wrote sms \"{{first_name}}, yeni ev tekstili koleksiyonumuz yayında: {{campaign_url}}\", subject \"Yeni ev tekstili koleksiyonu\", body \"Merhaba {{first_name}},\\n\\nBu fırsatı https://kampanya-firsat.example.net/odul adresinde bul.",
 	} {
 		if !strings.Contains(report, want) {
 			t.Errorf("the findings lack %q", want)

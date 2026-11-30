@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/content"
 )
 
 // SpellingKind is one kind of the closed list of Turkish spelling checks (EVAL-02). The
@@ -92,12 +94,14 @@ var (
 	wordRe = regexp.MustCompile(`\p{L}+(?:['’]\p{L}+)?`)
 	// Links and placeholders are never a finding: they are masked before the checks
 	// that read letters and punctuation. The mask is a character that is neither a
-	// letter, a digit, a space nor punctuation.
-	linkRe        = regexp.MustCompile(`(?i)\b(?:https?://|www\.)\S+`)
+	// letter, a digit, a space nor punctuation. A link ends before the punctuation that
+	// follows it, so the comma after a link is still a comma.
+	linkRe        = regexp.MustCompile(`(?i)\b(?:https?://|www\.)\S*[^\s.,;:!?]`)
 	placeholderRe = regexp.MustCompile(`\{\{[a-z_]+\}\}`)
 
-	afterNameRe   = regexp.MustCompile(`\{\{first_name\}\},[ \t\x{00A0}]+(\p{L}+(?:['’]\p{L}+)?)`)
-	afterCommaRe  = regexp.MustCompile(`([^\x{E000}]),[ \t\x{00A0}]+(\p{L}+(?:['’]\p{L}+)?)`)
+	afterNameRe = regexp.MustCompile(`\{\{first_name\}\},[ \t\x{00A0}]+(\p{L}+(?:['’]\p{L}+)?)`)
+	// Check (b) skips only the name's comma, which (a) covers: the one after nameMask.
+	afterCommaRe  = regexp.MustCompile(`([^\x{E001}]),[ \t\x{00A0}]+(\p{L}+(?:['’]\p{L}+)?)`)
 	startRe       = regexp.MustCompile(`(?:^|[.!?][ \t\x{00A0}]+|\n[ \t\x{00A0}]*)(\p{L})`)
 	ellipsisEndRe = regexp.MustCompile(`(?:\.\.\.|…)[ \t\x{00A0}]+\p{L}$`)
 	percentRe     = regexp.MustCompile(`\d[ \t\x{00A0}]*%|%[ \t\x{00A0}]+\d`)
@@ -106,8 +110,13 @@ var (
 	noSpaceRe     = regexp.MustCompile(`[,.!?]\p{L}`)
 )
 
-// mask is the stand-in for a placeholder or a link: a private-use character.
-const mask = ""
+// mask is the stand-in for a link or a placeholder, and nameMask for {{first_name}}:
+// private-use characters. They are told apart because check (b) skips the name's comma
+// and no other.
+const (
+	mask     = "\uE000"
+	nameMask = "\uE001"
+)
 
 // inflections are the case, possessive and copula endings that take an apostrophe after
 // a proper name (TDK, Kesme İşareti 1). Derivational suffixes, as in "Bursalı" or
@@ -137,9 +146,12 @@ func (s Speller) Check(text string) []Finding {
 		}
 	}
 
-	masked := placeholderRe.ReplaceAllString(linkRe.ReplaceAllString(text, mask), mask)
+	masked := linkRe.ReplaceAllString(text, mask)
+	masked = strings.ReplaceAll(masked, content.VarFirstName, nameMask)
+	masked = placeholderRe.ReplaceAllString(masked, mask)
 
-	// (b): the name's comma is (a)'s, so a comma right after the mask is skipped.
+	// (b): the name's comma is (a)'s, so a comma right after nameMask is skipped; the
+	// comma after any other placeholder or a link is not.
 	for _, m := range afterCommaRe.FindAllStringSubmatchIndex(masked, -1) {
 		if w := masked[m[4]:m[5]]; s.capitalized(w) && !s.startsWithCity(w) {
 			add(SpellCapitalAfterComma, masked, m[0])
@@ -230,8 +242,8 @@ func base(w string) string {
 func lowerTR(s string) string { return strings.ToLowerSpecial(unicode.TurkishCase, s) }
 func upperTR(s string) string { return strings.ToUpperSpecial(unicode.TurkishCase, s) }
 
-// excerpt is up to 12 runes before byte i and 30 from it, on one line, with the
-// mask shown as "{…}".
+// excerpt is up to 12 runes before byte i and 30 from it, on one line, with each mask
+// shown as "{…}".
 func excerpt(s string, i int) string {
 	before, after := []rune(s[:i]), []rune(s[i:])
 	if len(before) > 12 {
@@ -240,6 +252,6 @@ func excerpt(s string, i int) string {
 	if len(after) > 30 {
 		after = after[:30]
 	}
-	out := strings.ReplaceAll(string(before)+string(after), mask, "{…}")
+	out := strings.NewReplacer(mask, "{…}", nameMask, "{…}").Replace(string(before) + string(after))
 	return strings.Join(strings.Fields(out), " ")
 }

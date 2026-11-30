@@ -5,12 +5,12 @@ rule and SMS/email copy, a human approves it, and the messages go through a queu
 mock provider while a dashboard shows live status. Vue frontend, Go backend; everything
 runs in Docker.
 
-> **Status:** slice 3 (the eval) is in progress. A brief becomes a validated audience
-> rule, counted per channel on 5,000 seeded users, and then an SMS and an email that
-> stream onto the screen field by field and pass the backend's checks before approval
-> opens. The eval's tool is built; its paid runs and the model choice are next.
-> Approval, sending and the dashboard follow in slices 4-8. "Not done" below lists
-> every requirement that is still open.
+> **Status:** slices 1-3 are built. A brief becomes a validated audience rule, counted
+> per channel on 5,000 seeded users, and then an SMS and an email that stream onto the
+> screen field by field and pass the backend's checks before approval opens. The eval
+> compared the three Claude models on 26 briefs and chose Sonnet 5.5 for the audience
+> rule and Opus 5.5 for the copy (D-09). Approval, sending and the dashboard follow in
+> slices 4-8. "Not done" below lists every requirement that is still open.
 
 - Requirements: [`docs/SPEC.md`](docs/SPEC.md) (the case brief is
   [`docs/CASE.md`](docs/CASE.md))

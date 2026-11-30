@@ -152,8 +152,9 @@ var modelEfforts = map[string][]string{
 // accept, sorted.
 func SupportedModels() []string { return slices.Sorted(maps.Keys(modelEfforts)) }
 
-// CheckModelEffort reports whether model is supported and accepts effort, with the same
-// messages as the startup check. The eval checks its MODELS and EFFORTS with it.
+// CheckModelEffort reports whether model is supported and accepts effort, by the same
+// table as the startup check in llmCall. Its messages name the model and the effort, not
+// an env key, since the eval checks its MODELS and EFFORTS with it.
 func CheckModelEffort(model, effort string) error {
 	supported, known := modelEfforts[model]
 	switch {

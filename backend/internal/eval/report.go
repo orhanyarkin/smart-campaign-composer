@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"slices"
@@ -13,7 +14,6 @@ import (
 
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/content"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm"
-	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm/prompts"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/segment"
 )
 
@@ -107,6 +107,10 @@ func summarize(g Graded) []*stats {
 	}
 	return out
 }
+
+// asked is the calls the A-41 gates judge: those that got an answer and those that did
+// not. A call the cap stopped is in neither, and the gate fails the config for it.
+func (s *stats) asked() int { return s.graded + s.errs }
 
 func (s *stats) addTimes(c Call) {
 	s.stageMS = append(s.stageMS, c.StageMS)
@@ -217,8 +221,7 @@ func Report(g Graded) string {
 		w("**PARTIAL:** the run stopped at its cap or was interrupted. Every call it paid for is below.\n\n")
 	}
 	o := h.Options
-	w("- Variables: `MODELS=%q EFFORTS=%q CASES=%s CALLS=%q SMS_PROMPT=%q REPEAT=%d EVAL_MAX_USD=%g`.\n",
-		strings.Join(o.Models, " "), strings.Join(o.Efforts, " "), o.Cases, joinStages(o.Calls), joinForms2(o.Forms), o.Repeat, o.MaxUSD)
+	w("- Variables: `%s`.\n", variables(o, true))
 	w("- Calls: %d recorded of %d planned. Cases set `%s`. LLM_MAX_RETRIES=%d.\n", len(rec.Calls), h.Estimate.Calls, h.CasesHash, h.MaxRetries)
 	w("- Code: commit `%s`. The fixed prompts sent are in the record's first line, in full; their hashes:", h.Commit)
 	for _, k := range sortedKeys(h.Prefixes) {
@@ -362,24 +365,27 @@ const (
 // writeGates judges each config against the A-41 gates, and shows next to them the
 // quality that picks among the configs that pass.
 func writeGates(b *strings.Builder, audience, contentStats []*stats) {
-	b.WriteString("## A-41 gates\n\nAudience: zero silently dropped criteria, an exact final rule that blocks no campaign for nothing on at least 95% of the briefs, first-attempt validity of at least 90%, and stage p95 at most 5 s. Content: zero changed numbers, first-attempt validity of at least 90%, and p95 to the first text at most 10 s. Phase 1: among the configs that pass, quality picks (audience: the exact final rule with no false block; content: one SMS with the name kept, then first-attempt validity), and cost breaks a tie; the user picks the prompt form. Phase 2: the lowest effort that passes and keeps the quality its model had in phase 1 (D-09).\n\n")
+	b.WriteString("## A-41 gates\n\nAudience: zero silently dropped criteria, an exact final rule that blocks no campaign for nothing on at least 95% of the briefs, first-attempt validity of at least 90%, and stage p95 at most 5 s. Content: zero changed numbers, first-attempt validity of at least 90%, and p95 to the first text at most 10 s. The first-attempt and exact-rule rates in this table are of every call asked, so a call that got no answer counts as a miss (the tables above count it apart), and a call the cap stopped fails the config. Phase 1: among the configs that pass, quality picks (audience: the exact final rule with no false block; content: one SMS with the name kept, then first-attempt validity), and cost breaks a tie; the user picks the prompt form. Phase 2: the lowest effort that passes and keeps the quality its model had in phase 1 (D-09).\n\n")
 	b.WriteString("| Config | Dropped criteria | Changed numbers | First valid | Exact final rule, no false block | One SMS with the name | Latency p95 (limit) | Passes |\n|---|---|---|---|---|---|---|---|\n")
 	for _, s := range append(slices.Clone(audience), contentStats...) {
 		changed, dropped, exact, oneSMS := "-", "-", "-", "-"
 		var ok bool
 		var p95, limit int64
+		// A call that got no answer is a miss, not a call left out of the rates: a config
+		// that times out on half its briefs does not pass on the other half.
+		asked := s.asked()
 		if s.cfg.Stage == llm.StageAudience {
-			dropped, exact = strconv.Itoa(s.dropped), rate(s.finalRight, s.graded)
+			dropped, exact = strconv.Itoa(s.dropped), rate(s.finalRight, asked)
 			p95, limit = percentile(s.stageMS, 95), gateAudienceP95MS
-			ok = s.dropped == 0 && float64(s.finalRight) >= gateExactFinal*float64(s.graded)
+			ok = s.dropped == 0 && float64(s.finalRight) >= gateExactFinal*float64(asked)
 		} else {
 			changed, oneSMS = strconv.Itoa(s.factsChanged), rate(s.oneWithName, s.decoded)
 			p95, limit = percentile(s.firstDelta, 95), gateFirstDeltaP95MS
 			ok = s.factsChanged == 0
 		}
-		pass := ok && s.graded > 0 && s.stop == 0 && float64(s.firstValid) >= gateFirstValid*float64(s.graded) && p95 <= limit
+		pass := ok && asked > 0 && s.stop == 0 && float64(s.firstValid) >= gateFirstValid*float64(asked) && p95 <= limit
 		_, _ = fmt.Fprintf(b, "| %s | %s | %s | %s | %s | %s | %s s (%s s) | %s |\n", s.cfg, dropped, changed,
-			rate(s.firstValid, s.graded), exact, oneSMS, fmtSecs(p95), fmtSecs(limit), yesNo(pass))
+			rate(s.firstValid, asked), exact, oneSMS, fmtSecs(p95), fmtSecs(limit), yesNo(pass))
 	}
 	b.WriteString("\n")
 }
@@ -487,7 +493,7 @@ func describeProblems(a Attempt, validate llm.Validator) string {
 	switch {
 	case a.StopReason != string(llm.StopEndTurn):
 		return "stopped with " + a.StopReason
-	case !jsonValid(a.Raw):
+	case !json.Valid([]byte(a.Raw)):
 		return "not JSON"
 	}
 	var parts []string
@@ -555,7 +561,7 @@ func percentile(ms []int64, p int) int64 {
 
 func parts(m map[int]int) string {
 	var out []string
-	for _, k := range slices.Sorted(mapKeys(m)) {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		out = append(out, fmt.Sprintf("%d: %d", k, m[k]))
 	}
 	if len(out) == 0 {
@@ -569,20 +575,4 @@ func yesNo(b bool) string {
 		return "yes"
 	}
 	return "no"
-}
-
-func joinStages(s []llm.Stage) string {
-	out := make([]string, len(s))
-	for i, v := range s {
-		out[i] = string(v)
-	}
-	return strings.Join(out, " ")
-}
-
-func joinForms2(f []prompts.ContentForm) string {
-	out := make([]string, len(f))
-	for i, v := range f {
-		out[i] = string(v)
-	}
-	return strings.Join(out, " ")
 }

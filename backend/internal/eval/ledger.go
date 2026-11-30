@@ -1,15 +1,11 @@
 package eval
 
 import (
-	"cmp"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"iter"
 	"maps"
 	"os"
 	"slices"
-	"strings"
 )
 
 // ledgerHead starts eval/results/ledger.md. Each run appends one row with its cost
@@ -28,11 +24,8 @@ price file; the Console shows the bill, and its column is filled in by hand.
 // AppendLedger adds the run's row to the ledger, creating it when it does not exist.
 func AppendLedger(path string, rec Record, report string) error {
 	h := rec.Header
-	o := h.Options
-	vars := fmt.Sprintf("`MODELS=%q EFFORTS=%q CASES=%s CALLS=%q SMS_PROMPT=%q EVAL_MAX_USD=%g`",
-		strings.Join(o.Models, " "), strings.Join(o.Efforts, " "), o.Cases, joinStages(o.Calls), joinForms2(o.Forms), o.MaxUSD)
-	row := fmt.Sprintf("| %s | [%s](%s) | %s | %d of %d | $%.2f | $%.2f | $%.4f | %s | - |\n",
-		dateOf(h.Started), h.Label, report, vars, len(rec.Calls), h.Estimate.Calls, h.Estimate.Expected, h.Estimate.Worst,
+	row := fmt.Sprintf("| %s | [%s](%s) | `%s` | %d of %d | $%.2f | $%.2f | $%.4f | %s | - |\n",
+		dateOf(h.Started), h.Label, report, variables(h.Options, false), len(rec.Calls), h.Estimate.Calls, h.Estimate.Expected, h.Estimate.Worst,
 		rec.Spent(), yesNo(rec.Partial()))
 
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o640) //nolint:gosec // G304: the ledger in the results directory
@@ -59,7 +52,3 @@ func dateOf(rfc3339 string) string {
 }
 
 func sortedKeys[V any](m map[string]V) []string { return slices.Sorted(maps.Keys(m)) }
-
-func mapKeys[K cmp.Ordered, V any](m map[K]V) iter.Seq[K] { return maps.Keys(m) }
-
-func jsonValid(s string) bool { return json.Valid([]byte(s)) }
