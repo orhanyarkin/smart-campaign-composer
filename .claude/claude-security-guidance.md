@@ -23,9 +23,9 @@ return anything. Treat them as untrusted input everywhere.
   parameters.
 - Flag string concatenation or `fmt.Sprintf` into SQL, raw SQL text taken from the LLM
   or the client, and identifiers that are not looked up in the whitelist.
-- The SQL text handed to pgx is constant (NFR-SEC-06, D-13). Only two functions may pass
-  other SQL: the segment compiler's run function and the migration runner's `applyOne`
-  (embedded files). Only the test helper (`internal/store/pgtest`) may concatenate a
+- The SQL text handed to pgx is constant (NFR-SEC-06, D-13). Only three functions may
+  pass other SQL: the segment compiler's `CountAudience` and `FreezeAudience` (compiled
+  rules) and the migration runner's `applyOne` (embedded files). Only the test helper (`internal/store/pgtest`) may concatenate a
   name Postgres cannot bind, its database name, quoted with a direct
   `pgx.Identifier{...}.Sanitize()` call. Flag anything else.
 

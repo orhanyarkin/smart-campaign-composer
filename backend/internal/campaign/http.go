@@ -20,11 +20,12 @@ import (
 
 // API serves the campaign routes.
 type API struct {
-	DB       *pgxpool.Pool
-	Clock    clock.Clock
-	Logger   *slog.Logger
-	Audience *Audience
-	Content  *Content
+	DB        *pgxpool.Pool
+	Clock     clock.Clock
+	Logger    *slog.Logger
+	Audience  *Audience
+	Content   *Content
+	Approvals *Approvals
 }
 
 // maxBodyBytes bounds a request body. A brief is at most 2000 runes, 8 KB in UTF-8.
@@ -39,7 +40,14 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/campaigns/{id}/audience", a.showAudience)
 	mux.HandleFunc("POST /api/campaigns/{id}/content/generate", a.generateContent)
 	mux.HandleFunc("GET /api/campaigns/{id}/content", a.showContent)
+	mux.HandleFunc("PUT /api/campaigns/{id}/content", a.editContent)
+	mux.HandleFunc("POST /api/campaigns/{id}/approve", a.approve)
+	mux.HandleFunc("GET /api/campaigns/{id}/approval", a.showApproval)
 	mux.HandleFunc("GET /api/segment/catalog", a.catalog)
+	// The links in the messages (FR-CNT-15, FR-CNT-16): pages for a recipient, not JSON.
+	mux.HandleFunc("GET /r/{code}", a.shortLink)
+	mux.HandleFunc("GET /api/unsubscribe/{token}", a.unsubscribePage)
+	mux.HandleFunc("POST /api/unsubscribe/{token}", a.unsubscribe)
 }
 
 type briefBody struct {
@@ -154,11 +162,44 @@ func (a *API) catalog(w http.ResponseWriter, r *http.Request) {
 func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var runErr *RunError
 	var budgetErr *BudgetError
+	var conflict *ConflictError
+	var invalid *InvalidContentError
+	var changed *AudienceChangedError
+	var empty *EmptyAudienceError
+	var tooLong *ContentTooLongError
 	attempts := map[string]any(nil)
 	if errors.As(err, &runErr) {
 		attempts = map[string]any{"attempts": runErr.Attempts}
 	}
 	switch {
+	case errors.As(err, &conflict):
+		msg := "Mesajlar bu sırada başka bir yerde değişti."
+		if conflict.Code == codeCampaignApproved {
+			msg = "Kampanya bu sırada başka mesajlarla onaylandı."
+		}
+		httpapi.WriteError(w, http.StatusConflict, conflict.Code, msg, map[string]any{"campaign": a.withLimits(conflict.Campaign)})
+	case errors.As(err, &invalid):
+		httpapi.WriteError(w, http.StatusUnprocessableEntity, "invalid_content", "Mesajlar kurallara uymuyor; hiçbir şey kaydedilmedi.",
+			map[string]any{"errors": problemList(invalid.Problems)})
+	case errors.As(err, &changed):
+		httpapi.WriteError(w, http.StatusConflict, "audience_changed", "Kitle onay anında yeniden sayıldı ve büyüdü; hiçbir şey onaylanmadı.",
+			map[string]any{"preview_counts": changed.Preview, "frozen_counts": changed.Frozen})
+	case errors.As(err, &empty):
+		httpapi.WriteError(w, http.StatusUnprocessableEntity, "empty_audience", "Seçili kanallarda gönderilecek kimse yok; hiçbir şey onaylanmadı.",
+			map[string]any{"frozen_counts": empty.Frozen})
+	case errors.As(err, &tooLong):
+		httpapi.WriteError(w, http.StatusUnprocessableEntity, "content_too_long",
+			"Onay anındaki kitlede daha uzun bir isim var ve mesaj bu isimle sınırı aşıyor; hiçbir şey onaylanmadı.",
+			map[string]any{"errors": problemList(tooLong.Problems), "lengths": tooLong.Lengths})
+	case errors.Is(err, ErrNoApproval):
+		httpapi.WriteError(w, http.StatusNotFound, "no_approval", "Bu kampanya henüz onaylanmadı.", nil)
+	case errors.Is(err, ErrContentRequired):
+		httpapi.WriteError(w, http.StatusConflict, "content_required", "Önce mesajları üretin.", nil)
+	case errors.Is(err, ErrChannelsRequired):
+		httpapi.WriteError(w, http.StatusUnprocessableEntity, "channels_required", "En az bir kanal seçin.", nil)
+	case errors.Is(err, errBadApproveRequest):
+		httpapi.WriteError(w, http.StatusBadRequest, "invalid_body",
+			"İstek gövdesi content_hash, channels ve seçili her kanal için preview_counts taşımalı.", nil)
 	case errors.Is(err, ErrNotFound):
 		httpapi.WriteError(w, http.StatusNotFound, "not_found", "Kampanya bulunamadı.", nil)
 	case errors.Is(err, ErrApproved):

@@ -65,6 +65,10 @@ type Preview struct {
 	AsOf        string               `json:"as_of,omitempty"` // RFC 3339 in the display zone
 	Zone        string               `json:"zone"`
 	Windows     []Window             `json:"windows,omitempty"`
+
+	// Approval is set once the campaign is approved: the counts are then the frozen
+	// ones, as of the approval, for the selected channels (FR-APR-01).
+	Approval *Approval `json:"approval,omitempty"`
 }
 
 // RunError is a run that ended without a rule. Attempts says how many answers were
@@ -142,9 +146,34 @@ func (a *Audience) Show(ctx context.Context, id string) (Preview, error) {
 	if c.Rule == nil {
 		return Preview{}, ErrNoAudience
 	}
+	if c.ShortCode != "" {
+		return a.frozen(ctx, c)
+	}
 	p, err := a.preview(ctx, *c.Rule)
 	p.Campaign = c
 	return p, err
+}
+
+// frozen describes an approved campaign's audience as it was frozen: the frozen counts
+// of the selected channels, as of the approval, and the windows at that time. Nothing is
+// counted again (FR-APR-01).
+func (a *Audience) frozen(ctx context.Context, c Campaign) (Preview, error) {
+	ap, err := loadApproval(ctx, a.DB, c.ID, a.Zone)
+	if err != nil {
+		return Preview{}, err
+	}
+	desc := segment.Describe(*c.Rule)
+	counts := segment.Counts{}
+	if ap.Frozen.SMS != nil {
+		counts.SMS = *ap.Frozen.SMS
+	}
+	if ap.Frozen.Email != nil {
+		counts.Email = *ap.Frozen.Email
+	}
+	return Preview{
+		Campaign: c, Description: &desc, Counts: &counts, AsOf: ap.ApprovedAt, Zone: a.Zone.String(),
+		UnsupportedCriteria: c.Rule.UnsupportedCriteria, Windows: windows(*c.Rule, ap.approvedAt, a.Zone), Approval: &ap,
+	}, nil
 }
 
 // preview describes a validated rule: blocked with the catalog when it lists

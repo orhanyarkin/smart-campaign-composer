@@ -38,7 +38,7 @@ results and its acceptance come from `ai-sessions/06b-eval`.
 | D-10 | Tests run in containers, on real Postgres and mocks | accepted |
 | D-11 | Stack: few dependencies, versions checked 2026-11-28 | accepted |
 | D-12 | Local database password: a labelled default, refused in production | accepted |
-| D-13 | SQL handed to pgx is a constant, with two named exceptions | accepted |
+| D-13 | SQL handed to pgx is a constant, with three named exceptions | accepted |
 | D-14 | An independent, read-only reviewer agent at the end of every slice | accepted |
 | D-15 | Supply chain: image scans with expiring exceptions, and Dependabot | accepted |
 | D-16 | The `.env` Bash hook stays simple: in doubt it blocks | accepted |
@@ -1035,12 +1035,14 @@ results and its acceptance come from `ai-sessions/06b-eval`.
     `docker compose down -v`, which deletes the local data.
 - **Spec:** NFR-SEC-04, DEL-05, A-07, A-31.
 
-## D-13 SQL handed to pgx is a constant, with two named exceptions
+## D-13 SQL handed to pgx is a constant, with three named exceptions
 - **Status:** accepted, 2026-11-28. Slice 0 (`ai-sessions/03-skeleton`), the user's
   decision. Built and closed in slice 1 (NFR-SEC-06). Changed on 2026-11-29
   (`ai-sessions/03b-skeleton`, the user's decisions on reviewer finding M3): the
   migration runner is the second exception, and the test helper may concatenate a
-  quoted identifier, in its own package only.
+  quoted identifier, in its own package only. Changed on 2026-11-30
+  (`ai-sessions/07-approval`, the user's decision 4A): the audience freeze is the third
+  exception.
 - **Context:**
   - gosec G201/G202 report SQL built by formatting or concatenation only for
     `database/sql` calls. Through pgx's `Query` and `Exec`, the same violations gave no
@@ -1075,11 +1077,18 @@ results and its acceptance come from `ai-sessions/06b-eval`.
     also counts as constant. It quotes and escapes an identifier, so a name cannot
     break out of its quotes; the test helper needs it for the database name, which
     Postgres does not take as a bound parameter. Everywhere else the form is rejected.
-  - Exactly two functions may pass non-constant SQL. A new exception needs a change to
-    this entry and to NFR-SEC-06 in the same commit.
+  - Exactly three functions may pass non-constant SQL. A new exception needs a change
+    to this entry and to NFR-SEC-06 in the same commit.
     - `CountAudience` in `internal/segment/compile.go`, which runs a compiled rule. Its
       SQL comes only from the compiler's constant fragments (D-02), with every value
       bound, and the FR-AUD-03 tests pin both.
+    - `FreezeAudience` in `internal/segment/compile.go` (slice 4), which writes a
+      compiled rule's audience into the snapshot inside the approval transaction
+      (D-07). Its SQL is the same fragments and channel filters as the count, around a
+      constant insert, with every value bound.
+      - The options were this third named function, or one internal helper that both
+        the count and the freeze go through, which keeps the list at two names but
+        hides which statement runs where. The user chose the named function.
     - `applyOne` in `internal/store/migrate`, which runs one migration. Its SQL comes
       only from the `.sql` files embedded in the binary (`embed.FS`), whose checksums
       the runner records (D-11), and never from a request, the brief or the LLM.

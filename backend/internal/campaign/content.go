@@ -80,7 +80,7 @@ type Generation struct {
 func (g *Generation) Render() content.RenderContext { return g.check.Render }
 
 const claimContentSQL = "UPDATE campaigns SET status = 'audience_ready', " +
-	"content = NULL, content_hash = NULL, content_generation_id = $3::uuid, updated_at = $4 " +
+	"content = NULL, content_hash = NULL, content_edited = false, content_generation_id = $3::uuid, updated_at = $4 " +
 	"WHERE id = $1::uuid AND brief_revision = $2 AND status IN ('audience_ready', 'content_ready') RETURNING " + columns
 
 // Start checks that campaign id can get copy and claims the generation: it clears the
@@ -142,6 +142,14 @@ func (s *Content) renderContext(ctx context.Context, c Campaign) (content.Render
 		return content.RenderContext{}, ErrAudienceRequired
 	case c.Status == Draft:
 		return content.RenderContext{}, ErrAudienceBlocked
+	case c.ShortCode != "":
+		// Approved: the worst case is the frozen audience's, never a live recount, and the
+		// links are the campaign's own (FR-APR-01).
+		var sms, email *string
+		if err := s.DB.QueryRow(ctx, frozenLongestSQL, c.ID).Scan(&sms, &email); err != nil {
+			return content.RenderContext{}, fmt.Errorf("reading the frozen audience's longest name: %w", err)
+		}
+		return content.NewRenderContextFor(s.Settings, longer(deref(sms), deref(email)), c.ShortCode), nil
 	}
 	counts, err := segment.CountAudience(ctx, s.DB, *c.Rule, s.Clock.Now().UTC())
 	if err != nil {
@@ -171,6 +179,20 @@ func (s *Content) Show(ctx context.Context, id string) (View, error) {
 	return View{Content: c.Content, ContentHash: c.ContentHash, RenderContext: rc}, nil
 }
 
+// frozenLongestSQL finds the longest first name per channel among an approved
+// campaign's deliveries, ranked as the count query ranks them.
+const frozenLongestSQL = "SELECT " +
+	"(array_agg(u.first_name ORDER BY char_length(btrim(u.first_name)) DESC, u.first_name) FILTER (WHERE d.channel = 'sms'))[1], " +
+	"(array_agg(u.first_name ORDER BY char_length(btrim(u.first_name)) DESC, u.first_name) FILTER (WHERE d.channel = 'email'))[1] " +
+	"FROM deliveries d JOIN users u ON u.id = d.user_id WHERE d.campaign_id = $1::uuid"
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
 // longer returns the longer of two names by trimmed length, as the count query ranks
 // them.
 func longer(a, b string) string {
@@ -180,7 +202,7 @@ func longer(a, b string) string {
 	return a
 }
 
-const saveContentSQL = "UPDATE campaigns SET status = 'content_ready', content = $3, content_hash = $4, updated_at = $5 " +
+const saveContentSQL = "UPDATE campaigns SET status = 'content_ready', content = $3, content_hash = $4, content_edited = false, updated_at = $5 " +
 	"WHERE id = $1::uuid AND content_generation_id = $2::uuid AND status = 'audience_ready' RETURNING " + columns
 
 // Run streams the generation to emit and saves the validated copy. It returns the

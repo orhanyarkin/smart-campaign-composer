@@ -445,8 +445,12 @@ attempts.**
   `TestContentDecode_RejectsDuplicateMissingOrRecasedKey`,
   `TestContentValidate_RejectsMultilineSubject`,
   `TestContentValidate_RejectsControlCharacters`,
-  `TestContentValidate_AcceptsWellFormedContent`
-- Code: `internal/content/schema.go`
+  `TestContentValidate_AcceptsWellFormedContent`,
+  `TestContentValidate_AcceptsJoinerAndSelectorsInsideEmojiSequences`,
+  `TestContentValidate_RejectsJoinerOrSelectorOutsideEmojiSequences`,
+  `TestContentValidate_RejectsMarksThatSplitALink`
+- Code: `internal/content/schema.go`, `internal/content/links.go` (the link check reads
+  past marks)
 
 **FR-CNT-02 Variable whitelist and strict placeholder syntax.**
 - Accept:
@@ -507,7 +511,8 @@ attempts.**
   `TestApprove_RevalidatesOnlyTheSelectedChannels` (integration), vitest
   `ApprovalPanel opens the message edit when the frozen audience makes it too long`
 - Code: `internal/content/limits.go`, `internal/segment/compile.go` (the longest name),
-  `internal/llm/prompts/content.go` (the two prompt forms)
+  `internal/llm/prompts/content.go` (the two prompt forms), `internal/campaign/approve.go`
+  (the check on the frozen snapshot)
 
 **FR-CNT-04 No suffix after `{{first_name}}`.**
 - Accept:
@@ -769,7 +774,7 @@ attempts.**
   `TestEditContent_RejectedAfterApproval`, `TestEditContent_MarksCopyEditedUntilRegenerated`,
   vitest `MessageEdit shows each problem under its field in the marketer's words`,
   vitest `ContentEditor asks before regenerating edited messages`
-- Code: `internal/campaign`, `internal/content`
+- Code: `internal/campaign/edit.go`, `internal/content`
 
 **FR-CNT-12 A new generation supersedes the running one.**
 - Accept:
@@ -946,7 +951,8 @@ attempts.**
   `TestApprove_RejectsEmptyFrozenAudience`,
   `TestApprove_DatabaseRefusesChangesToAnApprovedCampaign`,
   `TestApprove_ViewsShowTheFrozenAudienceAfterApproval` (integration)
-- Code: `internal/approval`
+- Code: `internal/campaign/approve.go`, `internal/store/migrate/sql/0005_approval.sql`
+  (the record and the guard trigger)
 
 **FR-APR-02 The audience is frozen at approval, in one transaction.**
 - Accept:
@@ -958,7 +964,8 @@ attempts.**
 - Tests: `TestApprove_FreezesAudienceAtApprovalTime`,
   `TestApprove_SnapshotAndQueueAreAtomic`,
   `TestSend_UserMatchingAfterApprovalIsNotAdded` (integration)
-- Code: `internal/approval`, `internal/queue`
+- Code: `internal/campaign/approve.go`, `internal/segment/compile.go` (`FreezeAudience`),
+  `internal/queue` (slice 5)
 
 **FR-APR-03 Approval is idempotent and reports conflicts.**
 - Accept:
@@ -970,7 +977,7 @@ attempts.**
   `TestApprove_RepeatWithSameHashReturnsSameApproval`,
   `TestApprove_StaleHashReturns409WithCurrentContent` (integration), vitest
   `ApprovalPanel shows current content on 409`
-- Code: `internal/approval`, `web/src/components/ApprovalPanel.vue`
+- Code: `internal/campaign/approve.go`, `web/src/components/ApprovalPanel.vue`
 
 **FR-APR-04 Nothing is sent without approval.**
 - Accept:
@@ -979,7 +986,8 @@ attempts.**
   - The worker only claims deliveries whose campaign has an approval row.
 - Tests: `TestWorker_IgnoresDeliveriesWithoutApproval`,
   `TestRoutes_NoEndpointEnqueuesWithoutApproval`
-- Code: `internal/queue`, `internal/httpapi/routes.go`
+- Code: `internal/queue` (slice 5), `internal/campaign/http.go` (the routes; the test reads
+  them from there)
 
 **FR-APR-05 The approved audience can narrow but not widen.**
 - Accept:
@@ -993,7 +1001,7 @@ attempts.**
 - Tests: `TestApprove_LargerFrozenCountReturns409AndEnqueuesNothing`,
   `TestApprove_SmallerOrEqualFrozenCountPassesAndStoresBoth`, vitest
   `ApprovalSummary asks again on audience_changed and shows both counts`
-- Code: `internal/approval`, `web/src/components/ApprovalSummary.vue`
+- Code: `internal/campaign/approve.go`, `web/src/components/ApprovalSummary.vue`
 
 ### 6.5 Sending (FR-SND)
 **FR-SND-01 Postgres queue with SKIP LOCKED and leases, behind a `Queue` interface.**
@@ -1474,11 +1482,16 @@ attempts.**
       Postgres cannot take as a bound parameter. In every other package the same form
       is rejected, so product code never builds SQL from an identifier, quoted or not,
       without a change to this requirement and D-13.
-  - Exactly two functions may pass non-constant SQL. Each is listed by name in the test
-    and in D-13, and adding another needs a change to this requirement and to D-13 in
-    the same commit:
+  - Exactly three functions may pass non-constant SQL. Each is listed by name in the
+    test and in D-13, and adding another needs a change to this requirement and to D-13
+    in the same commit:
     - `CountAudience` in `internal/segment`, which runs a compiled rule. Its SQL comes
       only from the compiler's constant fragments, with every value bound (FR-AUD-03);
+    - `FreezeAudience` in `internal/segment` (slice 4, the user's decision 4A,
+      2026-11-30), which writes the compiled rule's audience into the snapshot inside
+      the approval transaction (FR-APR-02). Its SQL is the same fragments and the same
+      channel filters (`SMSFilter`, `EmailFilter`) as the count, around a constant
+      insert, with every value bound;
     - `applyOne` in `internal/store/migrate`, which runs one migration file. Its SQL
       comes only from the `.sql` files embedded in the binary, whose checksums the
       runner records (NFR-REL-04), and never from a request, the brief or the LLM.
@@ -1491,7 +1504,8 @@ attempts.**
   `TestSQLGuard_RejectsSprintfSQL`, `TestSQLGuard_RejectsSQLFromAVariable`,
   `TestSQLGuard_AcceptsConstantSQL`, `TestSQLGuard_AcceptsQuotedIdentifiersOnlyInPgtest`,
   `TestSQLGuard_AllowsOnlyTheListedFunctions`
-- Code: `internal/store/sqlguard_test.go`. Its list holds `CountAudience` and `applyOne`.
+- Code: `internal/store/sqlguard_test.go`. Its list holds `CountAudience`,
+  `FreezeAudience` and `applyOne`.
 
 **NFR-SEC-07 The container images are scanned for known vulnerabilities (D-15).**
 - Accept:

@@ -55,12 +55,13 @@ const sampleRule = `{"version":1,"conditions":[` +
 	`"requested_channels":[],"unsupported_criteria":[]}`
 
 type harness struct {
-	t    *testing.T
-	pool *pgxpool.Pool
-	h    http.Handler
-	llm  *llmtest.Scripted
-	logs *bytes.Buffer
-	keys int // the last Idempotency-Key number create used
+	t     *testing.T
+	pool  *pgxpool.Pool
+	h     http.Handler
+	llm   *llmtest.Scripted
+	logs  *bytes.Buffer
+	keys  int // the last Idempotency-Key number create used
+	clock *clock.Fake
 }
 
 type options struct {
@@ -100,7 +101,9 @@ func newHarness(t *testing.T, o options, steps ...llmtest.Step) *harness {
 			Call:         config.LLMCall{Model: "claude-opus-5-5", Effort: "medium", Timeout: 2 * time.Minute},
 			StageTimeout: 3 * time.Minute, Settings: settings,
 		},
+		Approvals: &campaign.Approvals{DB: pool, Clock: clk, Logger: logger, Settings: settings, Zone: o.zone},
 	}
+	h.clock = clk
 	mux := http.NewServeMux()
 	api.Register(mux)
 	h.h = httpapi.Wrap(mux, logger, obs.NewMetrics(), clk)
@@ -293,19 +296,17 @@ func TestUpdateBrief_DiscardsRuleAndContent(t *testing.T) {
 
 // Covers: FR-BRF-02
 func TestUpdateBrief_RejectedAfterApproval(t *testing.T) {
-	h := newHarness(t, options{}, llmtest.Answer(sampleRule))
-	c := h.create("İstanbul")
-	if rec := h.audience(c.ID); rec.Code != http.StatusOK {
-		t.Fatalf("audience: %d %s", rec.Code, rec.Body)
-	}
-	// Slice 4 builds the approval; here the state is set directly.
+	h := newHarness(t, options{}, llmtest.Answer(sampleRule), llmtest.Answer(validCopy))
+	c := h.contentReady()
+	h.approved(c)
+	// The send moves the campaign on (slice 5); every later state refuses the same way.
 	for _, status := range []campaign.Status{campaign.Approved, campaign.Sending, campaign.Completed} {
 		h.exec("UPDATE campaigns SET status = $2 WHERE id = $1::uuid", c.ID, string(status))
 		wantError(t, h.do(t.Context(), http.MethodPut, "/api/campaigns/"+c.ID+"/brief", briefJSON("Yeni")), http.StatusConflict, "campaign_approved")
 		wantError(t, h.audience(c.ID), http.StatusConflict, "campaign_approved")
 		wantError(t, h.generate(t.Context(), c.ID), http.StatusConflict, "campaign_approved")
 	}
-	if got := decode[campaign.Campaign](t, h.do(t.Context(), http.MethodGet, "/api/campaigns/"+c.ID, "")); got.Brief != "İstanbul" {
+	if got := decode[campaign.Campaign](t, h.do(t.Context(), http.MethodGet, "/api/campaigns/"+c.ID, "")); got.Brief != contentBrief {
 		t.Errorf("the brief changed after approval: %q", got.Brief)
 	}
 }
