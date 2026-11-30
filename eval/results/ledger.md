@@ -3,6 +3,10 @@
 One row per run of `make eval`. "Computed" is from each answer's usage and the
 price file; the Console shows the bill, and its column is filled in by hand.
 
+Note, 2026-11-30: the Console shows $0.36 for the workspace, the three sample runs
+below together (computed $0.0542 + $0.0048 + $0.2970 = $0.3560); it does not split
+the amount per run, so their Console cells stay empty.
+
 | Date | Run | Variables | Calls | Expected | Worst-case bound | Computed | Partial | Console |
 |---|---|---|---|---|---|---|---|---|
 | 2026-11-30 | [sample-haiku](2026-11-30-sample-haiku.md) | `MODELS="claude-haiku-5-5" EFFORTS="default" CASES=all CALLS="audience content" SMS_PROMPT="current one-part" EVAL_MAX_USD=0.5` | 78 of 78 | $0.08 | $1.00 | $0.0542 | no | - |
