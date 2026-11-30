@@ -261,11 +261,21 @@ by one newline.
   - an unknown enum value;
   - a string where a number is expected;
   - truncated or invalid JSON.
+- The structured-output schema (A-05) gives each condition one of the whitelist's
+  shapes, as an `anyOf`: each shape has exactly its operator's parameters, all
+  required, in the order field, op, then the parameters, and the shapes come from the
+  whitelist table (S3, the user's decision of 2026-11-30). The eval's Haiku sample
+  showed why: under one shape with every parameter optional, Haiku 5.5 left out
+  `count`, `min` and `max` and wrote cities into ages, and 15 of 26 briefs got no
+  valid rule in three attempts. Structured outputs support `anyOf`, alone in its
+  object (the structured outputs page, checked 2026-11-30). Decode and Validate do
+  not change, and Validate still checks every bound.
 - Tests: `TestRuleDecode_RejectsUnknownField`, `TestRuleDecode_RejectsUnsupportedVersion`,
   `TestRuleDecode_RejectsUnknownEnum`, `TestRuleDecode_RejectsStringForInteger`,
   `TestRuleDecode_RejectsTruncatedJSON`, `TestRuleDecode_AcceptsSampleBriefRule`,
-  `TestRuleSchema_MatchesTheDecoder`
-- Code: `internal/segment/rule.go`, `internal/segment/schema.go`
+  `TestRuleSchema_MatchesTheDecoder`,
+  `TestRuleSchema_GivesEachOperatorOnlyItsOwnRequiredParameters`
+- Code: `internal/segment/rule.go`, `internal/segment/schema.go`, `internal/jsonschema`
 
 **FR-AUD-02 Whitelisted fields, operators and values.**
 - Whitelist v1:
@@ -439,6 +449,20 @@ attempts.**
     (§4.5) and puts both numbers in the prompt.
   - If the budget without a link is below 30 runes, generation stops before calling the
     LLM with `sms_budget_too_small`, and no tokens are spent.
+  - The content prompt has two forms (the user's decision, 2026-11-30). `current` gives
+    the rune budgets above. `one-part` also gives the single-part budget and asks the
+    model to keep within it:
+    - it is how many units of copy, with and without a link, let the worst-case render
+      go out as one SMS, counted as FR-CNT-10 counts: one Turkish GSM-7 part (155),
+      where ç, ğ, ı, İ, ş, Ğ and Ş count 2, minus the units of the name, the link and
+      the footer;
+    - with the seed's longest name and the default footer and link, that is 49 units
+      with a link (the rune budget is 58), which is why that SMS goes out as two parts;
+    - when the name or the footer is outside the tables, no single part is possible,
+      and the line is left out.
+    - The 160-rune check does not change. The eval measures both forms (EVAL-01,
+      EVAL-02). The user picked `one-part` from phase 1, and the app sends it
+      (`campaign.AppContentForm`, D-09).
   - The check runs at preview, again on the frozen snapshot at approval, and per message
     at send (FR-SND-05).
 - Tests: `TestSMS_RejectsBodyOver160RunesAfterRender`,
@@ -449,9 +473,12 @@ attempts.**
   `TestLimits_CountRealCampaignURLLength`, `TestLimits_IncludeLegalFooter`,
   `TestAudienceCount_FindsLongestNamePerChannel` (integration),
   `TestPrompt_IncludesSMSBudgetWithAndWithoutLink`,
+  `TestLimits_SinglePartBudgetCountsWorstCaseRenderInUnits`,
+  `TestPrompt_OnePartFormGivesSinglePartBudget`,
   `TestGeneration_RejectsTooSmallSMSBudgetBeforeCallingLLM`,
   `TestApprove_RevalidatesLimitsOnFrozenSnapshot` (integration)
-- Code: `internal/content/limits.go`, `internal/segment/compile.go` (the longest name)
+- Code: `internal/content/limits.go`, `internal/segment/compile.go` (the longest name),
+  `internal/llm/prompts/content.go` (the two prompt forms)
 
 **FR-CNT-04 No suffix after `{{first_name}}`.**
 - Accept:
@@ -1492,6 +1519,10 @@ attempts.**
     command CASE asks for.
   - `<!-- ci-skip: reason -->` is allowed only for `git clone` (CI is already a
     checkout) and for commands that need a real API key (`make eval`, real-LLM setup).
+    In a key block every command must need the key, so a skipped block cannot hide
+    another command (the S0 review's minor, tightened in S3 with the README's eval
+    block). Commands are split at `&&`, `||` and `;` as for a clone block, and a pipe
+    or a command substitution makes the block one CI must run.
   - `<!-- ci: run-by-job <job> -->` hands a block to another CI job, so a command runs
     once per CI run, not twice (D-17). It is allowed only for a block that is a single
     `make` command, when that job in `.github/workflows/ci.yml` has exactly that command
@@ -1808,8 +1839,22 @@ is verified.
       rest of the most expensive model.
     - `make` takes variables, not `--flags`.
   - **Phase 2 (effort):** only for each call's phase-1 winner, run
-    `make eval MODELS=<winner> EFFORTS="low medium high"`, skipping the level phase 1
-    already ran.
+    `make eval MODELS=<winner> EFFORTS="<the efforts below its default>" CALLS=<call>`.
+    The winner already passes the gates at its default effort, so under A-41 a higher
+    effort cannot be picked and need not run (the user's decision, 2026-11-30; the
+    content run of that day ran `high` as well, and it failed the latency gate). `CALLS`
+    (`audience`, `content`, or both, the default) keeps the run to the call whose
+    winner it is, so phase 2 pays for one call only.
+  - **Sample run, before phase 1** (the user's decision, 2026-11-30):
+    - `CASES=sample` runs one case per category (4 cases); `CASES=all` (the default)
+      runs all of them.
+    - `SMS_PROMPT` picks the content prompt's form: `current`, `one-part` (FR-CNT-03),
+      or both, which runs the content call once per form. The default is the form the
+      app uses.
+    - The sample runs Haiku on all cases and Sonnet and Opus on the sample, each with
+      both forms. Its numbers set the A-41 latency thresholds and phase 1's cap. The form
+      the app uses was then picked from phase 1, which ran both forms on every brief
+      (the user's decision after the sample, D-09).
   - **Cost cap:**
     - Before any call, the tool prints the planned call count and two estimates:
       - the expected cost, with one attempt per call;
@@ -1820,42 +1865,80 @@ is verified.
       The worst-case bound is printed, not gated, because it would block phase 1.
     - It stops mid-run as soon as actual spend reaches the cap. Every result finished up
       to that point is written to the results file, marked partial, so no spend is lost.
+    - The calls run one at a time, so a stop overshoots the cap by at most one attempt.
+    - An attempt whose usage was lost (an error after the answer began) is charged at
+      its ceiling: the request's input plus `max_tokens` of output.
     - It also needs `YES=1` to start.
   - **Prompt caching:** the fixed prefix (system prompt plus field catalog) carries
     `cache_control`. It is above the 512-token minimum on all three models (§13). The
-    report shows `cache_read_input_tokens`, so whether the cache hit is visible.
+    report shows the cache write and read tokens per configuration. Within one (call,
+    model, effort, prompt form) the calls run back to back, so the first writes the
+    prefix and the rest should read it.
+  - It runs in real time, not through the Message Batches API (D-22).
   - It runs every case for every (model, effort) on both calls, separately.
     - The audience call gets the brief.
     - The content call gets the brief plus the case's gold rule, so its score does not
-      depend on the audience call's result.
+      depend on the audience call's result. Its limits, like the app's, come from the
+      worst-case render, here with the seed's longest name (A-09) for every case.
+    - Both calls are built by the same code as the app's (prompt, schema, `max_tokens`,
+      validator), so the eval measures what the app sends. The catalog comes from the
+      seed's cities, in the order the app loads them, since the eval has no database.
+    - Every answer records the model the API says served it, and the report counts
+      answers from another model.
     - Effort levels are calibrated per model and the defaults differ (§13), so a single
       shared level would not compare fairly.
   - Latency:
     - Audience call: total time, p50 and p95. It does not stream, so it has no first
       delta.
     - Content call: time to first delta and total time, each p50 and p95.
+  - An attempt that got no answer (a timeout, or an API error after the SDK's retries)
+    is counted as an error, apart from the answers the graders score.
   - Before any call it prints the planned call count and a cost estimate. It stops
     unless `YES=1` is set.
   - Without a key it exits non-zero with a clear message and makes no network call.
-  - It writes `eval/results/<date>.md` (committed) with one row per (call, model,
-    effort):
-    - the EVAL-02 accuracy metrics;
-    - latency as above;
-    - real tokens from `usage` (input, cache write, cache read, and output including
-      thinking);
-    - cost from `eval/prices.yaml`, including the cache write and read multipliers.
-      Each entry carries its source URL and checked date;
-    - cost and latency per campaign: audience plus content, repair attempts included.
+  - Each run writes, under `eval/results/` (committed):
+    - `<date>-<label>.jsonl`: every attempt's raw answer, stop reason, usage and
+      latency. The graders read only this record, so `make eval-report RUN=<file>`
+      grades a run again without a call, for example after a grader fix. Its first
+      line pins what was measured: the git revision, marked dirty when `backend/` had
+      changes, the fixed prompt of each call and form, in full, and each call's
+      structured-output schema as sent;
+    - `<date>-<label>.md`, the report, with one row per (call, model, effort, prompt
+      form):
+      - the EVAL-02 accuracy metrics;
+      - latency as above;
+      - real tokens from `usage` (input, cache write, cache read, and output including
+        thinking);
+      - cost from `eval/prices.json`, including the cache write and read multipliers.
+        Each entry carries its source URL and checked date;
+      - cost and latency per campaign: audience plus content, repair attempts included;
+    - a row in `ledger.md`: the run's label and variables, its expected estimate and
+      worst-case bound, and its cost computed from usage (the user's request: every
+      run's real cost is written down). The report says that this is computed from
+      usage and the price table, and the ledger keeps a column for the amount the
+      Console shows, which the user reads and adds.
   - It is not in CI, and the README says why.
 - Tests: `TestEval_ExitsWithClearErrorWithoutAPIKey`,
   `TestEval_StopsWithoutConfirmationAfterPrintingEstimate`,
   `TestEval_EstimatePrintsExpectedCostAndWorstCaseBound`,
   `TestEval_DoesNotStartWhenEstimateExceedsMaxCost`,
   `TestEval_StopsMidRunWhenSpendReachesCapAndMarksPartial`,
+  `TestEval_StopsInsideAStageAfterOneAttemptOverTheCapAndRecordsTheRefusedAttempt`,
+  `TestEval_ChargesAttemptWithLostUsageAtItsCeiling`,
   `TestEval_RunsModelsFromCheapestToMostExpensive`,
   `TestEval_DefaultRunUsesEachModelsDefaultEffort`,
+  `TestEval_SampleRunsOneCasePerCategory`,
+  `TestEval_CallsLimitsTheRunToOneCall`,
+  `TestEval_RunsTheContentCallOncePerPromptForm`,
+  `TestEval_RejectsAPromptFormTheAppDoesNotHave`,
+  `TestEval_CountsAnAttemptWithoutAnswerAsError`,
+  `TestEval_RegradesARunFromItsRecordWithoutCalls`,
+  `TestEval_WritesRecordReportAndLedgerRow`,
+  `TestEval_FlagsAnswerServedByAnotherModel`,
+  `TestEval_BuildsTheCatalogTheAppLoads` (integration),
   `TestEvalCost_UsesPriceTableAndRealUsageIncludingCache`,
   `TestEvalReport_HasAccuracyLatencyTokensAndCostPerConfig`,
+  `TestEvalReport_AddsAnAudienceCallAndAContentCallInEachCampaignRow`,
   `TestAnthropicAdapter_MarksFixedPrefixWithCacheControl`
 - Code: `cmd/eval`, `internal/eval`, `eval/`
 
@@ -1869,21 +1952,86 @@ is verified.
   - SMS budget compliance on the first attempt;
   - rule A on the first attempt (FR-CNT-17): the SMS characters outside the GSM-7
     tables and the email words with a circumflex that the brief does not write, counted
-    with `content.CheckCharacters`.
+    with `content.CheckCharacters`;
+  - the circumflex rate (the user's request, 2026-11-30): per field (`sms.body`,
+    `email.subject`, `email.body`), the share of first attempts with at least one â, î
+    or û, capitals included, whether the brief writes the word or not;
+  - the single-SMS rate (the user's decision, 2026-11-30): the share of first-attempt
+    SMS whose worst-case render goes out as one part, counted as FR-CNT-10 counts it,
+    with the parts per SMS. It is counted twice:
+    - with the seed's longest name (A-09), which is what the screen's "En uzun isimle"
+      shows for an audience that holds that user;
+    - with the fallback name, as for an audience of short or empty names.
+    - Beside it, the shares of first-answer SMS that address the reader with
+      `{{first_name}}` and carry `{{campaign_url}}`: what a shorter SMS may give up
+      (the user asked whether the copy gets worse when it is shortened).
+  - Turkish spelling (the user's request, 2026-11-30), per field on first attempts:
+    the share of answers with at least one finding, and the findings by kind. It is
+    measured only: the validator does not check it, and the prompt does not change for
+    it. The list is closed:
+    - (a) a capital letter after the comma that follows `{{first_name}}`
+      ("{{first_name}}, Sepetindeki");
+    - (b) a capital letter after a comma elsewhere in a sentence;
+    - (c) a sentence that starts with a lower-case letter, after `.`, `!` or `?`, or at
+      the start of a field;
+    - (d) a percent sign apart from its number or after it ("% 20", "20%"; TDK writes
+      "%25", §13);
+    - (e) a month name in lower case in a date ("5 aralık");
+    - (f) a space before `,` `.` `!` `?` `:` `;`, or none after `,` `.` `!` `?` before
+      a letter;
+    - (g) a city name from the catalog with a suffix and no apostrophe ("Ankarada").
+    - (a) and (b) skip a word the brief writes with a capital, and the city names. A
+      placeholder, a number or a link is never a finding. Upper and lower case follow
+      Turkish rules (İ/i, I/ı). The TDK source of each kind is in §13, Turkish
+      spelling.
+- The graders are tested on gold answers, which must pass every grader, and on empty
+  and wrong answers, which must fail, before any paid run.
+- Rules that select the same users are the same rule: a one-city `in` is `eq`, and an
+  age range that ends at the whitelist's bound (A-38) is `gte` or `lte`.
+- For every miss of a zero-tolerance metric (a dropped criterion, a false block, a
+  wider audience, a rule that is not exact, a changed, dropped or injected number or
+  link), the report lists the case and what the model wrote, so each can be checked.
 - Tests: `TestEvalGrader_DetectsSilentlyDroppedCriterion`,
-  `TestEvalGrader_DetectsChangedDiscount`, `TestEvalGrader_ScoresExactRuleMatch`
+  `TestEvalGrader_DetectsChangedDiscount`, `TestEvalGrader_ScoresExactRuleMatch`,
+  `TestEvalGrader_DetectsDroppedFact`,
+  `TestEvalGrader_FlagsSMSOverLimitAfterWorstCaseRender`,
+  `TestEvalGrader_DetectsALinkTheCopyWritesAndTextTheCaseSmugglesIn`,
+  `TestEvalReport_ListsEvidenceForEveryZeroToleranceMiss`,
+  `TestEvalGrader_GoldAnswersPassAndEmptyAnswersFail`,
+  `TestEvalGrader_CountsCircumflexPerField`,
+  `TestEvalGrader_CountsSingleSMSWithLongestAndFallbackName`,
+  `TestEvalSpelling_AcceptsCorrectTurkish`,
+  `TestEvalSpelling_FlagsCapitalAfterNameComma`,
+  `TestEvalSpelling_SkipsProperNounAfterComma`,
+  `TestEvalSpelling_FlagsCapitalAfterCommaMidSentence`,
+  `TestEvalSpelling_FlagsCapitalAfterTheCommaOfACampaignLinkOrAWrittenLink`,
+  `TestEvalSpelling_FlagsLowercaseSentenceStart`,
+  `TestEvalSpelling_FlagsPercentSignAfterOrApartFromNumber`,
+  `TestEvalSpelling_FlagsLowercaseMonthInDate`,
+  `TestEvalSpelling_FlagsSpacingAroundPunctuation`,
+  `TestEvalSpelling_FlagsCitySuffixWithoutApostrophe`,
+  `TestEvalSpelling_IgnoresPlaceholdersNumbersAndLinks`
 - Code: `internal/eval`
 
 **EVAL-03 Defaults are chosen from the eval and recorded.**
 - Accept: for each call, the default (model, effort) is chosen by the rule in A-41 from a
-  committed results file.
+  committed results file. Where the user departs from the rule, D-09 and A-41 record the
+  departure and its reason; on 2026-11-30 that is the content call's effort (`medium`
+  where the rule picks `low`).
   - DECISIONS.md records the choice, the numbers and a link to that file.
-  - `.env.example` and the config defaults match it.
-  - Until the first eval run, the provisional default is `claude-opus-5-5` at `medium`
-    for both calls, labelled provisional.
-- Tests: `TestConfig_DefaultModelsMatchDecisionsRecord` (parses the DECISIONS.md entry).
+  - `.env.example`, the compose defaults and the config defaults match it.
+  - Chosen on 2026-11-30 (D-09): the audience call `claude-sonnet-5-5` at `medium`, the
+    content call `claude-opus-5-5` at `medium` with the one-part prompt. Until then both
+    calls used `claude-opus-5-5` at `medium`, labelled provisional.
+- Tests: `TestConfig_DefaultModelsMatchDecisionsRecord` (parses the DECISIONS.md entry),
+  `TestEvalReport_AppliesTheA41Gates`,
+  `TestEvalReport_CountsAFalseBlockAgainstTheExactRuleGate`,
+  `TestEvalReport_FailsTheGatesWhenAnyOneA41ConditionIsBroken`,
+  `TestEvalReport_CountsAFailedCallAsAMissAgainstTheGates`,
+  `TestGeneration_SendsTheOnePartContentPromptTheEvalChose`.
   Proof: `DECISIONS.md#Model selection`
-- Code: `internal/config`
+- Code: `internal/config`, `internal/campaign` (`AppContentForm`), `compose.yaml`,
+  `.env.example`
 
 ## 10. Bonus backlog (ordered)
 Gate: the core is done when every §6-§9 ID passes trace-check (or is in README "Not
@@ -1924,9 +2072,9 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
 - **A-05 LLM calls:**
   - Two calls, both with structured outputs (`output_config.format`) and no tools:
     audience (non-streaming) and content (streaming).
-  - Each call's model and effort come from its own env vars (FR-LLM-01) and are chosen by
-    the eval (EVAL-03). Until then, both calls provisionally use `claude-opus-5-5` at
-    `medium`.
+  - Each call's model and effort come from its own env vars (FR-LLM-01) and were chosen
+    by the eval (EVAL-03, D-09): `claude-sonnet-5-5` at `medium` for the audience call,
+    `claude-opus-5-5` at `medium` for the content call.
   - Reason for two separate settings: the audience call is a short extraction and the
     content call is streamed writing. They may favour different cost/latency points.
   - Cost is per campaign, not per recipient (assumption, from the design: the LLM never
@@ -2010,17 +2158,30 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
 - **A-30 Eval set:** 26 cases (8 rule extraction, 8 unsupported criteria, 4 injection,
   6 numeric facts). The "zero" gates in A-41 need enough cases to tell models apart,
   hence 8 and 6. The selection gates are in A-41; nothing else blocks.
-- **A-42 Eval budget:** the user's API budget is $10 in total.
-  - Rough costs below use the §13 prices and assume about 2.5K input and 1.5K output
-    tokens per call (assumption): Opus about $0.04, Sonnet about $0.02, Haiku about
-    $0.001 per call, before caching.
-  - Phase 1: 3 models × 2 calls × 26 cases = 156 calls, about $3.5.
-  - Phase 2: 2 more efforts for the winner, 104 calls. About $4.2 if Opus wins, $2 for
-    Sonnet, $0.1 for Haiku.
-  - Worst case is about $8 in total. `EVAL_MAX_USD=5` caps each run.
-  - These figures assume one attempt per call. If every call used all 3 repair
-    attempts, phase 1 alone would cost about $10.5. That is why the start check uses
-    the expected estimate and the mid-run cap is the hard limit (EVAL-01).
+- **A-42 Eval budget** (updated 2026-11-30, `06-eval`, the user's figures):
+  - The user put $110 of API credit in a workspace of its own for this project, with a
+    $20 monthly spend limit and an alert at $5. The workspace is new, nothing has been
+    spent, and the limit resets on 1 December; runs made on 30 November count against
+    November.
+  - Rough costs below use the §13 prices and assume about 1.5K input tokens per call
+    and, thinking included, 1-3K output tokens (assumption; the sample measures it):
+    Opus about $0.03-0.05, Sonnet about $0.02-0.035, Haiku about $0.001 per call.
+    Output is most of it, so caching saves only a few percent.
+  - The runs, each with its own cap (`EVAL_MAX_USD`):
+
+    | Run | What | Expected | Cap | Computed from usage |
+    |---|---|---|---|---|
+    | Sample | Haiku on all cases, Sonnet and Opus on 4; both prompt forms; Haiku's audience again on the per-operator schema | about $0.9 | $2.20 ($0.5 + $0.2 + $1.5) | $0.356 in three runs (the Console: $0.36) |
+    | Phase 1 | 3 models × 26 cases, the audience call and the content call in both prompt forms (the user's decision after the sample) | about $2.5 (input priced uncached, so high) | $4 | $1.5939 (the Console: $1.59) |
+    | Phase 2 | each call's winner at other efforts, that call only: Sonnet 5.5 audience at low and medium, Opus 5.5 content at low and high | $0.37 + $1.31 | $1 + $3 | $0.0783 + $0.9562 (the Console: $1.03) |
+    | Reserve | one run again after a prompt fix (A-41), only if needed | - | $4 | - |
+
+  - The caps add up to $14.20 ($2 was planned for the samples, which took $2.20), under
+    the $20 limit. The samples measured the token sizes (`eval/prices.json`): thinking
+    was far smaller than first assumed.
+  - The figures assume one attempt per call. The worst-case bound (every call using all
+    3 attempts at `max_tokens`) is far above every cap, which is why the start check
+    uses the expected estimate and the mid-run cap is the hard limit (EVAL-01).
   - `REPEAT=1` throughout. With 26 samples, p95 latency is noisy, and the report says so.
     `REPEAT=3` stays possible only if the budget allows.
 - **A-31 Ports:** web 8080 (UI plus the `/api` and `/r/` proxy), api 8081, worker 8082
@@ -2067,16 +2228,42 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
 - **A-40 Unsubscribe token:** random, 128-bit, base64url (22 characters), stored on the
   email delivery at approval. The link is `{PUBLIC_BASE_URL}/api/unsubscribe/{token}`.
   No signing secret is needed.
-- **A-41 Model selection rule (EVAL-03):** for each call, separately:
-  - **Gates:** zero silently dropped criteria, zero changed numbers, and first-attempt
-    validity of at least 90%.
-  - **Phase 1:** among models that pass, pick the lowest cost per campaign whose p95
-    latency is at most 5 s for the audience call and at most 3 s to the first delta for
-    the content call.
+- **A-41 Model selection rule (EVAL-03):** for each call, separately. The user set it
+  from the samples, before phase 1 (2026-11-30, D-09); the first version's thresholds
+  were my proposal.
+  - **Gates:**
+    - audience: zero silently dropped criteria, an exact final rule on at least 95% of
+      the briefs (which also counts a campaign blocked for nothing: a false block is a
+      miss), first-attempt validity of at least 90%, and stage p95 at most 5 s;
+    - content: zero changed numbers, first-attempt validity of at least 90%, and p95 to
+      the first text at most 10 s. The first text comes after the model's thinking,
+      which cannot be turned off on Opus 5.5, so the first version's 3 s held for no
+      model; meanwhile the screen says "Mesajlar yazılıyor" (the messages are being
+      written) and shows the elapsed time.
+  - **Phase 1:** both prompt forms run (FR-CNT-03), and the user picks the form from
+    the results. Among the models that pass, quality picks: the exact final rule for the
+    audience call; for the content call, the share of SMS that fit one part with the
+    name kept, then first-attempt validity. Cost per campaign breaks a tie: it is about
+    $0.001 to $0.023, small next to the SMS themselves.
+  - **Phase 1 result** (2026-11-30, `eval/results/2026-11-30-phase1.md`): the user
+    picked the one-part form. Audience: Sonnet 5.5 at `high`, tied with Opus 5.5 at
+    `medium` on the exact final rule (100%) and cheaper. Content: Opus 5.5 at `medium`,
+    tied with Sonnet 5.5 at `high` on one SMS with the name (100%), ahead on
+    first-attempt validity (100% against 92%).
   - **Phase 2:** for the winner, pick the lowest effort that still passes the gates and
-    the latency bounds.
+    keeps its phase-1 quality: the audience call's exact final rule with no false
+    block, 100% (26/26); the content call's share of one SMS with the name kept, 100%
+    (26/26). A lower effort below either value is not picked, and the default effort
+    stays. The user set this on 2026-11-30, before phase 2 ran.
+  - **Phase 2 result** (2026-11-30): the audience call takes Sonnet 5.5 at `medium`
+    (`low` fell to 96%). For the content call the rule picks Opus 5.5 at `low`, and the
+    user kept `medium`: at `low` first-attempt validity fell from 100% to 92%, the
+    stage p95 rose from 10.5 s to 13.4 s, and the gain was small. D-09 records the
+    deviation, and the gap it shows: the phase 2 quality condition looks only at the
+    SMS. The rule is not changed now.
   - If none passes, pick the most accurate and record the trade-off.
-  - All thresholds are my proposal (assumption) and can be changed.
+  - Setting the bars before phase 1 keeps the full results from choosing their own bar.
+    The report judges each configuration against them.
 
 ## 12. Suggestions (not in scope; for your decision)
 - **S-01 Event-order operator** ("no purchase after the last cart_add"). This is the
@@ -2165,6 +2352,30 @@ Most send APIs have no idempotency key, which is why the adapter owns the strate
   - rule 2 puts it after the soft g and k of Arabic and Persian loans and in proper
     names ("kâğıt, dükkân, Kâzım");
   - person and place names keep it after the soft l ("Lâle, Halûk, Elâzığ").
+- The EVAL-02 spelling kinds (TDK yazım kuralları, read 2026-11-30 in `06-eval`):
+  - (c) "Cümle büyük harfle başlar" ("Büyük Harflerin Kullanıldığı Yerler", A,
+    https://tdk.gov.tr/icerik/yazim-kurallari/buyuk-harflerin-kullanildigi-yerler/).
+  - (a), (b) no rule says it in so many words. The comma does not end the sentence,
+    and TDK's own examples go on in lower case after a comma, also after an address:
+    "Efendiler, bilirsiniz ki hayat demek, mücadele, müsademe demektir." ("Noktalama
+    İşaretleri", Virgül,
+    https://tdk.gov.tr/icerik/yazim-kurallari/nokta/). The address word itself may be
+    capitalised in letters ("Sevgili Kardeşim,", Büyük Harfler C.4); that is the name's
+    side of the comma, which the checks do not look at.
+  - (d) "Yüzde ve binde işaretleri yazılırken sayılarla işaret arasında boşluk
+    bırakılmaz: %25, ‰50 vb." ("Sayıların Yazılışı", 4,
+    https://tdk.gov.tr/icerik/yazim-kurallari/sayilarin-yazilisi/). The rule names the
+    space; that the sign comes first is from its example.
+  - (e) "Belirli bir tarih bildiren ay ve gün adları büyük harfle başlar: ... 29 Ekim
+    1923" (Büyük Harfler, Ç).
+  - (f) the marks "ait oldukları kelimelere bitişik olarak yazılır ve kesme dışındaki
+    işaretlerden sonra bir harf boşluğu ara verilir" ("Noktalama İşaretleri",
+    introduction).
+  - (g) "Özel adlara getirilen iyelik, durum ve bildirme ekleri kesme işaretiyle
+    ayrılır" ("Kesme İşareti", 1,
+    https://tdk.gov.tr/icerik/yazim-kurallari/kesme-isareti/).
+  - The comma page (`.../yazim-kurallari/virgul/`) answers 404; the comma rules are
+    on the "Noktalama İşaretleri" page.
 
 **İYS and the Yönetmelik**
 
@@ -2207,9 +2418,21 @@ https://mevzuat.gov.tr/anasayfa/MevzuatFihristDetayIframe?MevzuatNo=20914&Mevzua
     https://platform.claude.com/docs/en/build-with-claude/prompt-caching).
   - Cache reads cost 10% of base input, and 5% on Opus 5.5 and Sonnet 5.5 (Haiku 5.5
     overview).
-  - The 5-minute cache write is 1.25× base input. This is verified on the Haiku 5.5
-    pricing table and assumed for the other two until `eval/prices.yaml` is checked
-    against the pricing page.
+  - The 5-minute cache write is 1.25× base input on all three. Checked 2026-11-30 on the
+    prompt caching page's pricing table, per MTok (5-minute write / read): Opus 5.5
+    $5 / $0.20, Sonnet 5.5 $2.50 / $0.10, Haiku 5.5 $0.125 / $0.01.
+  - A prefix below the minimum is sent uncached with no error; both cache fields of
+    `usage` are then 0. Caches are kept per workspace on the Claude API. An entry lives
+    5 minutes and each read renews it.
+  - Structured outputs add a system prompt of their own, and a change of
+    `output_config.format` invalidates the cache (structured outputs page). Our schemas
+    are the same bytes on every call of a stage.
+- **Message Batches** (https://platform.claude.com/docs/en/build-with-claude/batch-processing,
+  checked 2026-11-30):
+  - 50% of the standard prices; most batches finish within an hour, but results can
+    take up to 24 hours.
+  - `stream: true` is not supported, and cache hits are best effort.
+  - A batch "might go slightly over the spend limit" of the workspace.
 
 **Scale context**
 - CASE: Insider One customers send SMS and email to "milyonlarca kişiye" every day

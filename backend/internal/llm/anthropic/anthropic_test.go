@@ -323,6 +323,51 @@ func TestAnthropicAdapter_RecordsUsageAndLatencyPerAttempt(t *testing.T) {
 	})
 }
 
+// Covers: EVAL-01, FR-LLM-01
+func TestAnthropicAdapter_MarksFixedPrefixWithCacheControl(t *testing.T) {
+	srv := newCapturingServer(t, func(_ int, w http.ResponseWriter) {
+		writeJSON(w, http.StatusOK, messageJSON(t, `{"answer":"ok"}`, "end_turn", llm.Usage{InputTokens: 10, OutputTokens: 5}))
+	})
+	client := newClient(t, srv.Server, 0, clock.NewFake(epoch))
+
+	// Two briefs, and a repair attempt that appends its notice to the data: the cached
+	// prefix must be the same bytes on all three, so the second and third read it.
+	first, second, repair := newRequest(), newRequest(), newRequest()
+	second.Data = "<brief>another brief</brief>"
+	repair.Data = second.Data + "\n\n<validation_errors>\n- n: must be 3\n</validation_errors>"
+	for _, req := range []llm.Request{first, second, repair} {
+		resp, err := client.Complete(context.Background(), req)
+		if err != nil {
+			t.Fatalf("Complete: %v", err)
+		}
+		// The served model is read from the answer, so the eval can check it.
+		if resp.Model != "claude-opus-5-5" {
+			t.Errorf("served model = %q", resp.Model)
+		}
+	}
+	// Stream builds its request with the same params function as Complete, so the
+	// marking holds for the streamed content call too.
+	seen := srv.captures()
+	if len(seen) != 3 {
+		t.Fatalf("the server saw %d requests, want 3", len(seen))
+	}
+	for i, c := range seen {
+		system, ok := c.Body["system"].([]any)
+		if !ok || len(system) != 1 {
+			t.Fatalf("request %d: system = %v, want one block", i+1, c.Body["system"])
+		}
+		if path(t, system, 0, "text") != first.Prefix || path(t, system, 0, "cache_control", "type") != "ephemeral" {
+			t.Errorf("request %d: system = %v, want the fixed prefix marked for the cache", i+1, system)
+		}
+		if cc := path(t, c.Body, "messages", 0, "content", 0, "cache_control"); cc != nil {
+			t.Errorf("request %d marked the per-call data: %v", i+1, cc)
+		}
+		if _, ok := c.Body["cache_control"]; ok {
+			t.Errorf("request %d uses top-level automatic caching, which would mark the data", i+1)
+		}
+	}
+}
+
 // Covers: FR-LLM-01, FR-LLM-03
 func TestAnthropicAdapter_UsesConfiguredRetriesAndTimeout(t *testing.T) {
 	// The SDK's default is 2 retries (3 requests). Whatever is configured is what the

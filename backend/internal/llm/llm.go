@@ -76,6 +76,9 @@ type Response struct {
 	Usage      Usage
 	// Latency is the time of the whole call, SDK retries included.
 	Latency time.Duration
+	// Model is the model the API says served the answer, "" when unknown. The eval
+	// checks it against the model it asked for (EVAL-01).
+	Model string
 }
 
 // Client makes one structured call. An error means no usable answer came back: the

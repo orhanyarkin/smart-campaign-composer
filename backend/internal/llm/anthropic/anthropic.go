@@ -193,6 +193,7 @@ func response(msg *sdk.Message, latency time.Duration) llm.Response {
 			OutputTokens:             msg.Usage.OutputTokens,
 		},
 		Latency: latency,
+		Model:   string(msg.Model),
 	}
 }
 

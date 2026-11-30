@@ -8,7 +8,9 @@ D-15 come from slice 0 (`ai-sessions/03-skeleton`), and its follow-up session
 (`ai-sessions/03b-skeleton`) changed D-13, added to D-11 and D-15, and added D-16. D-17
 and D-18 come from the work before slice 1 in `ai-sessions/04-audience`. D-19 comes from
 slice 2 (`ai-sessions/05-content`, built in `05b-content`). D-20 and D-21 come from the
-work after slice 2 in `ai-sessions/05c-marketer-ux`, which also changed D-11.
+work after slice 2 in `ai-sessions/05c-marketer-ux`, which also changed D-11. D-22 and
+the sample run and budget in D-09 come from slice 3 (`ai-sessions/06-eval`); D-09's
+results and its acceptance come from `ai-sessions/06b-eval`.
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -32,7 +34,7 @@ work after slice 2 in `ai-sessions/05c-marketer-ux`, which also changed D-11.
 | D-06 | Double approval: approve by content hash, once, in one transaction | accepted |
 | D-07 | Audience frozen at approval: it may narrow, never widen | accepted |
 | D-08 | SMS budget and legal footer | accepted |
-| D-09 | Model selection (provisional) | provisional |
+| D-09 | Model selection | accepted |
 | D-10 | Tests run in containers, on real Postgres and mocks | accepted |
 | D-11 | Stack: few dependencies, versions checked 2026-11-28 | accepted |
 | D-12 | Local database password: a labelled default, refused in production | accepted |
@@ -45,6 +47,7 @@ work after slice 2 in `ai-sessions/05c-marketer-ux`, which also changed D-11.
 | D-19 | Generated copy: GSM-7 characters in SMS, no circumflex in email (rule A) | accepted |
 | D-20 | Screens are reviewed from the marketer's side, by an agent of their own | accepted |
 | D-21 | Every content problem carries a code; the model and the marketer get their own text | accepted |
+| D-22 | The eval runs in real time, not through the Message Batches API | accepted |
 
 ---
 
@@ -229,8 +232,8 @@ work after slice 2 in `ai-sessions/05c-marketer-ux`, which also changed D-11.
   - A bad output can cost up to 3× the tokens and latency.
   - The stage cap can stop a third attempt that might have passed. The marketer then
     retries by hand.
-  - The marketer sees unvalidated text while it streams. The UI says Claude is writing
-    ("Mesajlar yazılıyor"; it said "Doğrulanıyor" until the work after slice 2)
+  - The marketer sees unvalidated text while it streams. The UI says the messages are
+    being written ("Mesajlar yazılıyor"; it said "Doğrulanıyor" until the work after slice 2)
     and offers approval only after validation.
   - A refusal ends the generation with no automatic recovery.
 - **Spec:** FR-AUD-01, FR-AUD-11, FR-CNT-01, FR-CNT-08, FR-CNT-09, FR-CNT-11, FR-CNT-12,
@@ -460,9 +463,9 @@ work after slice 2 in `ai-sessions/05c-marketer-ux`, which also changed D-11.
 - **Spec:** FR-CNT-03, FR-CNT-10, FR-CNT-14, FR-CNT-15, FR-CNT-16, FR-SND-05, NFR-SEC-05,
   §4.5, A-11, A-13, A-39, A-40, S-09, S-10, S-14.
 
-## D-09 Model selection (provisional)
-- **Status:** provisional, 2026-11-28. Interview rounds 8 and 9. This entry is replaced
-  after the first eval run (EVAL-03).
+## D-09 Model selection
+- **Status:** accepted, 2026-11-30 (`06b-eval`), from the eval (EVAL-03). Provisional
+  from 2026-11-28 (interview rounds 8 and 9) until then.
 - **Context:**
   - The two calls have different shapes. Audience is a short, non-streaming extraction;
     content is streamed writing.
@@ -471,7 +474,8 @@ work after slice 2 in `ai-sessions/05c-marketer-ux`, which also changed D-11.
   - Candidates: `claude-opus-5-5`, `claude-sonnet-5-5` and `claude-haiku-5-5`, the
     latest of each family (§13).
   - Effort defaults and calibration differ per model (§13).
-  - The API budget is $10 in total (A-42).
+  - The API budget was then $10 in total; in slice 3 it became $110 of credit with a
+    $20 monthly limit (below, and A-42).
 - **Options considered:**
   - Scope of the setting:
     - one model and effort for both calls;
@@ -490,42 +494,141 @@ work after slice 2 in `ai-sessions/05c-marketer-ux`, which also changed D-11.
       call using all repair attempts). The start check uses the expected cost and the
       mid-run cap is the hard limit, because a worst-case gate would block phase 1
       (about $10.5 against a $5 cap).
+  - Before phase 1 (`ai-sessions/06-eval`, 2026-11-30, the user's decisions):
+    - A sample run comes first: Haiku on all cases, Sonnet and Opus on one case per
+      category, each with both forms of the content prompt (FR-CNT-03). It checks the
+      tool against the real API for under a dollar and measures the thinking tokens,
+      which drive the cost.
+    - Its numbers settle three things before phase 1: whether the content prompt steers
+      the SMS into one part (the user decides from the single-SMS rate, EVAL-02), the
+      A-41 latency thresholds, and phase 1's cap. So phase 1 picks the model on the
+      prompt the app will ship, against a bar set before its own results.
+    - The budget became $110 of credit in a workspace of its own, with a $20 monthly
+      limit; each run has its own cap, and the caps add up to $14 (A-42).
+    - Real time, not the Message Batches API (D-22).
+  - What the samples showed, and what the user decided from it (2026-11-30, after
+    three runs for $0.356 computed from usage):
+    - The audience schema let every parameter be optional, and Haiku left out `count`,
+      `min` and `max`: 42% valid on the first attempt. Each condition now gets its
+      operator's shape (FR-AUD-01); Haiku then wrote a valid rule for all 26 briefs.
+    - The one-part prompt form put more SMS in one part, partly by dropping the name:
+      Haiku kept it in 13 of 26 against 18, Sonnet in 2 of 4 against 4; Opus kept it.
+      The user decided:
+      - phase 1 runs both forms on all 26 briefs, and the user picks the form from
+        that, not from four briefs per model;
+      - the one-part form gets one general rule before phase 1: keep `{{first_name}}`,
+        since the limit already counts it. **This correction came from the same sample
+        briefs that phase 1 scores**, so it is tuned on what it is measured on; it is
+        a rule about the budget's own meaning, not about any brief, and it is the only
+        change made from them. The audience prompt stays as it is for phase 1, although
+        Haiku blocked three briefs for nothing (E3, F2, F5), since Sonnet and Opus have
+        not seen those briefs.
+    - A-41 as first written would have picked Haiku on cost and could not see those
+      blocks, and its 3 s to the first text held for no model. The user set the gates
+      before phase 1 (A-41): an exact final rule on 95% of the briefs; p95 at most 5 s
+      for the audience stage and 10 s to the first text; and quality, not cost, picks
+      among the models that pass, with cost breaking a tie.
 - **Decision:**
   - Each call reads `LLM_AUDIENCE_MODEL`, `LLM_AUDIENCE_EFFORT`, `LLM_CONTENT_MODEL` and
     `LLM_CONTENT_EFFORT`.
   - `LLM_PROVIDER` defaults to `mock`. Real Claude runs only with
     `LLM_PROVIDER=anthropic` and a key, so nothing is spent by accident.
-  - Until the first eval run, both calls use these provisional defaults:
+  - The defaults, chosen from the eval (until then both calls used Opus 5.5 at
+    `medium`, provisional):
 
     | Call | Model env | Model | Effort env | Effort | Status |
     |---|---|---|---|---|---|
-    | audience | `LLM_AUDIENCE_MODEL` | `claude-opus-5-5` | `LLM_AUDIENCE_EFFORT` | `medium` | provisional |
-    | content | `LLM_CONTENT_MODEL` | `claude-opus-5-5` | `LLM_CONTENT_EFFORT` | `medium` | provisional |
+    | audience | `LLM_AUDIENCE_MODEL` | `claude-sonnet-5-5` | `LLM_AUDIENCE_EFFORT` | `medium` | accepted |
+    | content | `LLM_CONTENT_MODEL` | `claude-opus-5-5` | `LLM_CONTENT_EFFORT` | `medium` | accepted |
 
+  - The app sends the content prompt in its one-part form (`campaign.AppContentForm`,
+    FR-CNT-03), the user's pick from phase 1.
   - The eval picks the final values by the rule in A-41, per call:
-    - Gates: zero silently dropped criteria, zero changed numbers, and first-attempt
-      validity of at least 90%.
-    - Phase 1: the cheapest model per campaign within the latency bounds (audience p95
-      at most 5 s; content p95 to the first delta at most 3 s).
-    - Phase 2: the lowest effort that still passes the gates and the bounds.
-- **Why (provisional values):**
-  - Nothing has been measured yet. The most capable model, at its default effort
-    (`medium` on Opus 5.5, §13), is the least likely to fail the untested prompts while
-    the rest is built.
-  - Tests never use it; they run on the mock.
+    - Gates: zero silently dropped criteria, an exact final rule on at least 95% of the
+      briefs with a false block counted as a miss, zero changed numbers, first-attempt
+      validity of at least 90%; audience stage p95 at most 5 s, content p95 to the
+      first text at most 10 s.
+    - Phase 1: among the models that pass, quality picks (audience: the exact final
+      rule; content: one SMS with the name kept, then first-attempt validity), and cost
+      per campaign breaks a tie. The user picked the one-part form from its results.
+    - Phase 2: only the efforts below the winner's default run, since a higher one
+      cannot be picked. The lowest that passes the gates and keeps the winner's
+      phase-1 quality is picked; otherwise the default stays.
+  - **Phase 1** ([report](eval/results/2026-11-30-phase1.md), 2026-11-30, $1.59): every
+    model at its own default effort, all 26 briefs, both prompt forms.
+    - The gate the report first applied counted a rule as exact even when it blocked a
+      campaign for nothing, which A-41 counts as a miss. Fixed before phase 2 and
+      graded again: Haiku's audience call falls from 96% to 88% and fails.
+    - Form: one-part. One SMS with the name kept, with the seed's longest name,
+      current → one-part: Haiku 35% → 81%, Sonnet 77% → 100%, Opus 58% → 100%. It costs
+      time (Haiku's first text p95 13.0 s fails the 10 s gate) and, on Sonnet, 46% more
+      per content call.
+    - Audience: Sonnet 5.5 `high` and Opus 5.5 `medium` both 100%; Sonnet is cheaper.
+    - Content, one-part: Opus 5.5 `medium` and Sonnet 5.5 `high` both keep the name in
+      one SMS on 100%; Opus is valid on the first attempt on 100% against 92%.
+  - **Phase 2** (2026-11-30): each winner at other efforts, that call only.
+    - Audience ([report](eval/results/2026-11-30-phase2-audience.md), $0.08): Sonnet
+      `low` passes the gates but its exact final rule falls to 96% (U6: the whole brief
+      listed as unsupported, with no rule), so it is not picked; `medium` keeps 100%.
+    - Content ([report](eval/results/2026-11-30-phase2-content.md), $0.96): Opus `low`
+      passes the gates and keeps one SMS with the name on 100%. `high` was run as well
+      and fails the 10 s gate (first text p95 11.1 s).
+
+    | Call | Model, effort | Gates | Quality | First valid | p95 | Per call |
+    |---|---|---|---|---|---|---|
+    | audience | Sonnet 5.5 `medium` | pass | exact final rule, no false block: 100% (26/26) | 100% | stage 2.7 s | $0.0014 |
+    | content | Opus 5.5 `medium`, one-part | pass | one SMS with the name: 100% (26/26) | 100% | first text 7.5 s, stage 10.5 s | $0.0177 |
+
+    Neither has a dropped criterion, a false block, a wider audience or a changed
+    number. About $0.019 of LLM cost per campaign.
+  - **A deviation from A-41, the user's decision (2026-11-30):** the rule as written
+    picks Opus `low` for the content call, and the user kept `medium`.
+    - At `low`, first-attempt validity falls from 100% to 92% (24/26, two circumflex
+      words in the email, repaired on the second attempt); one more rejection would
+      fail the 90% gate. The repairs stretch the stage p95 from 10.5 s to 13.4 s, and
+      the email circumflex rate rises from 0% to 8%.
+    - The gain is small: $0.0149 against $0.0177 per call, and a first text p95 of
+      5.0 s against 7.5 s.
+    - **A known gap in the rule, not changed now:** phase 2's quality condition looks
+      only at the SMS (one SMS with the name), not at first-attempt validity, the
+      email, or the stage time with repairs. A later eval that changes a default
+      should judge those as well.
+  - **Why no `xhigh` or `max`:** phase 2 runs only the efforts below the winner's
+    default. The winner already passes there, and the rule picks the lowest effort
+    that passes, so a higher one cannot be picked. More effort also means more thinking
+    before the first text: Opus at `high` already took 11.1 s at p95, over the gate, and
+    `xhigh` and `max` think more (an inference; they were not measured).
+  - **Why 10 s to the first text:** the content call's first text comes after the
+    model's thinking, which cannot be turned off on Opus 5.5. In the samples the p95
+    was 5.4 to 13.8 s across models and forms, so A-41's first 3 s held for none. The
+    user set 10 s from those numbers, before phase 1; it admits every model on the
+    current form and Sonnet and Opus on one-part. While the copy is written, the screen
+    says "Mesajlar yazılıyor" (the messages are being written) and shows the elapsed
+    time against the stage limit.
+- **Why:**
+  - The rule in A-41 was set before the results it judges, and the defaults follow it
+    except for the one recorded deviation.
+  - The two calls get different models: the audience call is a short extraction that
+    Sonnet does exactly at a lower cost, and the content call is writing, where Opus
+    keeps the facts and the name in one SMS and passes on the first attempt.
+  - Tests never use a real model; they run on the mock.
 - **Cost:**
-  - Opus 5.5 is the most expensive of the three per token (§13).
-  - The defaults stay unmeasured until the eval runs.
-  - The worst-case eval spend is about $8 of the $10 budget. With `REPEAT=1`, p95
-    latency is noisy (A-42).
+  - The eval cost $2.98 computed from usage: $0.36 for the samples, $1.59 for phase 1,
+    $1.03 for phase 2. The Console showed the same $2.98 in all
+    (`eval/results/ledger.md`).
+  - Each run had its own cap: $10.20 for the runs made ($2.20 + $4 + $1 + $3), with $4
+    kept in reserve and not used, of the $20 monthly limit (A-42).
+  - With `REPEAT=1`, p95 latency is noisy, and the 2-case margins above are within that
+    noise.
+  - The one-part rule to keep the name came from the same sample briefs that phase 1
+    scored (see Context), so its 100% may be optimistic on new briefs.
 - **How this entry is updated:**
-  - After phase 1 and phase 2, replace the table with the chosen values.
-  - Add each call's numbers (gates, p95 latency, cost per campaign) and a link to
-    `eval/results/<date>.md`.
-  - In the same change, update `.env.example` and the config defaults, and set the status
-    to accepted.
-  - `TestConfig_DefaultModelsMatchDecisionsRecord` parses the table above and fails when
-    the config defaults differ. Keep its columns.
+  - A new eval run that changes a default edits the table, the numbers and the report
+    links here, and `.env.example`, `compose.yaml` and the config defaults, in one
+    change.
+  - `TestConfig_DefaultModelsMatchDecisionsRecord` parses the table of defaults above
+    and fails when the config defaults, `.env.example` or `compose.yaml` differ, or a
+    status is not accepted. Keep its columns.
 - **Spec:** FR-LLM-01, EVAL-01, EVAL-02, EVAL-03, A-05, A-06, A-41, A-42.
 
 ## D-10 Tests run in containers, on real Postgres and mocks
@@ -1475,3 +1578,37 @@ work after slice 2 in `ai-sessions/05c-marketer-ux`, which also changed D-11.
 - **Cost:** a code and a sentence to add for each new check, in Go and in the web app;
   an unknown code falls back to the general sentence instead of failing.
 - **Spec:** FR-CNT-09, FR-CNT-11, FR-CNT-08.
+
+## D-22 The eval runs in real time, not through the Message Batches API
+- **Status:** accepted, 2026-11-30. Slice 3 (`ai-sessions/06-eval`), the user's
+  decision on the agent's recommendation.
+- **Context:**
+  - The user asked whether the Message Batches API, at half the price, suits the eval,
+    since the eval is not urgent.
+  - The planned spend is about $6.5 (A-42), so batches would save about $3.
+  - What batches do (SPEC §13): no streaming; most batches end within an hour, but
+    results may take up to 24 hours; cache hits are best effort; and a batch "might go
+    slightly over the spend limit" of the workspace.
+- **Options considered:**
+  - A: every eval call through batches. *(raised, not chosen)*
+  - B: accuracy through batches, latency from a smaller real-time run. *(raised, not
+    chosen)*
+  - C: every call in real time, through the app's own adapter. **(chosen)**
+- **Decision:** C. `make eval` calls the Messages API one call at a time, with the
+  content call streamed, as the app does.
+- **Why:**
+  - A-41 picks a model by latency as well as accuracy, in both phases: audience p95
+    and the content call's time to the first delta. A batch gives no per-request
+    latency and cannot stream, so A would need a real-time run anyway, which is B.
+  - The app streams the content call through our own incremental parser (FR-CNT-09).
+    A batch would measure a different path from the one the app runs.
+  - The repair loop is sequential: attempt 2 needs attempt 1's validation. In a batch,
+    each repair round is another batch, and another wait of up to hours.
+  - The cap stops a real-time run within one attempt (EVAL-01). A submitted batch
+    cannot be stopped at a dollar amount, and may go over the workspace limit.
+  - The saving is about $3 against a $20 monthly limit.
+- **Cost:**
+  - Full price for every call.
+  - A later accuracy-only rerun with `REPEAT=3` could use batches at half the price.
+    It is not planned.
+- **Spec:** EVAL-01, A-42, A-41.

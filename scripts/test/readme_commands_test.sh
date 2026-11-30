@@ -118,23 +118,30 @@ cd $TEST_TMP/dest"
     "git clone \\
   $TEST_TMP/missing"
   )
-  # A block that needs a real key is skipped. Each starts with a marker, so a run shows.
+  # A block whose every command needs a real key is skipped. A stand-in `make` first on
+  # PATH leaves a marker when it runs, and the other commands leave their own (@N@
+  # becomes the block's number), so a run shows; every command in these blocks needs the
+  # key. The last one is the shape of the README's eval block.
+  mkdir -p "$TEST_TMP/bin"
+  printf '#!/usr/bin/env bash\ntouch %q\n' "$TEST_TMP/ran-make" >"$TEST_TMP/bin/make"
+  chmod +x "$TEST_TMP/bin/make"
   local key_blocks=(
-    'make eval'
+    'make eval YES=1'
     'make -s eval'
-    'export ANTHROPIC_API_KEY=placeholder'
-    'read -rs ANTHROPIC_API_KEY'
-    'LLM_PROVIDER=anthropic docker compose up'
-    'cp .env.example .env'
-    'nano .env'
-    "sed -i 's/a/b/' .env"
+    'export ANTHROPIC_API_KEY=placeholder; make eval'
+    'read -rs ANTHROPIC_API_KEY </dev/null && make eval YES=1'
+    'LLM_PROVIDER=anthropic touch @TMP@/ran-@N@'
+    'cp .env.example .env; make eval'
+    'touch @TMP@/ran-@N@ .env'
+    "sed -i 's/a/b/' .env || make eval"
+    $'# phase 1, then phase 2\nmake eval SMS_PROMPT="current one-part" EVAL_MAX_USD=4 YES=1\nmake eval MODELS=claude-opus-5-5 EFFORTS="low high" CALLS=content YES=1'
   )
   for body in "${clone_blocks[@]}"; do
     blocks+=$'<!-- ci-skip: CI is already a checkout -->\n```sh\n'"$body"$'\n```\n\n'
   done
   for body in "${key_blocks[@]}"; do
     i=$((i + 1))
-    blocks+=$'<!-- ci-skip: needs a real API key -->\n```sh\ntouch @TMP@/ran-'"$i"$'\n'"$body"$'\n```\n\n'
+    blocks+=$'<!-- ci-skip: needs a real API key -->\n```sh\n'"${body//@N@/$i}"$'\n```\n\n'
   done
   blocks+=$'```sh\ntouch @TMP@/ran-ordinary\n```\n'
   printf '%s' "$blocks" | write_readme
@@ -146,6 +153,7 @@ cd $TEST_TMP/dest"
   for ((i = 1; i <= ${#key_blocks[@]}; i++)); do
     [[ ! -e "$TEST_TMP/ran-$i" ]] || fail "a skipped block ran: ${key_blocks[$((i - 1))]}"
   done
+  [[ ! -e "$TEST_TMP/ran-make" ]] || fail "a skipped block ran make"
 
   # A ci-skip on any other block is an error that names the block's line (6 here), and
   # nothing runs. `cat .env.example` only reads the example file, so it is not a key block.
@@ -161,6 +169,17 @@ cd $TEST_TMP/dest"
     'git clone $(make test)'
     'make evaluate'
     $'# set ANTHROPIC_API_KEY first\nmake test'
+    # One ordinary command in a key block makes the whole block one CI must run, also
+    # when it shares a line with a key command; a pipe or a substitution is not judged.
+    $'make eval YES=1\nmake test'
+    $'make test\nmake eval YES=1'
+    $'export ANTHROPIC_API_KEY=placeholder\nrm -rf x'
+    'make eval && make test'
+    'make eval || touch x'
+    'export ANTHROPIC_API_KEY=x; make test'
+    'LLM_PROVIDER=anthropic make eval; rm -rf x'
+    'make eval | tee log'
+    'make eval YES=$(make test)'
   )
   for body in "${rejected[@]}"; do
     rm -f "$TEST_TMP"/ran-*

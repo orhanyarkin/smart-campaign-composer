@@ -10,6 +10,7 @@ package seed
 import (
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"time"
 )
 
@@ -232,6 +233,18 @@ func (g generator) randomUser(d *Dataset, id int64) {
 	default: // only browses
 	}
 	add(ProductView, g.rng.IntN(9), recentLo, olderHi)
+}
+
+// Cities returns the names of the seed's cities, sorted as the catalog query sorts them
+// (segment.LoadCatalog), so code without a database, such as the eval, builds the same
+// catalog the app loads.
+func Cities() []string {
+	names := make([]string, 0, len(cities))
+	for _, c := range cities {
+		names = append(names, c.name)
+	}
+	slices.Sort(names)
+	return names
 }
 
 func (g generator) city() string {

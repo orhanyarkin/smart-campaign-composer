@@ -101,14 +101,7 @@ func (a *Audience) Run(ctx context.Context, id string) (Preview, error) {
 	if err != nil {
 		return Preview{}, err
 	}
-	res, genErr := gen.Generate(ctx, llm.Task{
-		Request: llm.Request{
-			Stage: llm.StageAudience, Model: a.Call.Model, Effort: a.Call.Effort, MaxTokens: audienceMaxTokens,
-			Prefix: prompts.AudiencePrefix(cat), Data: prompts.AudienceData(c.Brief), Schema: segment.Schema(cat),
-		},
-		AttemptTimeout: a.Call.Timeout,
-		Validate:       validator(cat),
-	})
+	res, genErr := gen.Generate(ctx, AudienceTask(cat, a.Call, c.Brief))
 	// The attempts are recorded even when the caller went away, so the record survives
 	// the cancel that ended the run.
 	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -173,6 +166,20 @@ func (a *Audience) preview(ctx context.Context, rule segment.Rule) (Preview, err
 	p.AsOf = now.In(a.Zone).Format(time.RFC3339)
 	p.Windows = windows(rule, now, a.Zone)
 	return p, nil
+}
+
+// AudienceTask is the audience call as the app makes it: the prompt, the schema, the
+// token bound and the validator of the call's model and effort. The eval builds its
+// audience calls with it, so it measures what the app sends (EVAL-01).
+func AudienceTask(cat segment.Catalog, call config.LLMCall, brief string) llm.Task {
+	return llm.Task{
+		Request: llm.Request{
+			Stage: llm.StageAudience, Model: call.Model, Effort: call.Effort, MaxTokens: audienceMaxTokens,
+			Prefix: prompts.AudiencePrefix(cat), Data: prompts.AudienceData(brief), Schema: segment.Schema(cat),
+		},
+		AttemptTimeout: call.Timeout,
+		Validate:       validator(cat),
+	}
 }
 
 // validator checks one answer: strict decoding, then the whitelist (FR-AUD-01, -02). A

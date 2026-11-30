@@ -21,6 +21,7 @@ import (
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/content"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm/llmtest"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm/prompts"
 )
 
 // The sample brief states %30, 100 TL and 5 Aralık, so copy may use exactly those.
@@ -151,6 +152,28 @@ func TestContentStream_EmitsFieldDeltasThenValidated(t *testing.T) {
 	view := decode[campaign.View](t, h.do(t.Context(), http.MethodGet, "/api/campaigns/"+c.ID+"/content", ""))
 	if view.Content == nil || *view.Content != want || view.RenderContext.Fallback != settings.Fallback {
 		t.Fatalf("view %+v", view)
+	}
+}
+
+// Covers: EVAL-03, FR-CNT-03
+func TestGeneration_SendsTheOnePartContentPromptTheEvalChose(t *testing.T) {
+	// D-09: the user picked the one-part form from the eval's phase 1, so the content
+	// call the app makes carries the one-part prefix and the single-part budget.
+	h := newHarness(t, options{}, llmtest.Answer(sampleRule), llmtest.Answer(validCopy))
+	c := h.readyCampaign()
+	if rec := h.generate(t.Context(), c.ID); rec.Code != http.StatusOK {
+		t.Fatalf("generate: %d %s", rec.Code, rec.Body)
+	}
+	calls := h.llm.Calls()
+	req := calls[len(calls)-1]
+	if req.Stage != llm.StageContent {
+		t.Fatalf("the last call is %s, want the content call", req.Stage)
+	}
+	if req.Prefix != prompts.ContentPrefixFor(prompts.FormOnePart) {
+		t.Errorf("the content call's prefix is not the one-part form's:\n%s", req.Prefix)
+	}
+	if !strings.Contains(req.Data, "sms.body as one SMS: at most ") {
+		t.Errorf("the content call's data lacks the single-part budget:\n%s", req.Data)
 	}
 }
 

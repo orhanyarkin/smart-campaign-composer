@@ -5,7 +5,7 @@ name: scc
 
 # Settings shared by the backend processes. Each process gets only what it uses: the
 # database settings go to the processes that talk to the database, and the LLM settings
-# only to the api.
+# only to the api and the eval.
 x-base-env: &base-env
   APP_ENV: ${APP_ENV:-local}
   LOG_LEVEL: ${LOG_LEVEL:-info}
@@ -83,8 +83,8 @@ services:
       LLM_PROVIDER: ${LLM_PROVIDER:-mock}
       # Empty unless you set it in .env; a key alone does not switch the provider (A-06).
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      # Provisional defaults until the eval decides (D-09).
-      LLM_AUDIENCE_MODEL: ${LLM_AUDIENCE_MODEL:-claude-opus-5-5}
+      # The defaults the eval chose (D-09).
+      LLM_AUDIENCE_MODEL: ${LLM_AUDIENCE_MODEL:-claude-sonnet-5-5}
       LLM_AUDIENCE_EFFORT: ${LLM_AUDIENCE_EFFORT:-medium}
       LLM_CONTENT_MODEL: ${LLM_CONTENT_MODEL:-claude-opus-5-5}
       LLM_CONTENT_EFFORT: ${LLM_CONTENT_EFFORT:-medium}
@@ -182,6 +182,29 @@ services:
     volumes:
       - ./.trivyignore.yaml:/config/.trivyignore.yaml:ro
       - trivy-cache:/root/.cache/trivy
+
+  # `make eval` (EVAL-01): the real Claude API, so it spends money and runs only with a
+  # key and YES=1. Its own profile keeps it out of `up`, the tests and CI. It gets the
+  # key and the LLM and content settings the api reads, and no database setting, and
+  # may write only under eval/ (make runs it as the host user, so the files are yours).
+  eval:
+    <<: *backend
+    profiles: [eval]
+    entrypoint: ["/app/eval"]
+    environment:
+      <<: *base-env
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      LLM_MAX_RETRIES: ${LLM_MAX_RETRIES:-2}
+      LLM_AUDIENCE_TIMEOUT: ${LLM_AUDIENCE_TIMEOUT:-60s}
+      LLM_CONTENT_TIMEOUT: ${LLM_CONTENT_TIMEOUT:-120s}
+      LLM_STAGE_TIMEOUT: ${LLM_STAGE_TIMEOUT:-180s}
+      LEGAL_SMS_FOOTER: "${LEGAL_SMS_FOOTER:-RET:ORNEK->0000 MERSIS:0000000000000000}"
+      LEGAL_EMAIL_FOOTER: "${LEGAL_EMAIL_FOOTER:-Örnek Gönderici (örnek veri) · MERSİS 0000000000000000}"
+      FALLBACK_FIRST_NAME: "${FALLBACK_FIRST_NAME:-Değerli müşterimiz}"
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
+      CAMPAIGN_BASE_URL: ${CAMPAIGN_BASE_URL:-https://shop.example.com}
+    volumes:
+      - ./eval:/eval
 
   tools:
     profiles: [test]

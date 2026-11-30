@@ -11,7 +11,7 @@ WEB := $(COMPOSE) --profile test run --rm web-dev
 # Every image compose runs outside the test profile.
 SCAN_IMAGES := scc-backend:local scc-web:local scc-db:local
 
-.PHONY: help tools-image web-image test test-go test-web test-shell lint lint-go lint-web lint-shell typecheck trace security gitleaks npm-audit govulncheck trivy test-down status e2e smoke verify
+.PHONY: help tools-image web-image test test-go test-web test-shell lint lint-go lint-web lint-shell typecheck trace security gitleaks npm-audit govulncheck trivy test-down status e2e smoke verify eval eval-report
 
 verify: lint typecheck test trace smoke ## Run before saying a task is done: everything CI checks
 
@@ -91,6 +91,31 @@ npm-audit: web-image ## Known vulnerabilities in the web dependencies, high and 
 e2e: ## Playwright against the running stack (start it with `docker compose up`)
 	$(COMPOSE) --profile test build --quiet e2e
 	$(COMPOSE) --profile test run --rm e2e
+
+# The eval (EVAL-01) calls the real Claude API, so it spends money: it needs the key in
+# the environment compose reads and YES=1, and without YES it only prints the plan and
+# the estimate. It is in no other target and not in CI (README, Eval). The variables are
+# its options; phase 1 is the default run.
+MODELS ?= claude-haiku-5-5 claude-sonnet-5-5 claude-opus-5-5
+EFFORTS ?= default
+REPEAT ?= 1
+CASES ?= all
+CALLS ?= audience content
+SMS_PROMPT ?=
+EVAL_MAX_USD ?= 5
+LABEL ?=
+YES ?=
+EVAL := $(COMPOSE) --profile eval run --rm --build --user "$$(id -u):$$(id -g)" eval
+
+eval: ## Real Claude API, spends money: compare models and efforts (EVAL-01); YES=1 runs it
+	$(EVAL) run -models "$(MODELS)" -efforts "$(EFFORTS)" -repeat "$(REPEAT)" -cases "$(CASES)" \
+	  -calls "$(CALLS)" -sms-prompt "$(SMS_PROMPT)" -max-usd "$(EVAL_MAX_USD)" -label "$(LABEL)" \
+	  -commit "$$(git rev-parse --short HEAD)$$(test -z "$$(git status --porcelain -- backend)" || echo -dirty)" \
+	  $(if $(filter 1,$(YES)),-yes,)
+
+eval-report: ## Grade a recorded eval run again, with no API call: RUN=eval/results/<file>.jsonl
+	@test -n "$(RUN)" || { echo "eval-report: give RUN=eval/results/<date>-<label>.jsonl" >&2; exit 1; }
+	$(EVAL) report -run "/$(RUN)"
 
 # The smoke run: a fresh stack, the API happy path through nginx, the browser test, then
 # down. The stack is stopped even when a check fails; the data volume is kept.
