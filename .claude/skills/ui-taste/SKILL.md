@@ -292,8 +292,37 @@ voice and what an SMS costs, not encodings, APIs or prompts (the user's rule aft
   the save.
 - **An action that is locked says why** in one line next to it, or is not shown while
   it cannot open on this screen.
+- **An action that cannot be undone says what it does, with its numbers, right above
+  its button**, at body size: "Onaylarsanız 246 kişiye SMS ve 282 kişiye e-posta
+  gönderilmek üzere sıraya alınır. Sonra brief, kitle ve mesajlar değiştirilemez." A
+  muted line under the buttons is for a secondary action only (slice 4, the
+  ux-reviewer's U4).
+- **A question comes before its answers.** A warning that asks to confirm sits above
+  the buttons that answer it ("Yine de yeniden üret", "Vazgeç").
+- **A conflict names what changed.** When another tab changed something meanwhile, the
+  screen says which part ("SMS bu sırada başka bir yerde değişti.") and shows its
+  current form.
+- **A number is printed once.** When a count changes (counted again at approval), the
+  new count replaces the old one in its own place, the old one stays beside it ("Gördüğünüz:
+  246 kişi."), and the time line says when it was counted again; no second table of the
+  same counts.
+- **A text that cannot be saved gets no cost.** Over a limit, the edit field says by how
+  much to shorten and its save waits; a cost line ("2 SMS olarak gidecek") speaks only
+  of a text that can go out.
 - **A link says where it goes.** "Düzenle" changes the thing beside it; going back to a
   step is "Kitleye dön".
+
+## Pages a customer opens
+Not every screen is the marketer's: a link in a message opens a page for the customer
+(the unsubscribe question and its answer, a link that no longer works). The API serves
+them as plain HTML; `web/src/styles/recipient.css` gives them the app's tokens, type and
+primary button, built under the stable name `/assets/recipient.css` (slice 4, the
+ux-reviewer's U9).
+- The sender comes first, so the customer knows whose list or link it is.
+- One question, one primary button; the answer page says what happened to which
+  address (masked: "u***@example.com").
+- A page for a link that does not work says so without telling more, and gives the one
+  thing the customer can do.
 
 ## Primary and secondary information
 - The first screen at each width holds what the marketer reads, decides or does here,

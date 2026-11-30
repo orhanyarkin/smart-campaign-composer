@@ -1,13 +1,17 @@
 <script setup lang="ts">
 // The audience in short, in the reference column from the content step on (D-11): the
 // rule sentence and the count per channel, from the stored rule, counted anew without
-// the LLM. Once approved, the counts are the frozen ones of the selected channels, as of
-// the approval, and nothing is counted again (FR-APR-01).
+// the LLM. From the approval step on it is the sentence alone: the work column holds
+// the counts there, frozen once approved (FR-APR-01).
 import { computed, shallowRef } from 'vue'
 import { showAudience, type Preview } from '../api/campaigns'
 import UiSkeleton from './ui/UiSkeleton.vue'
 
-const { campaignId } = defineProps<{ campaignId: string }>()
+const { campaignId, withCounts = true } = defineProps<{
+  campaignId: string
+  /** Off on the approval step, where the work column carries the counts. */
+  withCounts?: boolean
+}>()
 
 const preview = shallowRef<Preview | null>(null)
 const failed = shallowRef(false)
@@ -29,24 +33,22 @@ const line = computed(() => {
   if (!p?.counts) {
     return ''
   }
-  const at = p.as_of ? `, ${time(p.as_of, p.zone)}` : ''
-  if (p.approval) {
-    const parts = p.approval.channels.map((ch) =>
-      ch === 'sms'
-        ? `SMS ${counts.format(p.counts?.sms ?? 0)} kişi`
-        : `e-posta ${counts.format(p.counts?.email ?? 0)} kişi`,
-    )
-    return `Onayda donduruldu: ${parts.join(', ')}${at}.`
-  }
-  return `İzinli ve iletişim bilgisi kayıtlı: SMS ${counts.format(p.counts.sms)} kişi, e-posta ${counts.format(p.counts.email)} kişi${at ? `${at} itibarıyla` : ''}.`
+  const at = p.as_of ? `, ${time(p.as_of, p.zone)} itibarıyla` : ''
+  return `İzinli ve iletişim bilgisi kayıtlı: SMS ${counts.format(p.counts.sms)} kişi, e-posta ${counts.format(p.counts.email)} kişi${at}.`
 })
 </script>
 
 <template>
   <div class="audience-summary">
     <template v-if="preview?.description && preview.counts">
-      <p class="t-sm audience-summary-sentence">{{ preview.description.sentence }}</p>
-      <p class="t-sm t-muted t-num">{{ line }}</p>
+      <!-- Without the counts, the sentence stays on a phone too. -->
+      <p
+        class="t-sm audience-summary-sentence"
+        :class="{ 'audience-summary-sentence--always': !withCounts }"
+      >
+        {{ preview.description.sentence }}
+      </p>
+      <p v-if="withCounts" class="t-sm t-muted t-num">{{ line }}</p>
     </template>
     <p v-else-if="failed" class="t-sm t-muted">Kitle yüklenemedi.</p>
     <UiSkeleton v-else label="Kitle yükleniyor" :lines="2" />
@@ -66,7 +68,7 @@ const line = computed(() => {
 /* On a phone the summary is the counts alone, so the work starts on the first screen
    (D-11); the sentence is in the audience step, one "Kitleye dön" away. */
 @media (max-width: 40rem) {
-  .audience-summary-sentence {
+  .audience-summary-sentence:not(.audience-summary-sentence--always) {
     display: none;
   }
 }

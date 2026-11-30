@@ -61,9 +61,7 @@ it('MessageEdit shows the SMS cost and the characters that cause it while the ma
     .get('textarea')
     .setValue(`{{first_name}}, sepetin hâlâ seni bekliyor ${emoji} {{campaign_url}}`)
   expect(cost()).toContain('En uzun isimle 2 SMS olarak gidecek.')
-  expect(cost()).toContain(
-    `Metinde SMS'in desteklemediği karakterler var: â, ${emoji}. Bu yüzden her SMS'e en fazla 70 karakter sığıyor.`,
-  )
+  expect(cost()).toContain(`Metindeki â ve ${emoji} yüzünden her SMS'e daha az karakter sığıyor.`)
   expect(cost()).toContain('Bunlar olmadan 1 SMS olarak giderdi.')
   expect(cost()).toContain('En uzun isimle 121 karakter, sınır 160.')
   // No encoding name or unit reaches the screen.
@@ -76,6 +74,10 @@ it('MessageEdit shows the SMS cost and the characters that cause it while the ma
   expect(wrapper.get('[data-testid="sms-length"]').text()).toBe(
     'En uzun isimle 203 karakter; sınır 160, 43 karakter kısaltın.',
   )
+  // A text that cannot be saved gets no cost, and "Kaydet" waits for the cut.
+  expect(cost()).not.toContain('SMS olarak gidecek')
+  const save = wrapper.findAll('button').find((b) => b.text() === 'Kaydet')!
+  expect(save.attributes('disabled')).toBeDefined()
 
   const fetchMock = respond(200, { id: 'c1', content_edited: true })
   await wrapper.get('textarea').setValue(`{{first_name}}, hâlâ ${emoji} {{campaign_url}}`)
@@ -116,5 +118,6 @@ it("MessageEdit shows each problem under its field in the marketer's words", asy
   )
   expect(wrapper.text()).not.toContain('the note for the model')
   expect(wrapper.get('input').attributes('aria-invalid')).toBe('true')
+  expect(wrapper.text()).toContain('Değişikliğiniz kaydedilmedi; işaretli yerleri düzeltin.')
   expect(wrapper.emitted('saved')).toBeUndefined()
 })

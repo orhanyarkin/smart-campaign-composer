@@ -53,7 +53,7 @@ export const PROBLEM_SENTENCES: Record<string, (f: string, field: string) => str
   sms_typographic_mark: () =>
     "SMS'te kıvrık tırnak ya da üç nokta gibi bir işaret vardı; bu, SMS sayısını artırır.",
   sms_outside_tables: () =>
-    "SMS'te emoji ya da SMS'in desteklemediği bir karakter vardı; bu, SMS sayısını artırır.",
+    "SMS'te emoji ya da her SMS'e daha az karakter sığdıran bir karakter vardı; bu, SMS sayısını artırır.",
   email_circumflex_word: (f) => `${f} brief'te geçmeyen, şapkalı harfli bir kelime içeriyordu.`,
 }
 
@@ -89,7 +89,7 @@ export const EDIT_PROBLEM_SENTENCES: Record<string, (f: string, field: string) =
   sms_typographic_mark: () =>
     "SMS'te kıvrık tırnak ya da üç nokta gibi bir işaret var; bu, SMS sayısını artırır.",
   sms_outside_tables: () =>
-    "SMS'te emoji ya da SMS'in desteklemediği bir karakter var; bu, SMS sayısını artırır.",
+    "SMS'te emoji ya da her SMS'e daha az karakter sığdıran bir karakter var; bu, SMS sayısını artırır.",
   email_circumflex_word: (f) => `${f} brief'te geçmeyen, şapkalı harfli bir kelime içeriyor.`,
 }
 

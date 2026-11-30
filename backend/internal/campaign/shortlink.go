@@ -21,14 +21,14 @@ const shortLinkSQL = "SELECT sms_target_url FROM campaigns WHERE short_code = $1
 func (a *API) shortLink(w http.ResponseWriter, r *http.Request) {
 	code := r.PathValue("code")
 	if !codeText.MatchString(code) {
-		notFoundPage(w)
+		a.notFoundPage(w, nextShortLink)
 		return
 	}
 	var target string
 	err := a.DB.QueryRow(r.Context(), shortLinkSQL, code).Scan(&target)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		notFoundPage(w)
+		a.notFoundPage(w, nextShortLink)
 	case err != nil:
 		a.fail(w, r, err)
 	default:

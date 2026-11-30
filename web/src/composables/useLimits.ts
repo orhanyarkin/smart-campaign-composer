@@ -236,14 +236,16 @@ export function smsCostReasons(cost: SMSCost): string[] {
     case 'ucs2': {
       if (cost.outside.length === 0) {
         return [
-          "Metinde SMS'in desteklemediği bir karakter olduğu için her SMS'e en fazla 70 karakter sığıyor.",
+          "Metinde her SMS'e daha az karakter sığdıran bir karakter olduğu için metin tek SMS'e sığmıyor.",
         ]
       }
-      const which =
+      // The consequence first: the characters arrive as written, they only make each SMS
+      // hold less (the reviewer's U10).
+      const list =
         cost.outside.length === 1
-          ? `SMS'in desteklemediği bir karakter var: ${cost.outside[0]}`
-          : `SMS'in desteklemediği karakterler var: ${cost.outside.join(', ')}`
-      const reasons = [`Metinde ${which}. Bu yüzden her SMS'e en fazla 70 karakter sığıyor.`]
+          ? cost.outside[0]
+          : `${cost.outside.slice(0, -1).join(', ')} ve ${cost.outside.at(-1)}`
+      const reasons = [`Metindeki ${list} yüzünden her SMS'e daha az karakter sığıyor.`]
       if (cost.partsWithout < cost.parts) {
         const without = cost.outside.length === 1 ? 'Bu karakter olmadan' : 'Bunlar olmadan'
         reasons.push(`${without} ${smsNumber.format(cost.partsWithout)} SMS olarak giderdi.`)

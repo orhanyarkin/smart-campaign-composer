@@ -101,13 +101,16 @@ var (
 // again with both counts.
 type AudienceChangedError struct {
 	Preview, Frozen ChannelCounts
+	// CountedAt is when the approval counted, RFC 3339 in the display zone.
+	CountedAt string
 }
 
 func (e *AudienceChangedError) Error() string { return "the audience grew since it was counted" }
 
 // EmptyAudienceError is a frozen audience with nobody in the selected channels (A-25).
 type EmptyAudienceError struct {
-	Frozen ChannelCounts
+	Frozen    ChannelCounts
+	CountedAt string
 }
 
 func (e *EmptyAudienceError) Error() string { return "the frozen audience is empty" }
@@ -235,11 +238,11 @@ func (s *Approvals) Approve(ctx context.Context, id string, req ApproveRequest) 
 	}
 	for _, ch := range channels {
 		if *frozen.of(ch) > *preview.of(ch) {
-			return Approval{}, Campaign{}, &AudienceChangedError{Preview: preview, Frozen: frozen}
+			return Approval{}, Campaign{}, &AudienceChangedError{Preview: preview, Frozen: frozen, CountedAt: s.at(now)}
 		}
 	}
 	if frozen.total() == 0 {
-		return Approval{}, Campaign{}, &EmptyAudienceError{Frozen: frozen}
+		return Approval{}, Campaign{}, &EmptyAudienceError{Frozen: frozen, CountedAt: s.at(now)}
 	}
 	if tooLong := s.recheck(c, channels, counts.Longest); tooLong != nil {
 		return Approval{}, Campaign{}, tooLong
@@ -302,6 +305,9 @@ func (s *Approvals) recheck(c Campaign, channels []segment.Channel, longest segm
 	}
 	return &ContentTooLongError{Problems: problems, Lengths: lengths}
 }
+
+// at formats a time for the screen, RFC 3339 in the display zone.
+func (s *Approvals) at(t time.Time) string { return t.In(s.Zone).Format(time.RFC3339) }
 
 // fieldChannel is the channel a content field goes out on.
 func fieldChannel(field string) segment.Channel {

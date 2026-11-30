@@ -48,6 +48,8 @@ const {
   channels = CHANNELS,
   edit = null,
   open = null,
+  level = 2,
+  linksFinal = false,
 } = defineProps<{
   texts: Record<ContentField, string>
   renderContext: RenderContext
@@ -61,6 +63,10 @@ const {
   edit?: MessageEditing | null
   /** A message whose edit opens at once, with why. */
   open?: { channel: Channel; notice: string } | null
+  /** The heading level of the messages: 3 inside a titled section of the page. */
+  level?: 2 | 3
+  /** The links are the campaign's own (after approval), not samples. */
+  linksFinal?: boolean
 }>()
 const emit = defineEmits<{
   saved: [campaign: Campaign]
@@ -69,6 +75,7 @@ const emit = defineEmits<{
 }>()
 
 const checked = computed(() => mode === 'checked')
+const heading = computed(() => (level === 3 ? 'h3' : 'h2'))
 
 type Recipient = 'longest' | 'fallback'
 // The switch is offered when the audience has names; without one, everyone gets the
@@ -97,7 +104,16 @@ const name = computed(() => {
 const legend = computed(() =>
   name.value === renderContext.longest_name && hasNames.value
     ? `Örnek alıcı: ${name.value}, kitledeki en uzun isim.`
-    : `Örnek alıcı: adı kayıtlı olmayan bir kişi, "${renderContext.fallback}" diye hitap edilir.`,
+    : `Örnek alıcı: adı kayıtlı olmayan bir kişi. Ona "${renderContext.fallback}" diye hitap edilir.`,
+)
+
+// What the marks mean: the name changes per person; the link is one per campaign, made
+// at approval, so before it the link is a placeholder of the same length (the
+// reviewer's U16).
+const marks = computed(() =>
+  linksFinal
+    ? 'Altı çizili yerleri uygulama doldurur: isim kişiye göre değişir, bağlantı kampanyanındır. Gri metin otomatik eklenir.'
+    : 'Altı çizili yerleri uygulama doldurur: isim kişiye göre değişir, bağlantı onayda oluşturulur. Gri metin otomatik eklenir.',
 )
 
 const preview = computed(() => {
@@ -190,14 +206,12 @@ const show = (ch: Channel) => channels.includes(ch)
       />
       <!-- The legend explains the marks of usable copy; a rejected draft says what it is
            in words instead, so muted text keeps one meaning (added by the app). -->
-      <p v-if="mode !== 'rejected'" class="t-sm t-muted content-legend">
-        {{ legend }} Altı çizili yerler kişiye göre değişir, gri metin otomatik eklenir.
-      </p>
+      <p v-if="mode !== 'rejected'" class="t-sm t-muted content-legend">{{ legend }} {{ marks }}</p>
     </div>
 
     <section v-if="show('sms')" class="content-message" aria-label="SMS">
       <div class="content-message-head">
-        <h2 class="t-h2">SMS</h2>
+        <component :is="heading" class="t-h2">SMS</component>
         <p v-if="mode === 'rejected'" class="t-sm t-muted">Bu taslak kullanılmayacak.</p>
         <UiButton
           v-else-if="canEdit"
@@ -246,7 +260,7 @@ const show = (ch: Channel) => channels.includes(ch)
 
     <section v-if="show('email')" class="content-message" aria-label="E-posta">
       <div class="content-message-head">
-        <h2 class="t-h2">E-posta</h2>
+        <component :is="heading" class="t-h2">E-posta</component>
         <p v-if="mode === 'rejected'" class="t-sm t-muted">Bu taslak kullanılmayacak.</p>
         <UiButton
           v-else-if="canEdit"

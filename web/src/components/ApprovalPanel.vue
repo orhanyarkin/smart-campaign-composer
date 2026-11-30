@@ -1,16 +1,17 @@
 <script setup lang="ts">
 // The approval step (SPEC §4.1 step 5, FR-APR). The marketer picks the channels, each
 // with its count made again when the step opens, reads the messages that will go out,
-// and approves. The approval counts the audience again at that moment and freezes it
-// (D-07), so the step says what happens next to the button: after it, the brief, the
-// audience and the messages cannot change.
+// and approves. Right above "Onayla" one sentence says, with the numbers, what the
+// approval does: the audience is frozen and the messages are queued for sending, and
+// nothing approved can change after it (the reviewer's U4).
 //
 // What can come back instead of an approval, each with nothing approved:
-// - the audience grew: both counts, and the question again (ApprovalSummary);
-// - the messages changed elsewhere: the current ones, to read and approve again;
+// - the audience grew: the channel rows show the new counts beside the ones the
+//   marketer saw, and ask again (ApprovalSummary, FR-APR-05);
+// - the messages changed elsewhere: the current ones, named, to read and approve again;
 // - a longer name entered the audience and a message no longer fits: the message's edit
 //   opens in the messages step, saying why (the user's decision 3A);
-// - nobody in the selected channels.
+// - nobody in the selected channels: the rows show the new zero, and "Onayla" waits.
 // Once approved, the step shows the frozen counts, the time and the approved messages
 // with their real links; nothing is counted live again.
 import { computed, shallowRef, watch } from 'vue'
@@ -30,14 +31,12 @@ import {
   type ContentCopy,
   type ContentField,
   type ContentView,
-  type Preview,
 } from '../api/campaigns'
 import { LIMITS } from '../composables/useLimits'
 import ApprovalSummary from './ApprovalSummary.vue'
 import ContentMessages from './ContentMessages.vue'
 import UiBanner from './ui/UiBanner.vue'
 import UiButton from './ui/UiButton.vue'
-import UiCheckbox from './ui/UiCheckbox.vue'
 import UiSection from './ui/UiSection.vue'
 import UiSkeleton from './ui/UiSkeleton.vue'
 
@@ -50,12 +49,10 @@ const emit = defineEmits<{
   reload: []
 }>()
 
-const NAMES: Record<Channel, string> = { sms: 'SMS', email: 'E-posta' }
 const number = new Intl.NumberFormat('tr-TR')
 
 const loading = shallowRef(true)
 const loadError = shallowRef('')
-const audience = shallowRef<Preview | null>(null)
 const view = shallowRef<ContentView | null>(null)
 const approval = shallowRef<Approval | null>(null)
 
@@ -64,11 +61,16 @@ const approval = shallowRef<Approval | null>(null)
 const requested = campaign.requested_channels.filter((c): c is Channel =>
   (CHANNELS as readonly string[]).includes(c),
 )
-const selected = shallowRef<Channel[]>(requested.length > 0 ? [...requested] : [...CHANNELS])
 const fromBrief = requested.length > 0
+const selected = shallowRef<Channel[]>(fromBrief ? [...requested] : [...CHANNELS])
 
-// The counts the marketer has seen, per channel; after "audience_changed" the new ones.
-const seen = shallowRef<ChannelCounts>({})
+// The counts on screen, and when they were made. After the approval counted again, the
+// counts the marketer saw before stay beside the new ones.
+const counts = shallowRef<ChannelCounts>({})
+const previous = shallowRef<ChannelCounts | null>(null)
+const countedAt = shallowRef('')
+const zone = shallowRef('')
+const recounted = shallowRef(false)
 
 async function load() {
   loading.value = true
@@ -80,9 +82,10 @@ async function load() {
       view.value = v
     } else {
       const [p, v] = await Promise.all([showAudience(campaign.id), getContent(campaign.id)])
-      audience.value = p
       view.value = v
-      seen.value = { sms: p.counts?.sms ?? 0, email: p.counts?.email ?? 0 }
+      counts.value = { sms: p.counts?.sms ?? 0, email: p.counts?.email ?? 0 }
+      countedAt.value = p.as_of ?? ''
+      zone.value = p.zone
     }
   } catch (e) {
     loadError.value = e instanceof ApiError ? e.message : 'Onay adımı yüklenemedi.'
@@ -101,21 +104,6 @@ watch(
   },
 )
 
-function toggle(ch: Channel, on: boolean) {
-  outcome.value = null
-  selected.value = CHANNELS.filter((c) => (c === ch ? on : selected.value.includes(c)))
-}
-
-const countedAt = computed(() => {
-  const p = audience.value
-  if (!p?.as_of) {
-    return ''
-  }
-  return new Intl.DateTimeFormat('tr-TR', { timeStyle: 'short', timeZone: p.zone }).format(
-    new Date(p.as_of),
-  )
-})
-
 const texts = computed<Record<ContentField, string> | null>(() => {
   const c: ContentCopy | null | undefined = approval.value?.content ?? view.value?.content
   return c
@@ -124,13 +112,27 @@ const texts = computed<Record<ContentField, string> | null>(() => {
 })
 const hash = computed(() => view.value?.content_hash ?? '')
 
-type Outcome =
-  | { kind: 'changed'; preview: ChannelCounts; frozen: ChannelCounts }
-  | { kind: 'banner'; tone: 'info' | 'danger'; title: string; text: string }
-const outcome = shallowRef<Outcome | null>(null)
+type Banner = { tone: 'info' | 'danger'; title: string; text: string }
+const banner = shallowRef<Banner | null>(null)
+const changed = shallowRef(false)
 const approving = shallowRef(false)
 
+watch(selected, () => {
+  banner.value = null
+})
+
 const nothing = 'Hiçbir şey onaylanmadı.'
+
+/** The approval counted again: its counts replace the ones on screen, which stay beside. */
+function recount(d: Record<string, unknown>) {
+  const frozen = (d.frozen_counts ?? {}) as ChannelCounts
+  previous.value = { ...(previous.value ?? counts.value) }
+  counts.value = { ...counts.value, ...frozen }
+  if (typeof d.counted_at === 'string') {
+    countedAt.value = d.counted_at
+  }
+  recounted.value = true
+}
 
 /** Why a message no longer fits, for the edit that opens: the name, the length, the cut. */
 function tooLong(details: Record<string, unknown>): { channel: Channel; notice: string } {
@@ -150,15 +152,30 @@ function tooLong(details: Record<string, unknown>): { channel: Channel; notice: 
   }
 }
 
+/** Which message another tab changed, by name (the reviewer's U15). */
+function changedTitle(before: ContentCopy | null | undefined, after: ContentCopy): string {
+  const sms = before?.sms.body !== after.sms.body
+  const email =
+    before?.email.subject !== after.email.subject || before?.email.body !== after.email.body
+  if (sms && !email) {
+    return 'SMS bu sırada başka bir yerde değişti.'
+  }
+  if (email && !sms) {
+    return 'E-posta bu sırada başka bir yerde değişti.'
+  }
+  return 'Mesajlar bu sırada başka bir yerde değişti.'
+}
+
 async function doApprove() {
-  outcome.value = null
-  const counts: ChannelCounts = {}
+  banner.value = null
+  changed.value = false
+  const seen: ChannelCounts = {}
   for (const ch of selected.value) {
-    counts[ch] = seen.value[ch] ?? 0
+    seen[ch] = counts.value[ch] ?? 0
   }
   approving.value = true
   try {
-    const answer = await approve(campaign.id, hash.value, selected.value, counts)
+    const answer = await approve(campaign.id, hash.value, selected.value, seen)
     approval.value = answer.approval
     emit('approved', answer)
     // The links are the campaign's own now, and the name the frozen audience's.
@@ -169,31 +186,25 @@ async function doApprove() {
     }
     const d = e.details
     switch (e.code) {
-      case 'audience_changed': {
-        const frozen = (d.frozen_counts ?? {}) as ChannelCounts
-        outcome.value = {
-          kind: 'changed',
-          preview: (d.preview_counts ?? {}) as ChannelCounts,
-          frozen,
-        }
-        // The marketer has seen the new counts now.
-        seen.value = { ...seen.value, ...frozen }
+      case 'audience_changed':
+        recount(d)
+        changed.value = true
         break
-      }
       case 'content_changed': {
         const current = d.campaign as Campaign | undefined
+        let title = 'Mesajlar bu sırada başka bir yerde değişti.'
         if (current?.content && view.value) {
+          title = changedTitle(view.value.content, current.content)
           view.value = {
             ...view.value,
             content: current.content,
             content_hash: current.content_hash,
           }
         }
-        outcome.value = {
-          kind: 'banner',
+        banner.value = {
           tone: 'info',
-          title: 'Mesajlar bu sırada başka bir yerde değişti.',
-          text: `${nothing} Güncel mesajlar aşağıda; okuyup yeniden onaylayın.`,
+          title,
+          text: `${nothing} Güncel hali aşağıda; okuyup yeniden onaylayın.`,
         }
         break
       }
@@ -203,21 +214,46 @@ async function doApprove() {
       case 'content_too_long':
         emit('editMessage', tooLong(d))
         break
-      case 'empty_audience':
-        outcome.value = {
-          kind: 'banner',
+      case 'empty_audience': {
+        recount(d)
+        const elsewhere = CHANNELS.some(
+          (ch) => !selected.value.includes(ch) && (counts.value[ch] ?? 0) > 0,
+        )
+        banner.value = {
           tone: 'danger',
-          title: 'Seçili kanallarda gönderilecek kimse yok.',
-          text: `${nothing} Başka bir kanal seçin ya da brief'i değiştirin.`,
+          title: 'Seçili kanallarda gönderilecek kimse kalmadı.',
+          text: `${nothing} ${elsewhere ? "Başka bir kanal seçin ya da brief'i değiştirin." : "Brief'i değiştirip kitleyi yeniden çıkarın."}`,
         }
         break
+      }
       default:
-        outcome.value = { kind: 'banner', tone: 'danger', title: e.message, text: nothing }
+        banner.value = { tone: 'danger', title: e.message, text: nothing }
     }
   } finally {
     approving.value = false
   }
 }
+
+// What "Onayla" does, with the numbers (the reviewer's U4).
+const outcome = computed(() => {
+  const parts = selected.value.map((ch) =>
+    ch === 'sms'
+      ? `${number.format(counts.value.sms ?? 0)} kişiye SMS`
+      : `${number.format(counts.value.email ?? 0)} kişiye e-posta`,
+  )
+  return `Onaylarsanız ${parts.join(' ve ')} gönderilmek üzere sıraya alınır. Sonra brief, kitle ve mesajlar değiştirilemez.`
+})
+
+// "Onayla" opens only with someone to send to, and says why when it does not.
+const locked = computed(() => {
+  if (selected.value.length === 0) {
+    return 'En az bir kanal seçin.'
+  }
+  if (selected.value.every((ch) => (counts.value[ch] ?? 0) === 0)) {
+    return 'Seçili kanallarda gönderilecek kimse yok.'
+  }
+  return ''
+})
 
 const approvedChannels = computed(() => approval.value?.channels ?? [])
 </script>
@@ -228,10 +264,17 @@ const approvedChannels = computed(() => approval.value?.channels ?? [])
       <p><UiButton variant="link" @click="load">Yeniden dene</UiButton></p>
     </UiBanner>
 
+    <!-- Loading keeps the final layout: the headings are known, the rest waits. -->
     <template v-else-if="loading">
-      <UiSkeleton label="Onay adımı yükleniyor" :lines="3" />
-      <UiSkeleton box />
-      <UiSkeleton box />
+      <UiSection title="Kanallar">
+        <UiSkeleton label="Onay adımı yükleniyor" :lines="2" />
+      </UiSection>
+      <UiSection title="Gidecek mesajlar">
+        <div class="approval-messages-skeleton">
+          <UiSkeleton box :lines="3" />
+          <UiSkeleton box :lines="6" />
+        </div>
+      </UiSection>
     </template>
 
     <!-- Approved: what went into the queue, as it was frozen. -->
@@ -239,14 +282,13 @@ const approvedChannels = computed(() => approval.value?.channels ?? [])
       <ApprovalSummary
         mode="approved"
         :channels="approval.channels"
-        :preview="approval.preview_counts"
-        :frozen="approval.frozen_counts"
-        :approved-at="approval.approved_at"
+        :counts="approval.frozen_counts"
+        :previous="approval.preview_counts"
+        :counted-at="approval.approved_at"
         :zone="approval.zone"
       />
       <p class="t-body approval-note">
-        Gönderim adımı henüz hazır değil. Mesajlar gönderim sırasında bekliyor; hiçbir şey
-        gönderilmedi.
+        Mesajlar gönderim için sırada; henüz hiçbir şey gönderilmedi.
       </p>
       <UiSection title="Onaylanan mesajlar">
         <ContentMessages
@@ -254,46 +296,34 @@ const approvedChannels = computed(() => approval.value?.channels ?? [])
           :texts="texts"
           :render-context="view.render_context"
           mode="checked"
+          :level="3"
+          links-final
           :edited="campaign.content_edited"
           :channels="approvedChannels"
         />
       </UiSection>
     </template>
 
-    <template v-else-if="audience && view && texts">
+    <template v-else-if="view && texts">
       <UiSection title="Kanallar">
-        <div class="approval-channels">
-          <UiCheckbox
-            v-for="ch in CHANNELS"
-            :key="ch"
-            :model-value="selected.includes(ch)"
-            :label="NAMES[ch]"
-            @update:model-value="toggle(ch, $event)"
-          >
-            <template #meta>
-              <span class="t-num approval-count">{{ number.format(seen[ch] ?? 0) }}</span>
-              <span class="t-sm t-muted"> kişi</span>
-            </template>
-          </UiCheckbox>
-        </div>
-        <p class="t-sm t-muted approval-note">
-          {{ fromBrief ? "Brief'te istenen kanallar seçili geldi. " : ''
-          }}{{ countedAt ? `${countedAt} itibarıyla sayıldı; ` : '' }}onaylarken yeniden sayılır.
-        </p>
+        <ApprovalSummary
+          v-model:selected="selected"
+          mode="select"
+          :counts="counts"
+          :previous="previous"
+          :counted-at="countedAt"
+          :zone="zone"
+          :recounted="recounted"
+          :from-brief="fromBrief"
+          :changed="changed"
+          :approving="approving"
+          @approve-again="doApprove"
+          @cancel="changed = false"
+        />
       </UiSection>
 
-      <ApprovalSummary
-        v-if="outcome?.kind === 'changed'"
-        mode="changed"
-        :channels="selected"
-        :preview="outcome.preview"
-        :frozen="outcome.frozen"
-        :approving="approving"
-        @approve-again="doApprove"
-        @cancel="outcome = null"
-      />
-      <UiBanner v-else-if="outcome?.kind === 'banner'" :tone="outcome.tone" :title="outcome.title">
-        <p>{{ outcome.text }}</p>
+      <UiBanner v-if="banner" :tone="banner.tone" :title="banner.title">
+        <p>{{ banner.text }}</p>
       </UiBanner>
 
       <UiSection title="Gidecek mesajlar">
@@ -302,27 +332,22 @@ const approvedChannels = computed(() => approval.value?.channels ?? [])
           :texts="texts"
           :render-context="view.render_context"
           mode="checked"
+          :level="3"
           :edited="campaign.content_edited"
           :channels="selected"
         />
         <p v-else class="t-body t-muted">Kanal seçilmedi.</p>
       </UiSection>
 
-      <div v-if="outcome?.kind !== 'changed'" class="approval-actions-block">
+      <div v-if="!changed" class="approval-actions-block">
+        <p v-if="!locked" class="t-body approval-note">{{ outcome }}</p>
         <div class="approval-actions">
-          <UiButton
-            variant="primary"
-            :disabled="selected.length === 0 || approving"
-            @click="doApprove"
-            >{{ approving ? 'Onaylanıyor…' : 'Onayla' }}</UiButton
-          >
+          <UiButton variant="primary" :disabled="locked !== '' || approving" @click="doApprove">{{
+            approving ? 'Onaylanıyor…' : 'Onayla'
+          }}</UiButton>
           <UiButton :disabled="approving" @click="emit('back')">Mesajlara dön</UiButton>
         </div>
-        <p v-if="selected.length === 0" class="t-sm t-muted">En az bir kanal seçin.</p>
-        <p v-else class="t-sm t-muted approval-note">
-          Onaylarsanız kitle şu anki haliyle dondurulur ve mesajlar gönderim sırasına alınır. Sonra
-          brief, kitle ve mesajlar değiştirilemez.
-        </p>
+        <p v-if="locked" class="t-sm t-muted">{{ locked }}</p>
       </div>
     </template>
   </div>
@@ -334,13 +359,9 @@ const approvedChannels = computed(() => approval.value?.channels ?? [])
   gap: var(--space-8);
 }
 
-.approval-channels {
+.approval-messages-skeleton {
   display: grid;
-  max-width: var(--measure);
-}
-
-.approval-count {
-  font-size: var(--font-size-figure);
+  gap: var(--space-8);
 }
 
 .approval-note {
@@ -349,7 +370,7 @@ const approvedChannels = computed(() => approval.value?.channels ?? [])
 
 .approval-actions-block {
   display: grid;
-  gap: var(--space-2);
+  gap: var(--space-3);
 }
 
 .approval-actions {

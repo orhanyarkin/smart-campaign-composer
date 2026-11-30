@@ -161,7 +161,7 @@ it('ContentEditor fills the messages live as the recipient with the longest name
   // The name the app fills in is marked apart from the written text.
   expect(sms().get('.content-preview-added').text()).toBe('Değerli müşterimiz')
   expect(wrapper.get('.content-legend').text()).toContain(
-    'Örnek alıcı: adı kayıtlı olmayan bir kişi, "Değerli müşterimiz" diye hitap edilir.',
+    'Örnek alıcı: adı kayıtlı olmayan bir kişi. Ona "Değerli müşterimiz" diye hitap edilir.',
   )
   stream.send('delta', { field: 'sms.body', text: 'ign_url}}' })
   await flushPromises()
@@ -581,7 +581,7 @@ it('ContentEditor renders the messages for the fallback name when the marketer p
   expect(sms().text()).toContain('Değerli müşterimiz, sepetin')
   expect(subject().text()).toContain('Değerli müşterimiz, %30 indirim')
   expect(wrapper.get('.content-legend').text()).toContain(
-    'Örnek alıcı: adı kayıtlı olmayan bir kişi, "Değerli müşterimiz" diye hitap edilir.',
+    'Örnek alıcı: adı kayıtlı olmayan bir kişi. Ona "Değerli müşterimiz" diye hitap edilir.',
   )
   // The cost stays the worst case, and says for whom.
   expect(sms().get('[data-testid="sms-parts"]').text()).toBe(parts)

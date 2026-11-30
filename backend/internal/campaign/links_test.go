@@ -143,9 +143,10 @@ func TestUnsubscribe_GetShowsConfirmationWithoutRevoking(t *testing.T) {
 		rec := h.raw(httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/unsubscribe/"+token, nil))
 		body := rec.Body.String()
 		if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") ||
-			rec.Header().Get("Cache-Control") != "no-store" || !strings.Contains(body, `<form method="post">`) ||
+			rec.Header().Get("Cache-Control") != "no-store" || !strings.Contains(body, `method="post"`) ||
 			!strings.Contains(body, "Listeden çık") || !strings.Contains(body, `<html lang="tr">`) ||
-			!strings.Contains(body, settings.Footer.Email) {
+			!strings.Contains(body, settings.Footer.Email) || !strings.Contains(body, "u***@example.com") ||
+			!strings.Contains(body, `href="/assets/recipient.css"`) || strings.Contains(body, "user@example.com") {
 			t.Fatalf("GET: %d %v\n%s", rec.Code, rec.Header(), body)
 		}
 	}

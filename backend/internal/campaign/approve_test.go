@@ -382,6 +382,10 @@ VALUES (5, 'Beş', '+905550000005', 'u5@example.com', 'İstanbul', '1990-01-01',
 	if p, f := d["preview_counts"].(map[string]any), d["frozen_counts"].(map[string]any); p["sms"] != 2.0 || f["sms"] != 3.0 || p["email"] != 1.0 || f["email"] != 1.0 {
 		t.Errorf("details %v", d)
 	}
+	// When it was counted, so the screen can say so beside the new counts.
+	if d["counted_at"] != "2026-11-29T12:00:00+03:00" {
+		t.Errorf("counted_at %v", d["counted_at"])
+	}
 	if n := h.count("SELECT count(*) FROM deliveries") + h.count("SELECT count(*) FROM approvals"); n != 0 {
 		t.Fatalf("%d rows written for a widened audience", n)
 	}

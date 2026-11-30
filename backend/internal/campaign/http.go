@@ -183,10 +183,10 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 			map[string]any{"errors": problemList(invalid.Problems)})
 	case errors.As(err, &changed):
 		httpapi.WriteError(w, http.StatusConflict, "audience_changed", "Kitle onay anında yeniden sayıldı ve büyüdü; hiçbir şey onaylanmadı.",
-			map[string]any{"preview_counts": changed.Preview, "frozen_counts": changed.Frozen})
+			map[string]any{"preview_counts": changed.Preview, "frozen_counts": changed.Frozen, "counted_at": changed.CountedAt})
 	case errors.As(err, &empty):
 		httpapi.WriteError(w, http.StatusUnprocessableEntity, "empty_audience", "Seçili kanallarda gönderilecek kimse yok; hiçbir şey onaylanmadı.",
-			map[string]any{"frozen_counts": empty.Frozen})
+			map[string]any{"frozen_counts": empty.Frozen, "counted_at": empty.CountedAt})
 	case errors.As(err, &tooLong):
 		httpapi.WriteError(w, http.StatusUnprocessableEntity, "content_too_long",
 			"Onay anındaki kitlede daha uzun bir isim var ve mesaj bu isimle sınırı aşıyor; hiçbir şey onaylanmadı.",

@@ -164,7 +164,12 @@ const title = computed(() => {
   if (editing.value) {
     return 'Brief'
   }
-  return campaign.value ? STEP_TITLES[step.value] : 'Kampanya'
+  if (!campaign.value) {
+    return 'Kampanya'
+  }
+  // Once approved the approval is done and the send is next (the reviewer's U8); the
+  // page shows the queued campaign under that step.
+  return isApproved(campaign.value) ? 'Gönderim' : STEP_TITLES[step.value]
 })
 
 // What saving an edited brief deletes, said before the button (ui-taste "Writing for
@@ -206,8 +211,11 @@ const steps = computed<Step[]>(() => {
           ? 'done'
           : 'upcoming',
     },
-    { name: 'Onay', state: at('approval') ? 'current' : 'upcoming' },
-    { name: 'Gönderim', state: 'upcoming' },
+    {
+      name: 'Onay',
+      state: c !== null && isApproved(c) ? 'done' : at('approval') ? 'current' : 'upcoming',
+    },
+    { name: 'Gönderim', state: c !== null && isApproved(c) && open ? 'current' : 'upcoming' },
   ]
 })
 
@@ -285,9 +293,12 @@ const longBrief = computed(() => runeCount(campaign.value?.brief ?? '') > 90)
           <template v-if="!approved" #actions>
             <UiButton variant="link" @click="goTo('audience')">Kitleye dön</UiButton>
           </template>
+          <!-- From the approval step on, the counts are in the work column only, so the
+               page never shows two of them (the reviewer's U1). -->
           <AudienceSummary
             :key="`${campaign.brief_revision}-${audienceRun}-${campaign.status}`"
             :campaign-id="campaign.id"
+            :with-counts="step !== 'approval'"
           />
         </UiSection>
       </aside>

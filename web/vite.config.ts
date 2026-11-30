@@ -6,6 +6,19 @@ const api = 'http://localhost:8081'
 
 export default defineConfig({
   plugins: [vue()],
+  build: {
+    rolldownOptions: {
+      // The customer pages the API serves link /assets/recipient.css (FR-CNT-15), so that
+      // one stylesheet keeps its name; everything else is hashed as usual.
+      input: { main: 'index.html', recipient: 'src/styles/recipient.css' },
+      output: {
+        assetFileNames: (asset) =>
+          asset.names.includes('recipient.css')
+            ? 'assets/recipient.css'
+            : 'assets/[name]-[hash][extname]',
+      },
+    },
+  },
   server: {
     proxy: {
       '/api': api,

@@ -393,7 +393,7 @@ const attemptsNote = computed(() => {
   if (s.kind === 'validated') {
     return `${s.attempts}. denemede geçti ve kaydedildi.`
   }
-  return justEdited.value ? 'Değişikliğiniz kontrolden geçti ve kaydedildi.' : 'Kaydedildi.'
+  return justEdited.value ? 'Değişikliğiniz kaydedildi.' : 'Kaydedildi.'
 })
 </script>
 
@@ -405,7 +405,7 @@ const attemptsNote = computed(() => {
          grow below it; as a link it adds no height, so the line is the same while
          the messages are written and once they are checked (ui-taste "Hierarchy, spacing and
          alignment"). -->
-    <div v-if="running || validated" class="content-status-block">
+    <div v-if="(running || validated) && !editingMessage" class="content-status-block">
       <div class="content-status">
         <template v-if="running">
           <UiStatus tone="info">{{ statusLabel }}</UiStatus>
@@ -428,10 +428,17 @@ const attemptsNote = computed(() => {
       </UiDetails>
     </div>
 
+    <!-- Loading keeps the final layout: the headings are known, the messages wait. -->
     <div v-if="loading" class="content-loading">
       <UiSkeleton label="Kayıtlı mesajlar yükleniyor" :lines="2" />
-      <UiSkeleton box />
-      <UiSkeleton box />
+      <section class="content-loading-message" aria-label="SMS">
+        <h2 class="t-h2">SMS</h2>
+        <UiSkeleton box :lines="3" />
+      </section>
+      <section class="content-loading-message" aria-label="E-posta">
+        <h2 class="t-h2">E-posta</h2>
+        <UiSkeleton box :lines="9" />
+      </section>
     </div>
     <p v-else-if="state.kind === 'idle' && !texts" class="t-body t-muted content-intro">
       Brief'e ve kitleye göre bir SMS ve bir e-posta yazılır. Mesajlar kurallara uygunluk için
@@ -483,6 +490,14 @@ const attemptsNote = computed(() => {
     />
 
     <div v-if="!running && !editingMessage" class="content-actions-block">
+      <!-- A new run clears the saved copy at once (A-26), so a failed one leaves none. -->
+      <UiBanner
+        v-if="validated && confirming"
+        tone="warning"
+        title="Yeniden üretirseniz elle düzenlediğiniz mesajlar silinir."
+      >
+        <p>Yeni mesajlar yazılır; kontrolden geçmezlerse kayıtlı mesaj kalmaz.</p>
+      </UiBanner>
       <div class="content-actions">
         <template v-if="fail">
           <UiButton variant="primary" @click="act(fail.primary)">{{
@@ -504,18 +519,10 @@ const attemptsNote = computed(() => {
           state.kind === 'idle' ? 'Mesajları üret' : 'Yeniden üret'
         }}</UiButton>
       </div>
-      <!-- A new run clears the saved copy at once (A-26), so a failed one leaves none. -->
-      <UiBanner
-        v-if="validated && confirming"
-        tone="warning"
-        title="Yeniden üretirseniz elle düzenlediğiniz mesajlar silinir."
-      >
-        <p>Yeni mesajlar yazılır; kontrolden geçmezlerse kayıtlı mesaj kalmaz.</p>
-      </UiBanner>
-      <p v-else-if="validated" class="t-sm t-muted content-warning">
+      <p v-if="validated && !confirming" class="t-sm t-muted content-warning">
         {{
           isEdited
-            ? 'Yeniden üretirseniz elle düzenlediğiniz mesajlar silinir; önce onay istenir.'
+            ? 'Yeniden üretirseniz elle düzenlediğiniz mesajlar silinir; önce sorulur.'
             : 'Yeniden üretirseniz kayıtlı mesajlar silinir; yenileri kontrolden geçmezse mesaj kalmaz.'
         }}
       </p>
@@ -539,6 +546,11 @@ const attemptsNote = computed(() => {
 .content-loading {
   display: grid;
   gap: var(--space-8);
+}
+
+.content-loading-message {
+  display: grid;
+  gap: var(--space-2);
 }
 
 .content-status {

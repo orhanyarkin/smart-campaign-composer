@@ -1,94 +1,150 @@
 <script setup lang="ts">
-// The counts of an approval, the frozen audience against the count the marketer saw
-// (FR-APR-05, D-07), in two moments:
-// - changed: the approval found more people than the marketer saw for a channel, so
-//   nothing was approved; both counts are shown and the marketer is asked again;
-// - approved: the frozen counts that went into the send queue, with the count seen
-//   before when the two differ (it can narrow: someone left the rule or revoked consent).
+// The counts of the approval step, in one place (FR-APR-05, D-07; the reviewer's U1 and
+// U3: the counts are never printed twice, and never change without a word):
+// - select: the channels to approve, each with its count and a box to tick (FR-AUD-10),
+//   and when the counts were made. After the approval counted again (a 409 or 422), each
+//   changed row keeps the count the marketer saw beside the new one, the time line says
+//   so, and when the audience grew the marketer is asked again;
+// - approved: the frozen counts of the approved channels, with the count seen before
+//   where they differ (it can narrow: someone left the rule or revoked consent).
 import { computed } from 'vue'
-import type { Channel, ChannelCounts } from '../api/campaigns'
+import { CHANNELS, type Channel, type ChannelCounts } from '../api/campaigns'
 import UiBanner from './ui/UiBanner.vue'
 import UiButton from './ui/UiButton.vue'
+import UiCheckbox from './ui/UiCheckbox.vue'
 import UiFigure from './ui/UiFigure.vue'
 import UiStatus from './ui/UiStatus.vue'
 
 const {
   mode,
-  channels,
-  preview,
-  frozen,
-  approvedAt = '',
+  counts,
+  previous = null,
+  channels = CHANNELS,
+  countedAt = '',
   zone = '',
+  recounted = false,
+  fromBrief = false,
+  changed = false,
   approving = false,
 } = defineProps<{
-  mode: 'changed' | 'approved'
-  channels: readonly Channel[]
-  /** The counts the marketer saw. */
-  preview: ChannelCounts
-  /** The counts the approval froze, or found. */
-  frozen: ChannelCounts
-  /** RFC 3339 in the display zone, once approved. */
-  approvedAt?: string
+  mode: 'select' | 'approved'
+  /** The counts now: made when the step opened, made again by the approval, or frozen. */
+  counts: ChannelCounts
+  /** The counts the marketer saw before the approval counted again. */
+  previous?: ChannelCounts | null
+  /** The rows of the approved view: the approved channels. */
+  channels?: readonly Channel[]
+  /** RFC 3339 in the display zone. */
+  countedAt?: string
   zone?: string
+  /** The counts were made again by the approval. */
+  recounted?: boolean
+  /** The channels came selected from the brief. */
+  fromBrief?: boolean
+  /** The approval found more people than the marketer saw: ask again. */
+  changed?: boolean
   approving?: boolean
 }>()
+const selected = defineModel<Channel[]>('selected', { default: () => [] })
 const emit = defineEmits<{ approveAgain: []; cancel: [] }>()
 
 const NAMES: Record<Channel, string> = { sms: 'SMS', email: 'E-posta' }
 const number = new Intl.NumberFormat('tr-TR')
 
+function seenBefore(ch: Channel): string {
+  const before = previous?.[ch]
+  if (before === undefined || before === counts[ch]) {
+    return ''
+  }
+  return mode === 'approved'
+    ? `Gördüğünüz: ${number.format(before)} kişi; onay anında yeniden sayıldı.`
+    : `Gördüğünüz: ${number.format(before)} kişi.`
+}
+
 const rows = computed(() =>
-  channels.map((ch) => {
-    const seen = preview[ch] ?? 0
-    const now = frozen[ch] ?? 0
-    let note = ''
-    if (seen !== now) {
-      note =
-        mode === 'changed'
-          ? `Gördüğünüz: ${number.format(seen)} kişi.`
-          : `Önizlemede ${number.format(seen)} kişiydi; onay anında yeniden sayıldı.`
-    }
-    return { ch, name: NAMES[ch], value: number.format(now), note }
-  }),
+  (mode === 'select' ? CHANNELS : channels).map((ch) => ({
+    ch,
+    name: NAMES[ch],
+    value: number.format(counts[ch] ?? 0),
+    note: seenBefore(ch),
+  })),
 )
 
-const when = computed(() =>
-  approvedAt
+function toggle(ch: Channel, on: boolean) {
+  selected.value = CHANNELS.filter((c) => (c === ch ? on : selected.value.includes(c)))
+}
+
+const time = computed(() =>
+  countedAt
+    ? new Intl.DateTimeFormat('tr-TR', { timeStyle: 'short', timeZone: zone || undefined }).format(
+        new Date(countedAt),
+      )
+    : '',
+)
+
+const countedLine = computed(() => {
+  if (recounted) {
+    return `${time.value} itibarıyla, onay anında yeniden sayıldı.`
+  }
+  const brief = fromBrief ? "Brief'te istenen kanallar seçili geldi. " : ''
+  return `${brief}${time.value ? `${time.value} itibarıyla sayıldı; ` : ''}onaylarken yeniden sayılır.`
+})
+
+const approvedAt = computed(() =>
+  countedAt
     ? new Intl.DateTimeFormat('tr-TR', {
         dateStyle: 'long',
         timeStyle: 'short',
         timeZone: zone || undefined,
-      }).format(new Date(approvedAt))
+      }).format(new Date(countedAt))
     : '',
 )
 </script>
 
 <template>
   <div class="approval-summary">
-    <UiBanner
-      v-if="mode === 'changed'"
-      tone="warning"
-      title="Kitle onay anında yeniden sayıldı ve büyüdü."
-    >
-      <p>Hiçbir şey onaylanmadı. Yeni sayılarla onaylamak istiyor musunuz?</p>
-    </UiBanner>
-    <div v-else class="approval-summary-status">
-      <UiStatus tone="success">Onaylandı</UiStatus>
-      <span class="t-sm t-muted t-num">{{ when }}</span>
-    </div>
+    <template v-if="mode === 'select'">
+      <div class="approval-summary-rows">
+        <UiCheckbox
+          v-for="r in rows"
+          :key="r.ch"
+          :model-value="selected.includes(r.ch)"
+          :label="r.name"
+          @update:model-value="toggle(r.ch, $event)"
+        >
+          <template #meta>
+            <span class="t-num approval-summary-count">{{ r.value }}</span>
+            <span class="t-sm t-muted"> kişi</span>
+          </template>
+          <template v-if="r.note" #note>{{ r.note }}</template>
+        </UiCheckbox>
+      </div>
+      <p class="t-sm t-muted approval-summary-time">{{ countedLine }}</p>
 
-    <dl class="approval-summary-counts">
-      <UiFigure v-for="r in rows" :key="r.ch" :label="r.name" :value="r.value" unit="kişi">
-        <template v-if="r.note" #default>{{ r.note }}</template>
-      </UiFigure>
-    </dl>
+      <template v-if="changed">
+        <UiBanner tone="warning" title="Kitle onay anında yeniden sayıldı ve büyüdü.">
+          <p>Hiçbir şey onaylanmadı. Yeni sayılarla onaylamak istiyor musunuz?</p>
+        </UiBanner>
+        <div class="approval-summary-actions">
+          <UiButton variant="primary" :disabled="approving" @click="emit('approveAgain')">
+            {{ approving ? 'Onaylanıyor…' : 'Yeni sayılarla onayla' }}
+          </UiButton>
+          <UiButton :disabled="approving" @click="emit('cancel')">Vazgeç</UiButton>
+        </div>
+      </template>
+    </template>
 
-    <div v-if="mode === 'changed'" class="approval-summary-actions">
-      <UiButton variant="primary" :disabled="approving" @click="emit('approveAgain')">
-        {{ approving ? 'Onaylanıyor…' : 'Yeni sayılarla onayla' }}
-      </UiButton>
-      <UiButton :disabled="approving" @click="emit('cancel')">Vazgeç</UiButton>
-    </div>
+    <template v-else>
+      <div class="approval-summary-status">
+        <UiStatus tone="success">Onaylandı</UiStatus>
+        <span class="t-sm t-muted t-num">{{ approvedAt }}</span>
+      </div>
+      <dl class="approval-summary-figures">
+        <UiFigure v-for="r in rows" :key="r.ch" :label="r.name" :value="r.value" unit="kişi">
+          <template v-if="r.note" #default>{{ r.note }}</template>
+        </UiFigure>
+      </dl>
+    </template>
   </div>
 </template>
 
@@ -99,16 +155,25 @@ const when = computed(() =>
   max-width: var(--measure);
 }
 
+.approval-summary-rows,
+.approval-summary-figures {
+  display: grid;
+  margin: 0;
+}
+
+.approval-summary-count {
+  font-size: var(--font-size-figure);
+}
+
+.approval-summary-time {
+  max-width: var(--measure);
+}
+
 .approval-summary-status {
   align-items: baseline;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-3);
-}
-
-.approval-summary-counts {
-  display: grid;
-  margin: 0;
 }
 
 .approval-summary-actions {

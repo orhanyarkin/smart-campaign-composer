@@ -12,7 +12,11 @@
 //
 // The save names the copy it was based on. A 422 puts each problem under its field in
 // the marketer's words; a 409 hands the current campaign to the parent, which shows it.
-import { computed, onMounted, shallowRef, useTemplateRef } from 'vue'
+//
+// A text that cannot be saved does not get a cost (the reviewer's U5): over a limit the
+// length says by how much to shorten and "Kaydet" waits; after a refused save the
+// problems stand alone until the text changes, and the form says nothing was saved.
+import { computed, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import {
   ApiError,
   editContent,
@@ -98,6 +102,15 @@ const email = computed(() => ({
   body: lengthLine('Metin, bağlantı ve yasal metinle', 'email.body', emailBody.value),
 }))
 
+// A refused save's problems belong to the text they were found in.
+watch([smsBody, subject, emailBody], () => {
+  problems.value = []
+})
+
+const over = computed(() =>
+  channel === 'sms' ? sms.value.length.over : email.value.subject.over || email.value.body.over,
+)
+
 const changed = computed(() =>
   channel === 'sms'
     ? smsBody.value !== copy.sms.body
@@ -144,20 +157,22 @@ onMounted(() => root.value?.querySelector<HTMLElement>('textarea, input')?.focus
   <form ref="root" class="message-edit" novalidate @submit.prevent="save">
     <UiBanner v-if="notice" tone="warning" :title="notice" />
 
-    <template v-if="channel === 'sms'">
+    <div v-if="channel === 'sms'" class="message-edit-group">
       <UiField
         v-model="smsBody"
-        label="SMS metni"
+        label="Metin"
         :hint="HINT_BODY"
         :error="fieldError('sms.body')"
         multiline
         :rows="4"
       />
       <div class="message-edit-cost" data-testid="sms-cost">
-        <p class="t-sm t-num" :class="sms.parts > 1 ? 'message-edit-strong' : 't-muted'">
-          {{ sms.sentence }}
-        </p>
-        <p v-for="reason in sms.reasons" :key="reason" class="t-sm">{{ reason }}</p>
+        <template v-if="!over && problems.length === 0">
+          <p class="t-sm t-num" :class="sms.parts > 1 ? 'message-edit-strong' : 't-muted'">
+            {{ sms.sentence }}
+          </p>
+          <p v-for="reason in sms.reasons" :key="reason" class="t-sm">{{ reason }}</p>
+        </template>
         <p
           class="t-sm t-num"
           :class="sms.length.over ? 'message-edit-over' : 't-muted'"
@@ -166,34 +181,42 @@ onMounted(() => root.value?.querySelector<HTMLElement>('textarea, input')?.focus
           {{ sms.length.text }}
         </p>
       </div>
-    </template>
+    </div>
 
     <template v-else>
-      <UiField
-        v-model="subject"
-        label="E-posta konusu"
-        hint="{{first_name}} alıcının adıyla değişir."
-        :error="fieldError('email.subject')"
-      />
-      <p class="t-sm t-num" :class="email.subject.over ? 'message-edit-over' : 't-muted'">
-        {{ email.subject.text }}
-      </p>
-      <UiField
-        v-model="emailBody"
-        label="E-posta metni"
-        :hint="HINT_BODY"
-        :error="fieldError('email.body')"
-        multiline
-        :rows="10"
-      />
-      <p class="t-sm t-num" :class="email.body.over ? 'message-edit-over' : 't-muted'">
-        {{ email.body.text }}
-      </p>
+      <!-- The subject and the body are two groups, each with its own length. -->
+      <div class="message-edit-group">
+        <UiField
+          v-model="subject"
+          label="Konu"
+          hint="{{first_name}} alıcının adıyla değişir."
+          :error="fieldError('email.subject')"
+        />
+        <p class="t-sm t-num" :class="email.subject.over ? 'message-edit-over' : 't-muted'">
+          {{ email.subject.text }}
+        </p>
+      </div>
+      <div class="message-edit-group">
+        <UiField
+          v-model="emailBody"
+          label="Metin"
+          :hint="HINT_BODY"
+          :error="fieldError('email.body')"
+          multiline
+          :rows="10"
+        />
+        <p class="t-sm t-num" :class="email.body.over ? 'message-edit-over' : 't-muted'">
+          {{ email.body.text }}
+        </p>
+      </div>
     </template>
 
+    <p v-if="problems.length > 0" class="t-sm message-edit-over" role="alert">
+      Değişikliğiniz kaydedilmedi; işaretli yerleri düzeltin.
+    </p>
     <p v-if="error" class="t-sm message-edit-over" role="alert">{{ error }}</p>
     <div class="message-edit-actions">
-      <UiButton type="submit" variant="primary" :disabled="saving">
+      <UiButton type="submit" variant="primary" :disabled="saving || over">
         {{ saving ? 'Kaydediliyor…' : 'Kaydet' }}
       </UiButton>
       <UiButton :disabled="saving" @click="emit('cancel')">Vazgeç</UiButton>
@@ -204,8 +227,13 @@ onMounted(() => root.value?.querySelector<HTMLElement>('textarea, input')?.focus
 <style scoped>
 .message-edit {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--space-6);
   max-width: var(--measure);
+}
+
+.message-edit-group {
+  display: grid;
+  gap: var(--space-2);
 }
 
 .message-edit-cost {

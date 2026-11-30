@@ -145,7 +145,12 @@ gives the reason. trace-check enforces this, as described in §1.
    for any channel, nothing is approved, and the screen shows both counts and asks
    again. If it is smaller, approval passes and both counts are shown (FR-APR-05). From
    then on the brief, the audience and the messages cannot change, and the screens show
-   the frozen counts (FR-APR-01).
+   the frozen counts (FR-APR-01). The counts are printed in one place, the channel rows:
+   a recount puts the new count there with the one the marketer saw beside it. Right
+   above "Onayla" one sentence says, with the numbers, that the messages are queued for
+   sending and nothing approved can change. Once approved, "Onay" is done and the page
+   is the "Gönderim" step: the frozen counts, the approved messages with their real
+   links, and that nothing has been sent yet.
 6. **Send:** the worker moves the campaign to `sending`, then `completed`.
 7. **Dashboard:** live status tiles per channel.
 
@@ -858,6 +863,9 @@ attempts.**
     `List-Unsubscribe=One-Click`, as `multipart/form-data` or
     `application/x-www-form-urlencoded`), and needs no cookie, session or other context.
   - An unknown token -> 404 on both, with no information leak.
+  - The pages have the app's look (`web/src/styles/recipient.css`, served as
+    `/assets/recipient.css`), name the sender first, and show the address masked
+    ("u***@example.com"); the page for an unknown link gives the one next step.
   - Every email names the link twice: in the body's footer (FR-CNT-14), and in the
     headers `List-Unsubscribe: <{link}>` and `List-Unsubscribe-Post:
     List-Unsubscribe=One-Click` (RFC 8058 §3.1), which S5 puts in the provider payload

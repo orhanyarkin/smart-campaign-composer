@@ -163,7 +163,8 @@ it('ApprovalPanel shows current content on 409', async () => {
   await button(wrapper, 'Onayla').trigger('click')
   await flushPromises()
 
-  expect(wrapper.text()).toContain('Mesajlar bu sırada başka bir yerde değişti.')
+  // The banner names the message that changed.
+  expect(wrapper.text()).toContain('SMS bu sırada başka bir yerde değişti.')
   expect(wrapper.text()).toContain('Hiçbir şey onaylanmadı.')
   // The current copy replaces the one the marketer saw, rendered as it goes out.
   expect(wrapper.get('[aria-label="SMS"]').text()).toContain('son gün yarın')
@@ -203,34 +204,43 @@ it('ApprovalPanel opens the message edit when the frozen audience makes it too l
 it('ApprovalSummary asks again on audience_changed and shows both counts', async () => {
   const wrapper = mount(ApprovalSummary, {
     props: {
-      mode: 'changed',
-      channels: ['sms', 'email'],
-      preview: { sms: 312, email: 280 },
-      frozen: { sms: 318, email: 280 },
+      mode: 'select',
+      selected: ['sms', 'email'],
+      counts: { sms: 318, email: 280 },
+      previous: { sms: 312, email: 280 },
+      countedAt: '2026-11-30T14:07:00+03:00',
+      zone: 'Europe/Istanbul',
+      recounted: true,
+      changed: true,
     },
   })
   mounted = wrapper
   const text = wrapper.text()
   expect(text).toContain('Kitle onay anında yeniden sayıldı ve büyüdü.')
   expect(text).toContain('Hiçbir şey onaylanmadı. Yeni sayılarla onaylamak istiyor musunuz?')
-  // The new count, and beside it the one the marketer saw; an unchanged one says nothing more.
-  const rows = wrapper.findAll('.ui-figure')
+  // The counts are in one place: each row the new count, and beside a changed one the
+  // count the marketer saw; the time line says when the approval counted again.
+  const rows = wrapper.findAll('label.ui-checkbox')
   expect(rows[0]!.text()).toContain('318')
   expect(rows[0]!.text()).toContain('Gördüğünüz: 312 kişi.')
   expect(rows[1]!.text()).toContain('280')
   expect(rows[1]!.text()).not.toContain('Gördüğünüz')
+  expect(text).toContain('14:07 itibarıyla, onay anında yeniden sayıldı.')
+  expect(text.match(/318/g)).toHaveLength(1)
   await button(wrapper, 'Yeni sayılarla onayla').trigger('click')
   expect(wrapper.emitted('approveAgain')).toHaveLength(1)
 
-  // Once approved, both counts stay on screen when they differ.
+  // Once approved, the frozen counts keep the count seen before where they differ.
   await wrapper.setProps({
     mode: 'approved',
-    preview: { sms: 312, email: 280 },
-    frozen: { sms: 309, email: 280 },
-    approvedAt: '2026-11-30T14:07:00+03:00',
-    zone: 'Europe/Istanbul',
+    channels: ['sms', 'email'],
+    counts: { sms: 309, email: 280 },
+    previous: { sms: 312, email: 280 },
+    countedAt: '2026-11-30T14:07:00+03:00',
+    recounted: false,
+    changed: false,
   })
   expect(wrapper.text()).toContain('Onaylandı')
-  expect(wrapper.text()).toContain('Önizlemede 312 kişiydi; onay anında yeniden sayıldı.')
+  expect(wrapper.text()).toContain('Gördüğünüz: 312 kişi; onay anında yeniden sayıldı.')
   expect(wrapper.text()).toContain('30 Kasım 2026 14:07')
 })
