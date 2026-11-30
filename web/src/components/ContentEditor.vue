@@ -8,13 +8,13 @@
 //   link and the legal footer, and what the app adds marked (FR-CNT-13);
 // - the SMS says how many messages it goes out as; the character counts, and why it
 //   takes that many, are in "SMS ayrıntıları" (FR-CNT-10);
-// - the status says this moment: Claude writing, Claude rewriting a rejected answer,
+// - the status says this moment, with no subject: writing, rewriting a rejected answer,
 //   checked. The attempt and the elapsed time against the limit stay on screen as a
 //   muted line next to it, in words (FR-CNT-09).
 //
 // Honest failure (the user's rule, slice 2, changed after it): a rejected answer that
 // Claude will rewrite is not an error for the marketer, who cannot act on it. Its text
-// stays, dimmed, with "Claude yeniden yazıyor", until the next attempt clears it; it is
+// stays, dimmed, with "yeniden yazılıyor", until the next attempt clears it; it is
 // never red and its problems are not listed. A run that ends without copy (failed,
 // canceled, a broken connection) clears the partial text and says what happened, that
 // nothing was saved, and what to do next. After the last attempt, the problems are
@@ -141,7 +141,7 @@ const validated = computed(
 )
 
 const running = computed(() => state.value.kind === 'running')
-/** A rejected answer that Claude is about to rewrite. */
+/** A rejected answer that is about to be rewritten. */
 const rejected = computed(() => state.value.kind === 'running' && state.value.problems.length > 0)
 
 const number = new Intl.NumberFormat('tr-TR')
@@ -153,9 +153,9 @@ const statusLabel = computed(() => {
     return ''
   }
   if (s.problems.length > 0) {
-    return 'Mesajlar kurallara uymadı, Claude yeniden yazıyor'
+    return 'Mesajlar kurallara uymadı, yeniden yazılıyor'
   }
-  return s.attempt > 1 ? 'Claude mesajları yeniden yazıyor' : 'Claude mesajları yazıyor'
+  return s.attempt > 1 ? 'Mesajlar yeniden yazılıyor' : 'Mesajlar yazılıyor'
 })
 
 const progress = computed(() => {
@@ -183,10 +183,9 @@ const announcement = computed(() => {
   switch (s.kind) {
     case 'running': {
       if (s.problems.length > 0) {
-        return 'Mesajlar kurallara uymadı, Claude yeniden yazıyor.'
+        return 'Mesajlar kurallara uymadı, yeniden yazılıyor.'
       }
-      const start =
-        s.attempt > 1 ? 'Claude mesajları yeniden yazıyor.' : 'Claude mesajları yazıyor.'
+      const start = s.attempt > 1 ? 'Mesajlar yeniden yazılıyor.' : 'Mesajlar yazılıyor.'
       const done = completed.value.map((f) => LABELS[f]).join(', ')
       return done ? `${start} ${done} tamamlandı.` : start
     }
@@ -214,27 +213,27 @@ function failure(code: FailureCode, message: string): Failure {
   switch (code) {
     case 'generation_failed':
       return {
-        title: 'Claude 3 denemede kurallara uyan mesajlar yazamadı.',
+        title: '3 denemede kurallara uyan mesajlar yazılamadı.',
         body: `${nothingSaved} Son denemede şunlar kurallara uymuyordu:`,
         primary: 'retry',
         secondary: 'editBrief',
       }
     case 'llm_refused':
       return {
-        title: 'Claude bu brief için mesaj yazmayı reddetti.',
+        title: 'Bu brief için mesaj yazma isteği reddedildi.',
         body: `${nothingSaved} Brief'i değiştirip yeniden deneyin.`,
         primary: 'editBrief',
         secondary: 'retry',
       }
     case 'llm_timeout':
       return {
-        title: 'Claude süresi içinde yanıt vermedi.',
+        title: 'Yanıt süresi içinde gelmedi.',
         body: `${nothingSaved} Yeniden deneyebilirsiniz.`,
         primary: 'retry',
       }
     case 'llm_unavailable':
       return {
-        title: "Claude'a ulaşılamadı ya da yanıtı yarıda kesildi.",
+        title: 'Yapay zekâ hizmetine ulaşılamadı ya da yanıt yarıda kesildi.',
         body: `${nothingSaved} Biraz sonra yeniden deneyin.`,
         primary: 'retry',
       }
@@ -247,7 +246,7 @@ function failure(code: FailureCode, message: string): Failure {
     case 'sms_budget_too_small':
       return {
         title: "SMS'te metne yer kalmıyor.",
-        body: `${message} En uzun isim, bağlantı ve yasal metin 160 karakterin çoğunu kullanıyor. Claude'a istek gönderilmedi.`,
+        body: `${message} En uzun isim, bağlantı ve yasal metin 160 karakterin çoğunu kullanıyor. Mesaj yazımı başlatılmadı.`,
         primary: 'editBrief',
       }
     case 'brief_changed':
@@ -393,7 +392,7 @@ const attemptsNote = computed(() => {
 
     <!-- "İptal" sits on the status line, where it does not move while the messages
          grow below it; as a link it adds no height, so the line is the same while
-         Claude writes and once the copy is checked (ui-taste "Hierarchy, spacing and
+         the messages are written and once they are checked (ui-taste "Hierarchy, spacing and
          alignment"). -->
     <div v-if="running || validated" class="content-status-block">
       <div class="content-status">
@@ -420,7 +419,7 @@ const attemptsNote = computed(() => {
 
     <p v-if="loading" class="t-sm t-muted">Kayıtlı mesajlar yükleniyor…</p>
     <p v-else-if="state.kind === 'idle' && !texts" class="t-body t-muted content-intro">
-      Claude brief'e ve kitleye göre bir SMS ve bir e-posta yazar. Mesajlar kurallara uygunluk için
+      Brief'e ve kitleye göre bir SMS ve bir e-posta yazılır. Mesajlar kurallara uygunluk için
       kontrol edilir; kontrolden geçmeden onaya geçilemez. Bu en fazla
       {{ formatLimit(stageSeconds) }} sürer.
     </p>
@@ -451,11 +450,17 @@ const attemptsNote = computed(() => {
     </UiBanner>
 
     <template v-if="preview">
-      <!-- The legend explains the marks of usable copy; a rejected draft says what it is
-           in words instead, so muted text keeps one meaning (added by the app). -->
-      <p v-if="!rejected" class="t-sm t-muted content-legend">
-        {{ recipient }} Altı çizili yerler kişiye göre değişir, gri metin otomatik eklenir.
-      </p>
+      <!-- Once per section, plainly: the messages are written by AI. No model or
+           assistant name: the model comes from the configuration, and the marketer does
+           not need it (ui-taste "Writing for the marketer"). -->
+      <div class="content-about">
+        <p class="t-label t-muted content-origin">Yapay zekâ ile hazırlandı</p>
+        <!-- The legend explains the marks of usable copy; a rejected draft says what it is
+             in words instead, so muted text keeps one meaning (added by the app). -->
+        <p v-if="!rejected" class="t-sm t-muted content-legend">
+          {{ recipient }} Altı çizili yerler kişiye göre değişir, gri metin otomatik eklenir.
+        </p>
+      </div>
 
       <section class="content-message" aria-label="SMS">
         <div class="content-message-head">
@@ -528,6 +533,7 @@ const attemptsNote = computed(() => {
   gap: var(--space-8);
 }
 
+.content-about,
 .content-status-block,
 .content-actions-block {
   display: grid;

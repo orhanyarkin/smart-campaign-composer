@@ -16,7 +16,7 @@ async function expectSampleAudience(page: Page) {
   await expect(page.getByText('Onayda yeniden sayılır.', { exact: false })).toBeVisible()
   // The attempt is kept, in the closed details (ui-taste "Primary and secondary
   // information"); the keyboard test below must not need a click to get past it.
-  const attempt = page.getByText("Claude'un kuralı 1. denemede kontrolden geçti.")
+  const attempt = page.getByText('Kural 1. denemede kontrolden geçti.')
   await expect(attempt).toBeAttached()
   await expect(attempt).toBeHidden()
 }
@@ -46,7 +46,7 @@ test('marketer runs sample brief to completed dashboard', async ({ page }) => {
   // Approval is not offered before the copy is checked.
   await expect(page.getByRole('button', { name: 'Onaya geç' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Mesajları üret' }).click()
-  await expect(page.getByText('Claude mesajları yazıyor', { exact: true })).toBeVisible()
+  await expect(page.getByText('Mesajlar yazılıyor', { exact: true })).toBeVisible()
   await expectSampleContent(page)
   await expect(page.getByText('1. denemede geçti ve kaydedildi.')).toBeVisible()
 

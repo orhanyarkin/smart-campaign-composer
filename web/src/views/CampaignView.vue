@@ -6,7 +6,8 @@
 // progress, not tabs (Tezgah): what is done is checked, what comes later is closed.
 //
 // The page title names the step, above both columns. The reference column recedes
-// (small muted labels, text at the small size), so the work column carries the page;
+// (small muted labels; the audience summary small), so the work column carries the page.
+// The brief stays at body size: the marketer checks the numbers in the copy against it;
 // on a phone it is compact, the brief in two lines, so the work starts on the first
 // screen (ui-taste "Hierarchy, spacing and alignment").
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
@@ -234,7 +235,7 @@ const longBrief = computed(() => runeCount(campaign.value?.brief ?? '') > 90)
           <!-- v-text, not an interpolation on its own line: the paragraph keeps the
                brief's line breaks, and would keep the template's indentation too. -->
           <p
-            class="t-sm campaign-brief"
+            class="t-body campaign-brief"
             :class="{ 'campaign-brief--clamped': longBrief && !briefOpen }"
             v-text="campaign.brief"
           />

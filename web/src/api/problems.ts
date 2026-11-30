@@ -32,7 +32,7 @@ const number = new Intl.NumberFormat('tr-TR')
  * path, for the limit a field went over.
  */
 export const PROBLEM_SENTENCES: Record<string, (f: string, field: string) => string> = {
-  shape: () => "Claude'un yanıtı beklenen biçimde değildi.",
+  shape: () => 'Yanıt beklenen biçimde değildi.',
   empty: (f) => `${f} boş kalmıştı.`,
   multiline_subject: () => 'E-posta konusu birden fazla satıra yayılmıştı.',
   control_character: (f) => `${f} görünmeyen bir karakter içeriyordu.`,

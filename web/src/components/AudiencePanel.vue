@@ -132,7 +132,7 @@ const announcement = computed(() => {
   const s = state.value
   switch (s.kind) {
     case 'running':
-      return 'Claude kitleyi çıkarıyor.'
+      return 'Kitle çıkarılıyor.'
     case 'ready':
       return s.preview.counts
         ? `Kitle hazır: SMS ${counts.format(s.preview.counts.sms)} kişi, e-posta ${counts.format(s.preview.counts.email)} kişi.`
@@ -156,8 +156,8 @@ function capitalize(text: string) {
     <div class="audience-live">
       <template v-if="state.kind === 'idle'">
         <p class="t-body t-muted audience-intro">
-          Claude brief'ten kitleyi çıkarır ve her kanalda kaç kişiye ulaşılacağını sayar. Bu en
-          fazla {{ formatLimit(stageSeconds) }} sürer.
+          Brief'ten kitle çıkarılır ve her kanalda kaç kişiye ulaşılacağı sayılır. Bu en fazla
+          {{ formatLimit(stageSeconds) }} sürer.
         </p>
         <p v-if="state.note" class="t-sm t-muted">{{ state.note }}</p>
       </template>
@@ -167,7 +167,7 @@ function capitalize(text: string) {
       <!-- "İptal" sits on the status line, where it does not move; as a link it adds no
            height, so the line is the same in every state. -->
       <div v-else-if="state.kind === 'running'" class="audience-running">
-        <UiStatus tone="info">Claude kitleyi çıkarıyor</UiStatus>
+        <UiStatus tone="info">Kitle çıkarılıyor</UiStatus>
         <span class="t-sm t-num t-muted">{{ progress }}</span>
         <UiButton variant="link" class="t-sm" @click="cancel">İptal</UiButton>
       </div>
@@ -202,7 +202,7 @@ function capitalize(text: string) {
               {{ dateTime(w.end, state.preview.zone) }} arası.
             </p>
             <p v-if="state.preview.attempts > 0">
-              Claude'un kuralı {{ state.preview.attempts }}. denemede kontrolden geçti.
+              Kural {{ state.preview.attempts }}. denemede kontrolden geçti.
             </p>
             <p v-else>Kayıtlı kural, şimdi yeniden sayıldı.</p>
           </UiDetails>

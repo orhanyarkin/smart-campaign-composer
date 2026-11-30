@@ -231,25 +231,32 @@ voice and what an SMS costs, not encodings, APIs or prompts (the user's rule aft
 - **No internal words** on screen, details included: backend, API, model, prompt,
   JSON, validator, şablon, değişken, encoding names (GSM-7, Unicode, UCS-2), birim,
   parça, "Deneme 1/3", "0:01 / 3:00", stage, token, a zone id such as
-  "Europe/Istanbul", or `{{first_name}}` anywhere but an edit field. "Claude" is fine:
-  the marketer knows the assistant by that name.
+  "Europe/Istanbul", or `{{first_name}}` anywhere but an edit field.
+- **No model or assistant name** (the user's rule after slice 2). The model is chosen
+  in the configuration, and the marketer does not need to know which one wrote the
+  copy: no "Claude", no model id, and no invented assistant name. Status lines have no
+  subject ("Kitle çıkarılıyor", "Mesajlar yazılıyor", "Mesajlar yeniden yazılıyor");
+  an error that comes from outside the app says so plainly ("Yapay zekâ hizmetine
+  ulaşılamadı."). What AI wrote carries one plain label per section, "Yapay zekâ ile
+  hazırlandı", and no more.
 - **Only what they can act on, as an error.** A problem the app fixes by itself, such
-  as Claude rewriting a rejected answer, is told as progress, in the info tone, never
-  in red. An error says what happened, whether anything was saved or sent, and the one
+  as a rejected answer being rewritten, is told as progress, in the info tone, never in
+  red. An error says what happened, whether anything was saved or sent, and the one
   thing to do next.
 - **Sentences end with punctuation.** Every sentence ends with a period (or a question
   mark): errors, warnings, hints, notes, banner titles and list items that are
   sentences. Labels, headings, buttons, step names, status labels (`UiStatus`:
-  "Kontrolden geçti", "Claude mesajları yazıyor"), counters and fragments such as a
-  time ("12 sn · en fazla 3 dakika") do not.
+  "Kontrolden geçti", "Mesajlar yazılıyor"), counters and fragments such as a time
+  ("12 sn · en fazla 3 dakika") do not.
 - **One name for one thing.** The steps are Brief, Kitle, Mesajlar, Onay, Gönderim,
   and every button, heading and sentence uses those names ("Mesajlara geç",
   "Mesajları üret"). One verb for one action ("Düzenle"). The same event reads the same
-  everywhere: a timeout is "Claude süresi içinde yanıt vermedi." in every step.
+  everywhere: a timeout is "Yanıt süresi içinde gelmedi." in every step.
 - **Numbers, ranges, durations.** tr-TR digits everywhere ("2.000"); ranges as "1 ile
   100 arası", never "1-100"; durations in words ("12 sn", "en fazla 3 dakika").
-- **The status says this moment.** "Claude yazıyor" while text arrives, "Kontrolden
-  geçti" once the backend has passed it. A status ahead of or behind reality misleads.
+- **The status says this moment.** "Mesajlar yazılıyor" while text arrives,
+  "Kontrolden geçti" once the backend has passed it. A status ahead of or behind
+  reality misleads.
 - **A destructive action names what it destroys before it happens**, next to its
   button: a warning banner when the screen is that action (the brief edit form:
   "Kaydederseniz kitle ve mesajlar silinir."), one muted line under the buttons when it
@@ -277,8 +284,10 @@ voice and what an SMS costs, not encodings, APIs or prompts (the user's rule aft
 
 ## Hierarchy, spacing and alignment
 - **Two weights of column.** The work column carries the page: `h1` above, content at
-  body size and larger. The reference column recedes: `UiSection quiet` (a small muted
-  label, a link-style action), text at `--font-size-sm`.
+  body size and larger. The reference column recedes through its labels: `UiSection
+  quiet` (a small muted label, a link-style action), the audience summary at
+  `--font-size-sm`. The brief stays at body size: it is the source the marketer checks
+  the copy's numbers against, so it must read as easily as the copy (the user's rule).
 - **Steps are readable.** `UiSteps` names are at body size. The current step is the
   only accented one; finished steps are quiet with a check; later steps are muted and
   dashed. On a phone the bars stay and one line says "Adım 3/5, sonra Onay"; the title
@@ -321,7 +330,8 @@ Score pass or fail, with the fix for every fail. Do not ship with a fail.
 11. Phone: at 390x844 the title, the step and the primary action are reachable without
     sideways scrolling of the page, and the step's work starts on the first screen?
 12. Language: would the marketer understand every word, with no internal term and no
-    text written for the model? Same name for the same thing?
+    text written for the model? Same name for the same thing? No model or assistant
+    name, statuses without a subject, and one "Yapay zekâ ile hazırlandı" per section?
 13. Truth: does every number mean what it looks like (cost, the name it was counted
     with), and does every status match the moment?
 14. Punctuation: does every sentence end with a period, and no label or button?

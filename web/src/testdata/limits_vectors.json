@@ -219,7 +219,7 @@
       {
         "name": "demo copy of the CASE brief, İstanbul audience with the 30-rune name",
         "longest_name": "Şükriye Gülçiçek Ayşegül Özlem",
-        "copy": "{{first_name}}, Sepetindeki ürünler seni bekliyor, %30 indirim: {{campaign_url}}",
+        "copy": "{{first_name}}, sepetindeki ürünler seni bekliyor, %30 indirim: {{campaign_url}}",
         "length": 152,
         "encoding": "gsm7_turkish",
         "units": 156,
@@ -228,7 +228,7 @@
       {
         "name": "demo copy of the CASE brief, the fallback name is the longest",
         "longest_name": "Muhammed Emin",
-        "copy": "{{first_name}}, Sepetindeki ürünler seni bekliyor, %30 indirim: {{campaign_url}}",
+        "copy": "{{first_name}}, sepetindeki ürünler seni bekliyor, %30 indirim: {{campaign_url}}",
         "length": 140,
         "encoding": "gsm7_turkish",
         "units": 142,

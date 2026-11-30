@@ -55,9 +55,10 @@ as income or gender, is blocked and the screen lists the fields that can be used
 "Mesajları üret" then writes the SMS and the email. The brief stays in view on the
 left; on the right the SMS and the email fill as Claude writes them, shown as the
 audience's longest name gets them, with the link and the legal footer, and with what
-the app adds marked. A status line says what is happening ("Claude mesajları
-yazıyor"), with the attempt and the elapsed time against the 3-minute limit beside it
-in words, and "İptal". Once the copy has passed the checks, the SMS says how many
+the app adds marked. A status line says what is happening ("Mesajlar yazılıyor"), with
+the attempt and the elapsed time against the 3-minute limit beside it in words, and
+"İptal". The screen names no model: the model comes from the configuration, and the
+messages carry one plain label, "Yapay zekâ ile hazırlandı". Once the copy has passed the checks, the SMS says how many
 messages it goes out as for the longest name ("En uzun isimle 2 SMS olarak gidecek."),
 and its "SMS ayrıntıları" holds the worst-case length against the limit (SMS 160,
 subject 80) and why: Turkish letters cost

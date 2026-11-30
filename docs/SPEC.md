@@ -112,7 +112,7 @@ gives the reason. trace-check enforces this, as described in §1.
    - the rule as plain Turkish;
    - the count per channel (consent applied) and the "as of" time;
    - under "Ayrıntılar", closed by default: the window start and end in the display
-     zone, and the attempt the rule needed ("Claude'un kuralı 2. denemede kontrolden
+     zone, and the attempt the rule needed ("Kural 2. denemede kontrolden
      geçti.").
    If there are unsupported criteria, the flow is blocked. The screen shows what was not
    understood and the criteria that can be used, with an example each. Otherwise the
@@ -120,11 +120,13 @@ gives the reason. trace-check enforces this, as described in §1.
 3. **Messages** (the step is called "Mesajlar" on screen): "Mesajları üret" opens an SSE
    stream.
    - The SMS and the email fill live, as the recipient with the longest name gets them.
-   - The status says the moment ("Claude mesajları yazıyor"), with the attempt and the
-     elapsed time beside it in words ("2. deneme · 1 dk 12 sn · en fazla 3 dakika").
-     Approval is not offered until the backend has checked the copy.
-   - A rejected answer stays, dimmed, while Claude rewrites it ("Mesajlar kurallara uymadı,
-     Claude yeniden yazıyor"); it is not shown as an error. "İptal" stops the generation.
+   - The status says the moment, with no subject ("Mesajlar yazılıyor"), and the
+     attempt and the elapsed time beside it in words ("2. deneme · 1 dk 12 sn · en
+     fazla 3 dakika"). Approval is not offered until the backend has checked the copy.
+   - The screen names no model or assistant (the model is chosen in the
+     configuration); the messages carry one plain label, "Yapay zekâ ile hazırlandı".
+   - A rejected answer stays, dimmed, while it is rewritten ("Mesajlar kurallara uymadı,
+     yeniden yazılıyor"); it is not shown as an error. "İptal" stops the generation.
    - On success the status reads "Kontrolden geçti", the SMS says how many messages it
      goes out as for the longest name ("En uzun isimle 2 SMS olarak gidecek."), and the
      campaign is `content_ready`.
@@ -386,7 +388,7 @@ attempts.**
     runs.
   - The response carries the number of attempts the rule needed (`attempts`, 1-3). The
     panel keeps it as secondary information, under "Ayrıntılar" (closed by default):
-    "Claude'un kuralı 2. denemede kontrolden geçti."
+    "Kural 2. denemede kontrolden geçti."
 - Tests: `TestAudience_CancelStopsLLMCallAndKeepsCampaignDraft`,
   `TestAudienceAPI_ReturnsAttemptsUsed`, vitest
   `AudiencePanel shows elapsed time and cancels the request`, vitest
@@ -557,8 +559,8 @@ attempts.**
   - A client disconnect cancels the LLM call.
   - Progress and cancel:
     - The `attempt` event also carries the stage time limit (FR-LLM-03).
-    - The status says the moment: "Claude mesajları yazıyor", from the second attempt
-      "Claude mesajları yeniden yazıyor". Beside it, muted, the attempt from the second
+    - The status says the moment: "Mesajlar yazılıyor", from the second attempt
+      "Mesajlar yeniden yazılıyor". Beside it, muted, the attempt from the second
       one on and the elapsed time against that limit, in words ("2. deneme · 1 dk 12 sn
       · en fazla 3 dakika"), so the work stays visible without reading like a log.
     - "İptal" closes the stream, so the backend cancels the LLM call. The campaign goes
@@ -576,7 +578,7 @@ attempts.**
     user is never left with an empty panel or half-written copy that looks usable, and
     is never shown an error they cannot act on:
     - At `invalid`, the streamed text stays, dimmed, and the status reads "Mesajlar
-      kurallara uymadı, Claude yeniden yazıyor" in the info tone. Each box says "Bu
+      kurallara uymadı, yeniden yazılıyor" in the info tone. Each box says "Bu
       taslak kullanılmayacak.", and the legend that explains the marks of usable copy
       (muted text = added by the app) is hidden. Nothing is red and the problems are
       not listed: Claude repairs them on the next attempt, and the marketer cannot. When
@@ -620,7 +622,7 @@ attempts.**
   `TestAnthropicAdapter_SendsContentSchemaInStreamOrder`, vitest
   `ContentEditor explains each failure and clears the partial text`, vitest
   `ContentEditor treats a stream that ends without a result as failed`, vitest
-  `ContentEditor shows a rejected answer dimmed, not as an error, while Claude rewrites it`,
+  `ContentEditor shows a rejected answer dimmed, not as an error, while it is rewritten`,
   vitest `ContentEditor shows what the campaign has after a newer generation supersedes it`,
   `TestGeneration_CancelAfterTheLastAnswerSavesNothing` (integration),
   `TestProblemCodes_MatchTheListTheWebAppWordsForTheMarketer`,
@@ -1182,8 +1184,10 @@ attempts.**
     compact (the brief in two lines with "Tamamını göster", the audience as its counts
     alone), so the step's work starts on the first screen (changed after S2).
   - The page title is the step's name ("Kitle", "Mesajlar"), above both columns. The
-    reference column recedes (small muted labels, link-style "Düzenle", small text), so
-    the work column carries the page (ui-taste "Hierarchy, spacing and alignment").
+    reference column recedes through its labels (small muted labels, link-style
+    "Düzenle", a small audience summary), so the work column carries the page (ui-taste
+    "Hierarchy, spacing and alignment"). The brief stays at body size: the marketer
+    checks the copy's numbers against it (the user's rule).
 - Tests: vitest `styles use only design tokens outside tokens.css`, vitest
   `shipped font files carry every Turkish letter` (the woff2 files the build bundles,
   circumflexed letters included; the user asked in slice 2), e2e

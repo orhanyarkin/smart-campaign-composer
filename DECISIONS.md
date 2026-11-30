@@ -230,7 +230,7 @@ work after slice 2 in `ai-sessions/05c-marketer-ux`, which also changed D-11.
   - The stage cap can stop a third attempt that might have passed. The marketer then
     retries by hand.
   - The marketer sees unvalidated text while it streams. The UI says Claude is writing
-    ("Claude mesajları yazıyor"; it said "Doğrulanıyor" until the work after slice 2)
+    ("Mesajlar yazılıyor"; it said "Doğrulanıyor" until the work after slice 2)
     and offers approval only after validation.
   - A refusal ends the generation with no automatic recovery.
 - **Spec:** FR-AUD-01, FR-AUD-11, FR-CNT-01, FR-CNT-08, FR-CNT-09, FR-CNT-11, FR-CNT-12,
@@ -792,8 +792,10 @@ work after slice 2 in `ai-sessions/05c-marketer-ux`, which also changed D-11.
       filled the first screen and pushed the work and its primary action below it (the
       ux-reviewer's finding, D-20). Option B, the work first and the reference after,
       would have changed "brief first"; it was not chosen. The page title names the
-      step above both columns, and the reference column recedes (small muted labels,
-      small text), so the two columns no longer weigh the same.
+      step above both columns, and the reference column recedes through its labels
+      (small muted labels, a small audience summary), so the two columns no longer
+      weigh the same. The brief keeps body size, because the marketer checks the
+      copy's numbers against it (the user, after seeing the screens).
     - How it was lost once: direction B was drawn with the brief left and the audience
       right, in a throwaway preview that was deleted before the commit. This entry, the
       ui-taste skill and the session notes recorded every other trait of B but not the

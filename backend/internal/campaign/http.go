@@ -180,13 +180,13 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 	default:
 		switch runCode(err) {
 		case llm.CodeGenerationFailed:
-			httpapi.WriteError(w, http.StatusUnprocessableEntity, string(llm.CodeGenerationFailed), "Claude 3 denemede kurallara uyan bir kitle çıkaramadı.", attempts)
+			httpapi.WriteError(w, http.StatusUnprocessableEntity, string(llm.CodeGenerationFailed), "3 denemede kurallara uyan bir kitle çıkarılamadı.", attempts)
 		case llm.CodeRefused:
-			httpapi.WriteError(w, http.StatusUnprocessableEntity, string(llm.CodeRefused), "Claude bu brief için kitle çıkarmayı reddetti.", attempts)
+			httpapi.WriteError(w, http.StatusUnprocessableEntity, string(llm.CodeRefused), "Bu brief için kitle çıkarma isteği reddedildi.", attempts)
 		case llm.CodeTimeout:
-			httpapi.WriteError(w, http.StatusGatewayTimeout, string(llm.CodeTimeout), "Claude süresi içinde yanıt vermedi.", attempts)
+			httpapi.WriteError(w, http.StatusGatewayTimeout, string(llm.CodeTimeout), "Yanıt süresi içinde gelmedi.", attempts)
 		case llm.CodeUnavailable:
-			httpapi.WriteError(w, http.StatusServiceUnavailable, string(llm.CodeUnavailable), "Claude'a şu an ulaşılamıyor.", attempts)
+			httpapi.WriteError(w, http.StatusServiceUnavailable, string(llm.CodeUnavailable), "Yapay zekâ hizmetine şu an ulaşılamıyor.", attempts)
 		case llm.CodeCanceled:
 			// The client went away (İptal); there is nobody to answer. The status is the one
 			// nginx logs for that case, so the access log and the metrics do not count the

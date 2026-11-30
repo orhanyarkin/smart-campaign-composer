@@ -122,13 +122,13 @@ func (a *API) failure(r *http.Request, err error, attempts int) failedEvent {
 	}
 	switch code := runCode(err); {
 	case code == llm.CodeGenerationFailed:
-		f.Code, f.Message = string(code), "Claude 3 denemede kurallara uyan bir metin yazamadı."
+		f.Code, f.Message = string(code), "3 denemede kurallara uyan mesajlar yazılamadı."
 	case code == llm.CodeRefused:
-		f.Code, f.Message, f.Errors = string(code), "Claude bu brief için mesaj yazmayı reddetti.", []fieldError{}
+		f.Code, f.Message, f.Errors = string(code), "Bu brief için mesaj yazma isteği reddedildi.", []fieldError{}
 	case code == llm.CodeTimeout:
-		f.Code, f.Message = string(code), "Claude süresi içinde yanıt vermedi."
+		f.Code, f.Message = string(code), "Yanıt süresi içinde gelmedi."
 	case code == llm.CodeUnavailable:
-		f.Code, f.Message = string(code), "Claude'a ulaşılamadı ya da yanıtı yarıda kesildi."
+		f.Code, f.Message = string(code), "Yapay zekâ hizmetine ulaşılamadı ya da yanıt yarıda kesildi."
 	case errors.Is(err, ErrBriefChanged):
 		f.Code, f.Message = "brief_changed", "Brief bu sırada değişti; mesajları yeniden üretin."
 	case errors.Is(err, ErrApproved):

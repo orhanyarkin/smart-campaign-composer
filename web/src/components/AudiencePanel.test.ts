@@ -101,7 +101,7 @@ it('AudiencePanel shows elapsed time and cancels the request', async () => {
     '/api/campaigns/c1/audience',
     expect.objectContaining({ method: 'POST' }),
   )
-  expect(wrapper.text()).toContain('Claude kitleyi çıkarıyor')
+  expect(wrapper.text()).toContain('Kitle çıkarılıyor')
   // The elapsed time and the limit in words, not as a clock (ui-taste).
   expect(wrapper.get('.audience-running').text()).toContain('0 sn · en fazla 3 dakika')
 
@@ -109,7 +109,7 @@ it('AudiencePanel shows elapsed time and cancels the request', async () => {
   // The live region says the state once; the timer, which changes every second, stays
   // out of it, so a screen reader does not read the time every second.
   const live = wrapper.get('[aria-live="polite"]')
-  expect(live.text()).toBe('Claude kitleyi çıkarıyor.')
+  expect(live.text()).toBe('Kitle çıkarılıyor.')
   expect(live.text()).not.toContain('sn')
   expect(wrapper.get('.audience-running').text()).toContain('1 dk 12 sn · en fazla 3 dakika')
 
@@ -155,7 +155,7 @@ it('AudiencePanel shows the attempt count under its details', async () => {
   const details = wrapper.get('details')
   expect(details.attributes('open')).toBeUndefined()
   expect(details.get('summary').text()).toBe('Ayrıntılar')
-  expect(details.text()).toContain("Claude'un kuralı 2. denemede kontrolden geçti.")
+  expect(details.text()).toContain('Kural 2. denemede kontrolden geçti.')
   expect(details.text()).toContain('Son 30 gün: 30 Ekim 2026 12:00 ile 29 Kasım 2026 12:00 arası.')
   // The sentence leads, then the conditions, then the counts in tr-TR with their condition.
   expect(wrapper.get('.t-lead').text()).toBe(preview.description?.sentence)
@@ -190,7 +190,7 @@ it('AudiencePanel shows a controlled API error and keeps the campaign draft', as
         jsonResponse(
           {
             code: 'generation_failed',
-            message: 'Claude 3 denemede kurallara uyan bir kitle çıkaramadı.',
+            message: '3 denemede kurallara uyan bir kitle çıkarılamadı.',
             details: { attempts: 3 },
           },
           422,
@@ -202,7 +202,7 @@ it('AudiencePanel shows a controlled API error and keeps the campaign draft', as
   await button(wrapper, 'Kitleyi çıkar').trigger('click')
   await flushPromises()
   expect(wrapper.get('[role="alert"]').text()).toContain(
-    'Claude 3 denemede kurallara uyan bir kitle çıkaramadı.',
+    '3 denemede kurallara uyan bir kitle çıkarılamadı.',
   )
   expect(button(wrapper, 'Kitleyi yeniden çıkar').exists()).toBe(true)
 })

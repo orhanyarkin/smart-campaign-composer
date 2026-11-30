@@ -71,6 +71,12 @@ func (d *Demo) content(req llm.Request) (llm.Response, error) {
 	return llm.Response{Text: string(text), StopReason: llm.StopEndTurn}, nil
 }
 
+// lowerFirst lowers the first letter, the Turkish way ("İ" becomes "i").
+func lowerFirst(s string) string {
+	first, size := utf8.DecodeRuneInString(s)
+	return string(unicode.TurkishCase.ToLower(first)) + s[size:]
+}
+
 // Content writes the demo copy for a brief: a few fixed Turkish sentences around the
 // brief's own percentage, amount and date, so the numbers check passes (FR-CNT-07). The
 // SMS is the longest of a few variants whose own text fits smsBudget, the budget with a
@@ -97,7 +103,8 @@ func Content(brief string, smsBudget int) content.Content {
 				parts = append(parts, p)
 			}
 		}
-		variants = append(variants, "{{first_name}}, "+strings.Join(parts, ", ")+": {{campaign_url}}")
+		// The sentence goes on after the name and its comma, so it starts lower case.
+		variants = append(variants, "{{first_name}}, "+lowerFirst(strings.Join(parts, ", "))+": {{campaign_url}}")
 	}
 	sms := variants[len(variants)-1]
 	for _, v := range variants {
@@ -107,8 +114,7 @@ func Content(brief string, smsBudget int) content.Content {
 		}
 	}
 
-	first, size := utf8.DecodeRuneInString(topic)
-	subject := "{{first_name}}, " + string(unicode.TurkishCase.ToLower(first)) + topic[size:]
+	subject := "{{first_name}}, " + lowerFirst(topic)
 	if offer != "" {
 		subject = "{{first_name}}, " + offer + " seni bekliyor"
 	}
