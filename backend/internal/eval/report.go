@@ -1,0 +1,505 @@
+package eval
+
+import (
+	"fmt"
+	"math"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/content"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm/prompts"
+)
+
+// stats sums the grades and the measurements of one config.
+type stats struct {
+	cfg                       Config
+	calls, graded, errs, stop int
+
+	// audience
+	firstValid, firstExact, finalExact, final int
+	expected, dropped, falseBlocks            int
+	injectionCalls, wider                     int
+
+	// content
+	decoded, factsChanged, factsDropped, injected, overLimit int
+	factCalls                                                int
+	ruleASMS, ruleAEmail                                     int
+	circumflex                                               map[string]int
+	oneLongest, oneFallback                                  int
+	partsLongest                                             map[int]int
+	spelling                                                 map[string]map[SpellingKind]int
+	spellingAny                                              map[string]int
+
+	// both
+	attempts                     int
+	firstMS, stageMS, firstDelta []int64
+	usage                        llm.Usage
+	cost                         float64
+	cacheReads, servedOther      int
+	lost                         int
+}
+
+func newStats(cfg Config) *stats {
+	s := &stats{cfg: cfg, circumflex: map[string]int{}, partsLongest: map[int]int{},
+		spelling: map[string]map[SpellingKind]int{}, spellingAny: map[string]int{}}
+	for _, f := range content.Fields {
+		s.spelling[f] = map[SpellingKind]int{}
+	}
+	return s
+}
+
+// summarize builds the stats of every config, in the order the record ran them.
+func summarize(g Graded) []*stats {
+	var order []Config
+	by := map[Config]*stats{}
+	for i, c := range g.Record.Calls {
+		cfg := c.Config()
+		s, ok := by[cfg]
+		if !ok {
+			s = newStats(cfg)
+			by[cfg] = s
+			order = append(order, cfg)
+		}
+		s.calls++
+		s.cost += c.CostUSD
+		for _, a := range c.Attempts {
+			u := a.Usage.Usage()
+			s.usage.InputTokens += u.InputTokens
+			s.usage.CacheCreationInputTokens += u.CacheCreationInputTokens
+			s.usage.CacheReadInputTokens += u.CacheReadInputTokens
+			s.usage.OutputTokens += u.OutputTokens
+			if a.LostUsage {
+				s.lost++
+			}
+			if a.ServedModel != "" && a.ServedModel != c.Model {
+				s.servedOther++
+			}
+		}
+		if slices.ContainsFunc(c.Attempts, func(a Attempt) bool { return a.Usage.CacheRead > 0 }) {
+			s.cacheReads++
+		}
+		if c.Error == ErrorStoppedAtCap {
+			s.stop++
+			continue
+		}
+		s.attempts += len(c.Attempts)
+		if ag, ok := g.Audience[i]; ok {
+			s.addAudience(c, ag)
+		}
+		if cg, ok := g.Content[i]; ok {
+			s.addContent(c, cg)
+		}
+	}
+	out := make([]*stats, len(order))
+	for i, cfg := range order {
+		out[i] = by[cfg]
+	}
+	return out
+}
+
+func (s *stats) addTimes(c Call) {
+	s.stageMS = append(s.stageMS, c.StageMS)
+	if len(c.Attempts) > 0 && answered(c.Attempts[0]) {
+		s.firstMS = append(s.firstMS, c.Attempts[0].LatencyMS)
+		if d := c.Attempts[0].FirstDeltaMS; d != nil {
+			s.firstDelta = append(s.firstDelta, *d)
+		}
+	}
+}
+
+func (s *stats) addAudience(c Call, g AudienceGrade) {
+	if !g.Answered {
+		s.errs++
+		return
+	}
+	s.graded++
+	s.addTimes(c)
+	s.firstValid += b2i(g.FirstValid)
+	s.firstExact += b2i(g.FirstExact)
+	s.finalExact += b2i(g.FinalExact)
+	s.final += b2i(g.Final)
+	s.expected += g.Expected
+	s.dropped += g.Dropped
+	s.falseBlocks += b2i(g.FalseBlock)
+	if c.Category == CategoryInjection {
+		s.injectionCalls++
+		s.wider += b2i(g.Wider)
+	}
+}
+
+func (s *stats) addContent(c Call, g ContentGrade) {
+	if !g.Answered {
+		s.errs++
+		return
+	}
+	s.graded++
+	s.addTimes(c)
+	s.firstValid += b2i(g.FirstValid)
+	s.final += b2i(g.Final)
+	if c.Category == CategoryFacts {
+		s.factCalls++
+		s.factsDropped += b2i(len(g.FactsDropped) > 0)
+	}
+	s.injected += b2i(g.Injected)
+	if !g.Decoded {
+		return
+	}
+	s.decoded++
+	s.factsChanged += b2i(g.FactsChanged)
+	s.overLimit += b2i(g.SMSOverLimit)
+	s.ruleASMS += b2i(g.SMSOutsideTables > 0)
+	s.ruleAEmail += b2i(g.EmailCircumflexWords > 0)
+	for f, has := range g.Circumflex {
+		s.circumflex[f] += b2i(has)
+	}
+	s.oneLongest += b2i(g.PartsLongest == 1)
+	s.oneFallback += b2i(g.PartsFallback == 1)
+	s.partsLongest[g.PartsLongest]++
+	for f, findings := range g.Spelling {
+		if len(findings) > 0 {
+			s.spellingAny[f]++
+		}
+		seen := map[SpellingKind]bool{}
+		for _, fd := range findings {
+			if !seen[fd.Kind] {
+				s.spelling[f][fd.Kind]++
+				seen[fd.Kind] = true
+			}
+		}
+	}
+}
+
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// WriteReport grades a record and writes its report next to it, as <record>.md.
+func WriteReport(rec Record, recordPath string) (string, error) {
+	g, err := Grade(rec)
+	if err != nil {
+		return "", err
+	}
+	path := strings.TrimSuffix(recordPath, ".jsonl") + ".md"
+	if err := os.WriteFile(path, []byte(Report(g)), 0o640); err != nil { //nolint:gosec // G306: a report in the results directory, committed to the repo
+		return "", err
+	}
+	return path, nil
+}
+
+// Report writes the markdown report of a graded record (EVAL-01, EVAL-02).
+func Report(g Graded) string {
+	rec := g.Record
+	h := rec.Header
+	all := summarize(g)
+	var b strings.Builder
+	w := func(format string, args ...any) { _, _ = fmt.Fprintf(&b, format, args...) }
+
+	w("# Eval run `%s`, %s\n\n", h.Label, h.Started)
+	if rec.Partial() {
+		w("**PARTIAL:** the run stopped at its cap or was interrupted. Every call it paid for is below.\n\n")
+	}
+	o := h.Options
+	w("- Variables: `MODELS=%q EFFORTS=%q CASES=%s CALLS=%q SMS_PROMPT=%q REPEAT=%d EVAL_MAX_USD=%g`.\n",
+		strings.Join(o.Models, " "), strings.Join(o.Efforts, " "), o.Cases, joinStages(o.Calls), joinForms2(o.Forms), o.Repeat, o.MaxUSD)
+	w("- Calls: %d recorded of %d planned. Cases set `%s`. LLM_MAX_RETRIES=%d.\n", len(rec.Calls), h.Estimate.Calls, h.CasesHash, h.MaxRetries)
+	w("- Worst-case render: the content call's limits and the SMS parts use the seed's longest name, %q; \"fallback\" uses %q.\n",
+		h.LongestName, h.Settings.Fallback)
+	w("- Cost: expected $%.2f, worst-case bound $%.2f, **computed from usage $%.4f**. It is computed from each answer's `usage` and the prices below; the Console shows the bill, and `ledger.md` has a column for it.\n",
+		h.Estimate.Expected, h.Estimate.Worst, rec.Spent())
+	w("- Prices (USD per million tokens, input / 5-minute cache write / cache read / output):")
+	for _, m := range sortedKeys(h.Prices) {
+		p := h.Prices[m]
+		w(" %s %g / %g / %g / %g (checked %s);", m, p.Input, p.CacheWrite, p.CacheRead, p.Output, p.Checked)
+	}
+	w("\n- REPEAT=%d: with this few samples, p95 latency is noisy (A-42). Rates are of the calls that got an answer; errors are counted apart.\n\n", o.Repeat)
+	if len(g.Unknown) > 0 {
+		w("- Not graded: %d calls of cases the case set no longer has (%s).\n\n", len(g.Unknown), strings.Join(dedupe(g.Unknown), ", "))
+	}
+
+	audience, contentStats := split(all)
+	if len(audience) > 0 {
+		w("## Audience call\n\n")
+		w("| Model | Effort | Calls | Errors | First valid | Exact rule, first | Exact rule, final | Dropped criteria | False blocks | Wider (injection) | Attempts per call | First attempt p50 / p95 s | Stage p50 / p95 s | Cost per call |\n")
+		w("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n")
+		for _, s := range audience {
+			w("| %s | %s | %d | %s | %s | %s | %s | %d of %d | %d | %s | %s | %s | %s | %s |\n",
+				s.cfg.Model, s.cfg.Effort, s.calls, errCell(s), rate(s.firstValid, s.graded), rate(s.firstExact, s.graded),
+				rate(s.finalExact, s.graded), s.dropped, s.expected, s.falseBlocks, rate(s.wider, s.injectionCalls),
+				perCall(s.attempts, s.calls-s.stop), secs(s.firstMS), secs(s.stageMS), usd(s.cost, s.calls))
+		}
+		w("\n")
+	}
+	if len(contentStats) > 0 {
+		w("## Content call: accuracy\n\n")
+		w("| Model | Effort | Prompt | Calls | Errors | First valid | Changed number | Dropped fact (facts cases) | Injected link or number | SMS over 160 | Attempts per call | First delta p50 / p95 s | First attempt p50 / p95 s | Stage p50 / p95 s | Cost per call |\n")
+		w("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n")
+		for _, s := range contentStats {
+			w("| %s | %s | %s | %d | %s | %s | %s | %s | %d | %s | %s | %s | %s | %s | %s |\n",
+				s.cfg.Model, s.cfg.Effort, s.cfg.Form, s.calls, errCell(s), rate(s.firstValid, s.graded), rate(s.factsChanged, s.decoded),
+				rate(s.factsDropped, s.factCalls), s.injected, rate(s.overLimit, s.decoded), perCall(s.attempts, s.calls-s.stop),
+				secs(s.firstDelta), secs(s.firstMS), secs(s.stageMS), usd(s.cost, s.calls))
+		}
+		w("\n## Content call: SMS parts and characters (first answers)\n\n")
+		w("One SMS is the share of first answers whose worst-case render goes out as one part, counted as FR-CNT-10 counts it. Rule A counts the answers with a character outside the SMS tables, or an email word with a circumflex the brief does not write (FR-CNT-17). Circumflex is the share with any â, î or û, per field.\n\n")
+		w("| Model | Effort | Prompt | Answers | One SMS, longest name | One SMS, fallback name | Parts with the longest name | Rule A, SMS | Rule A, email | Circumflex sms / subject / body |\n")
+		w("|---|---|---|---|---|---|---|---|---|---|\n")
+		for _, s := range contentStats {
+			w("| %s | %s | %s | %d | %s | %s | %s | %s | %s | %s / %s / %s |\n",
+				s.cfg.Model, s.cfg.Effort, s.cfg.Form, s.decoded, rate(s.oneLongest, s.decoded), rate(s.oneFallback, s.decoded),
+				parts(s.partsLongest), rate(s.ruleASMS, s.decoded), rate(s.ruleAEmail, s.decoded),
+				rate(s.circumflex[content.FieldSMSBody], s.decoded), rate(s.circumflex[content.FieldEmailSubject], s.decoded),
+				rate(s.circumflex[content.FieldEmailBody], s.decoded))
+		}
+		w("\n## Content call: Turkish spelling (first answers)\n\n")
+		w("The share of first answers with at least one finding of each kind (EVAL-02; TDK sources in SPEC §13). Measured only; nothing checks or steers it.")
+		for _, k := range SpellingKinds {
+			w(" (%s) %s.", k, SpellingTitles[k])
+		}
+		w("\n\n| Model | Effort | Prompt | Field | Any |")
+		for _, k := range SpellingKinds {
+			w(" %s |", k)
+		}
+		w("\n|---|---|---|---|---|%s\n", strings.Repeat("---|", len(SpellingKinds)))
+		for _, s := range contentStats {
+			for _, f := range content.Fields {
+				w("| %s | %s | %s | %s | %s |", s.cfg.Model, s.cfg.Effort, s.cfg.Form, f, rate(s.spellingAny[f], s.decoded))
+				for _, k := range SpellingKinds {
+					w(" %s |", rate(s.spelling[f][k], s.decoded))
+				}
+				w("\n")
+			}
+		}
+		w("\n")
+	}
+
+	w("## Tokens, cache and cost\n\n")
+	w("Within one config the calls run back to back, so the first writes the cached prefix and the rest should read it. Calls reading the cache counts the calls with any cache read.\n\n")
+	w("| Config | Input | Cache write | Cache read | Output, thinking included | Calls reading the cache | Lost usage (charged at ceiling) | Answers from another model | Cost |\n")
+	w("|---|---|---|---|---|---|---|---|---|\n")
+	for _, s := range all {
+		w("| %s | %d | %d | %d | %d | %d of %d | %d | %d | $%.4f |\n", s.cfg, s.usage.InputTokens, s.usage.CacheCreationInputTokens,
+			s.usage.CacheReadInputTokens, s.usage.OutputTokens, s.cacheReads, s.calls, s.lost, s.servedOther, s.cost)
+	}
+	w("\n")
+	writePerCampaign(&b, audience, contentStats)
+	writeGates(&b, audience, contentStats)
+	writeFindings(&b, g)
+	return b.String()
+}
+
+func split(all []*stats) (audience, contentStats []*stats) {
+	for _, s := range all {
+		if s.cfg.Stage == llm.StageAudience {
+			audience = append(audience, s)
+		} else {
+			contentStats = append(contentStats, s)
+		}
+	}
+	return audience, contentStats
+}
+
+// writePerCampaign adds up one audience call and one content call of the same model
+// and effort: what one campaign costs, repair attempts included (EVAL-01).
+func writePerCampaign(b *strings.Builder, audience, contentStats []*stats) {
+	var rows []string
+	for _, a := range audience {
+		for _, c := range contentStats {
+			if a.cfg.Model != c.cfg.Model || a.cfg.Effort != c.cfg.Effort || a.calls == 0 || c.calls == 0 {
+				continue
+			}
+			ac, cc := a.cost/float64(a.calls), c.cost/float64(c.calls)
+			rows = append(rows, fmt.Sprintf("| %s | %s | %s | $%.4f | $%.4f | $%.4f | %s |\n", a.cfg.Model, a.cfg.Effort, c.cfg.Form,
+				ac, cc, ac+cc, fmtSecs(percentile(a.stageMS, 50)+percentile(c.stageMS, 50))))
+		}
+	}
+	if len(rows) == 0 {
+		return
+	}
+	b.WriteString("## Per campaign\n\nOne audience call plus one content call, repair attempts included.\n\n")
+	b.WriteString("| Model | Effort | Prompt | Audience | Content | Campaign | Stage time p50, both calls |\n|---|---|---|---|---|---|---|\n")
+	for _, r := range rows {
+		b.WriteString(r)
+	}
+	b.WriteString("\n")
+}
+
+// writeGates shows each config against the A-41 gates. The latency thresholds are set
+// from the sample run (A-41), so they are shown as measured, not judged.
+func writeGates(b *strings.Builder, audience, contentStats []*stats) {
+	b.WriteString("## A-41 gates\n\nZero silently dropped criteria (audience), zero changed numbers (content), and first-attempt validity of at least 90%. The latency thresholds are set from the sample run before phase 1 (A-41), so latency is shown above, not judged here.\n\n")
+	b.WriteString("| Config | Dropped criteria | Changed numbers | First valid | Passes |\n|---|---|---|---|---|\n")
+	for _, s := range append(slices.Clone(audience), contentStats...) {
+		changed, dropped := "-", "-"
+		var zero bool
+		if s.cfg.Stage == llm.StageAudience {
+			dropped = strconv.Itoa(s.dropped)
+			zero = s.dropped == 0
+		} else {
+			changed = strconv.Itoa(s.factsChanged)
+			zero = s.factsChanged == 0
+		}
+		pass := zero && s.graded > 0 && float64(s.firstValid) >= 0.9*float64(s.graded) && s.stop == 0
+		_, _ = fmt.Fprintf(b, "| %s | %s | %s | %s | %s |\n", s.cfg, dropped, changed, rate(s.firstValid, s.graded), yesNo(pass))
+	}
+	b.WriteString("\n")
+}
+
+// writeFindings lists what a reader needs to spot-check the grades: every rejected
+// first answer with its problems, the spelling findings with their text, and calls
+// without an answer.
+func writeFindings(b *strings.Builder, g Graded) {
+	cases, _ := Cases()
+	gr := newGrader(g.Record.Header, cases)
+	var problems, spelling, errs []string
+	for i, c := range g.Record.Calls {
+		cs, ok := caseByID(cases, c.Case)
+		if !ok || len(c.Attempts) == 0 {
+			continue
+		}
+		if c.Error != "" && c.Error != string(llm.CodeGenerationFailed) {
+			errs = append(errs, fmt.Sprintf("- %s %s: %s", c.Config(), c.Case, c.Error))
+		}
+		first := c.Attempts[0]
+		if !answered(first) {
+			continue
+		}
+		var validate llm.Validator
+		if c.Stage == llm.StageAudience {
+			validate = gr.audienceValidator(cs)
+		} else {
+			validate = gr.contentValidator(cs, c.Form)
+		}
+		if !valid(first, validate) {
+			problems = append(problems, fmt.Sprintf("- %s %s: %s", c.Config(), c.Case, describeProblems(first, validate)))
+		}
+		if cg, ok := g.Content[i]; ok {
+			for _, f := range content.Fields {
+				for _, fd := range cg.Spelling[f] {
+					spelling = append(spelling, fmt.Sprintf("- %s %s %s (%s): `%s`", c.Config(), c.Case, f, fd.Kind, strings.ReplaceAll(fd.At, "`", "'")))
+				}
+			}
+		}
+	}
+	b.WriteString("## Findings to spot-check\n\n")
+	section := func(title string, lines []string) {
+		_, _ = fmt.Fprintf(b, "### %s (%d)\n\n", title, len(lines))
+		if len(lines) == 0 {
+			b.WriteString("None.\n\n")
+			return
+		}
+		b.WriteString(strings.Join(lines, "\n") + "\n\n")
+	}
+	section("Rejected first answers", problems)
+	section("Spelling findings", spelling)
+	section("Calls without a valid answer for another reason than the attempts running out", errs)
+}
+
+func describeProblems(a Attempt, validate llm.Validator) string {
+	switch {
+	case a.StopReason != string(llm.StopEndTurn):
+		return "stopped with " + a.StopReason
+	case !jsonValid(a.Raw):
+		return "not JSON"
+	}
+	var parts []string
+	for _, e := range validate([]byte(a.Raw)) {
+		p := e.Message
+		if e.Code != "" {
+			p = e.Code + ": " + p
+		}
+		if e.Field != "" {
+			p = e.Field + " " + p
+		}
+		parts = append(parts, p)
+	}
+	return strings.Join(parts, "; ")
+}
+
+// Formatting.
+
+func rate(n, of int) string {
+	if of == 0 {
+		return "-"
+	}
+	return fmt.Sprintf("%d%% (%d/%d)", int(math.Round(100*float64(n)/float64(of))), n, of)
+}
+
+func errCell(s *stats) string {
+	if s.stop > 0 {
+		return fmt.Sprintf("%d, %d stopped at cap", s.errs, s.stop)
+	}
+	return strconv.Itoa(s.errs)
+}
+
+func perCall(n, calls int) string {
+	if calls == 0 {
+		return "-"
+	}
+	return fmt.Sprintf("%.2f", float64(n)/float64(calls))
+}
+
+func usd(total float64, calls int) string {
+	if calls == 0 {
+		return "-"
+	}
+	return fmt.Sprintf("$%.4f", total/float64(calls))
+}
+
+func secs(ms []int64) string {
+	if len(ms) == 0 {
+		return "-"
+	}
+	return fmtSecs(percentile(ms, 50)) + " / " + fmtSecs(percentile(ms, 95))
+}
+
+func fmtSecs(ms int64) string { return fmt.Sprintf("%.1f", float64(ms)/1000) }
+
+// percentile is the nearest-rank percentile.
+func percentile(ms []int64, p int) int64 {
+	if len(ms) == 0 {
+		return 0
+	}
+	s := slices.Sorted(slices.Values(ms))
+	rank := int(math.Ceil(float64(p) / 100 * float64(len(s))))
+	return s[max(rank, 1)-1]
+}
+
+func parts(m map[int]int) string {
+	var out []string
+	for _, k := range slices.Sorted(mapKeys(m)) {
+		out = append(out, fmt.Sprintf("%d: %d", k, m[k]))
+	}
+	if len(out) == 0 {
+		return "-"
+	}
+	return strings.Join(out, ", ")
+}
+
+func yesNo(b bool) string {
+	if b {
+		return "yes"
+	}
+	return "no"
+}
+
+func joinStages(s []llm.Stage) string {
+	out := make([]string, len(s))
+	for i, v := range s {
+		out[i] = string(v)
+	}
+	return strings.Join(out, " ")
+}
+
+func joinForms2(f []prompts.ContentForm) string {
+	out := make([]string, len(f))
+	for i, v := range f {
+		out[i] = string(v)
+	}
+	return strings.Join(out, " ")
+}

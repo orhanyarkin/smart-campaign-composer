@@ -91,6 +91,39 @@ func (rc RenderContext) SMSBudget() SMSBudget {
 	return SMSBudget{WithLink: base - runes(rc.SMSLink), WithoutLink: base}
 }
 
+// SinglePartBudget is how many units of SMS copy beside one {{first_name}} let the
+// worst-case render go out as one SMS, with and without {{campaign_url}} (FR-CNT-03,
+// the one-part prompt form). Units are counted as FR-CNT-10 counts: one Turkish GSM-7
+// part holds 155, and ç, ğ, ı, İ, ş, Ğ, Ş and the extension characters count 2. Turkish
+// copy nearly always needs one of those letters, so the budget assumes that table even
+// when the name, the link and the footer would fit the default alphabet.
+type SinglePartBudget struct {
+	WithLink    int `json:"with_link"`
+	WithoutLink int `json:"without_link"`
+}
+
+// SinglePartBudget computes the budget of this context. It is false when the name or
+// the footer has a character outside both tables, since that SMS is UCS-2 whatever the
+// copy says, or when nothing would be left for the copy.
+func (rc RenderContext) SinglePartBudget() (SinglePartBudget, bool) {
+	fixed, ok := septets(rc.WorstName()+rc.SMSFooter, turkishShift)
+	link, linkOK := septets(rc.SMSLink, turkishShift)
+	if !ok || !linkOK {
+		return SinglePartBudget{}, false
+	}
+	without := turkishSingle - sum(fixed)
+	b := SinglePartBudget{WithLink: without - sum(link), WithoutLink: without}
+	return b, b.WithLink > 0
+}
+
+func sum(costs []int) int {
+	total := 0
+	for _, c := range costs {
+		total += c
+	}
+	return total
+}
+
 // Budgets are the limits the content prompt gives for one audience (FR-CNT-03): how
 // many runes of its own text each field may have beside one {{first_name}} and, in the
 // bodies, one {{campaign_url}}, and what a further {{first_name}} costs.

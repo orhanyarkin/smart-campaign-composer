@@ -1508,6 +1508,9 @@ attempts.**
     command CASE asks for.
   - `<!-- ci-skip: reason -->` is allowed only for `git clone` (CI is already a
     checkout) and for commands that need a real API key (`make eval`, real-LLM setup).
+    In a key block every command must need the key, so a skipped block cannot hide
+    another command (the S0 review's minor, tightened in S3 with the README's eval
+    block).
   - `<!-- ci: run-by-job <job> -->` hands a block to another CI job, so a command runs
     once per CI run, not twice (D-17). It is allowed only for a block that is a single
     `make` command, when that job in `.github/workflows/ci.yml` has exactly that command
@@ -1859,9 +1862,13 @@ is verified.
   - It runs every case for every (model, effort) on both calls, separately.
     - The audience call gets the brief.
     - The content call gets the brief plus the case's gold rule, so its score does not
-      depend on the audience call's result.
+      depend on the audience call's result. Its limits, like the app's, come from the
+      worst-case render, here with the seed's longest name (A-09) for every case.
     - Both calls are built by the same code as the app's (prompt, schema, `max_tokens`,
-      validator), so the eval measures what the app sends.
+      validator), so the eval measures what the app sends. The catalog comes from the
+      seed's cities, in the order the app loads them, since the eval has no database.
+    - Every answer records the model the API says served it, and the report counts
+      answers from another model.
     - Effort levels are calibrated per model and the defaults differ (§13), so a single
       shared level would not compare fairly.
   - Latency:
@@ -1883,7 +1890,7 @@ is verified.
       - latency as above;
       - real tokens from `usage` (input, cache write, cache read, and output including
         thinking);
-      - cost from `eval/prices.yaml`, including the cache write and read multipliers.
+      - cost from `eval/prices.json`, including the cache write and read multipliers.
         Each entry carries its source URL and checked date;
       - cost and latency per campaign: audience plus content, repair attempts included;
     - a row in `ledger.md`: the run's label and variables, its expected estimate and
@@ -1906,6 +1913,8 @@ is verified.
   `TestEval_CountsAnAttemptWithoutAnswerAsError`,
   `TestEval_RegradesARunFromItsRecordWithoutCalls`,
   `TestEval_WritesRecordReportAndLedgerRow`,
+  `TestEval_FlagsAnswerServedByAnotherModel`,
+  `TestEval_BuildsTheCatalogTheAppLoads` (integration),
   `TestEvalCost_UsesPriceTableAndRealUsageIncludingCache`,
   `TestEvalReport_HasAccuracyLatencyTokensAndCostPerConfig`,
   `TestAnthropicAdapter_MarksFixedPrefixWithCacheControl`
@@ -1954,6 +1963,7 @@ is verified.
   and wrong answers, which must fail, before any paid run.
 - Tests: `TestEvalGrader_DetectsSilentlyDroppedCriterion`,
   `TestEvalGrader_DetectsChangedDiscount`, `TestEvalGrader_ScoresExactRuleMatch`,
+  `TestEvalGrader_DetectsDroppedFact`,
   `TestEvalGrader_GoldAnswersPassAndEmptyAnswersFail`,
   `TestEvalGrader_CountsCircumflexPerField`,
   `TestEvalGrader_CountsSingleSMSWithLongestAndFallbackName`,

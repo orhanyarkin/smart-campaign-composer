@@ -36,16 +36,66 @@ Length and the legal footer
 - Prefer a short SMS that fits to a long one that does not; the answer is checked after the variables and the footer are filled in, and an SMS over 160 characters is rejected.
 `
 
-// ContentData is the per-call data of the content call: the brief, escaped and
-// delimited, the audience as the validated rule's plain-Turkish sentence, and the
-// limits. It holds no user record: the limits are numbers (FR-LLM-02).
+// ContentForm is a form of the content prompt (FR-CNT-03). The eval measures both
+// (EVAL-01); the app uses one.
+type ContentForm string
+
+// The forms of the content prompt.
+const (
+	// FormCurrent gives the rune budgets of the 160-character limit only.
+	FormCurrent ContentForm = "current"
+	// FormOnePart also gives the single-part budget, and asks the model to keep the SMS
+	// within it, so that the worst-case render goes out as one message.
+	FormOnePart ContentForm = "one-part"
+)
+
+// ContentForms lists the forms.
+var ContentForms = []ContentForm{FormCurrent, FormOnePart}
+
+// onePartRule is what the one-part form adds to the fixed prefix. Like the rest of the
+// prefix it holds no number that depends on the campaign: the budget is in <limits>.
+const onePartRule = `
+One SMS
+- When <limits> gives a limit for sms.body as one SMS, that is how much of your own text lets the SMS go out as one message. There each ç, ğ, ı, İ, ş, Ğ and Ş counts 2 and every other character 1; the variables are already counted.
+- An SMS over that limit goes out as two messages and costs twice as much. Keep sms.body within it: say the offer and what to do next, and leave the rest to the email.
+`
+
+// ContentPrefixFor is the fixed system prompt of the content call in a form. Each form
+// is the same bytes on every call, so each is cached on its own.
+func ContentPrefixFor(form ContentForm) string {
+	if form == FormOnePart {
+		return ContentPrefix + onePartRule
+	}
+	return ContentPrefix
+}
+
+// ContentDataFor is the per-call data of the content call in a form, for the worst-case
+// render context of the audience. The one-part form adds the single-part budget to the
+// limits, unless no single part is possible (content.RenderContext.SinglePartBudget).
+func ContentDataFor(form ContentForm, brief, audience string, rc content.RenderContext) string {
+	var onePart string
+	if sp, ok := rc.SinglePartBudget(); ok && form == FormOnePart {
+		onePart = "- sms.body as one SMS: at most " + strconv.Itoa(sp.WithLink) + " units of your own text with {{campaign_url}}, or " +
+			strconv.Itoa(sp.WithoutLink) + " without it.\n"
+	}
+	return contentData(brief, audience, rc.Budgets(), onePart)
+}
+
+// ContentData is the per-call data of the content call in its current form: the brief,
+// escaped and delimited, the audience as the validated rule's plain-Turkish sentence,
+// and the limits. It holds no user record: the limits are numbers (FR-LLM-02).
 func ContentData(brief, audience string, l content.Budgets) string {
+	return contentData(brief, audience, l, "")
+}
+
+func contentData(brief, audience string, l content.Budgets, onePart string) string {
 	var b strings.Builder
 	b.WriteString("<brief>\n" + escape(brief) + "\n</brief>\n\n")
 	b.WriteString("<audience>\n" + escape(audience) + "\n</audience>\n\n")
 	b.WriteString("<limits>\n")
 	b.WriteString("- sms.body: at most " + strconv.Itoa(l.SMS.WithLink) + " characters of your own text with {{campaign_url}}, or " +
 		strconv.Itoa(l.SMS.WithoutLink) + " without it.\n")
+	b.WriteString(onePart)
 	b.WriteString("- email.subject: at most " + strconv.Itoa(l.Subject) + " characters of your own text.\n")
 	b.WriteString("- email.body: at most " + strconv.Itoa(l.EmailBody) + " characters of your own text.\n")
 	b.WriteString("- Each {{first_name}} after the first costs " + strconv.Itoa(l.Name) + " characters.\n")

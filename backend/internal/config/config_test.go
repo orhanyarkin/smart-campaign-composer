@@ -80,9 +80,12 @@ func TestConfig_EveryKeyIsDocumentedInEnvExample(t *testing.T) {
 	if _, err := Load(recording); err != nil {
 		t.Fatalf(".env.example is not a valid local configuration: %v", err)
 	}
-	// The mock provider reads a subset, which must be listed too.
+	// The mock provider and the eval read subsets, which must be listed too.
 	if _, err := LoadMockProvider(recording); err != nil {
 		t.Fatalf(".env.example is not a valid mock provider configuration: %v", err)
+	}
+	if _, err := LoadEval(recording); err != nil {
+		t.Fatalf(".env.example is not a valid eval configuration: %v", err)
 	}
 
 	for _, key := range slices.Sorted(maps.Keys(read)) {

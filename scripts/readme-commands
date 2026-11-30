@@ -186,23 +186,26 @@ is_clone_block() {
   ((clones > 0))
 }
 
-# needs_real_key JOINED: a command (not a comment) runs `make eval`, uses
+# needs_real_key JOINED: every command (not a comment) runs `make eval`, uses
 # ANTHROPIC_API_KEY, sets LLM_PROVIDER=anthropic, or creates or edits .env (not
-# .env.example). A comment that only mentions the key does not count, or any block could
-# be skipped by adding one.
+# .env.example), and there is at least one. A comment that only mentions the key does
+# not count, or any block could be skipped by adding one. One ordinary command makes the
+# block one that CI must run, so a skipped key block cannot hide it (the S0 review,
+# tightened in S3 with the README's eval block).
 needs_real_key() {
-  local l
+  local l commands=0
   while IFS= read -r l; do
     trim_to l "$l"
     if [[ -z "$l" || "$l" == '#'* ]]; then
       continue
     fi
-    if [[ "$l" == *ANTHROPIC_API_KEY* || "$l" =~ $re_make_eval || "$l" =~ $re_llm_anthropic ||
-      "$l" =~ $re_dot_env ]]; then
-      return 0
+    if [[ "$l" != *ANTHROPIC_API_KEY* && ! "$l" =~ $re_make_eval && ! "$l" =~ $re_llm_anthropic &&
+      ! "$l" =~ $re_dot_env ]]; then
+      return 1
     fi
+    commands=$((commands + 1))
   done <<<"$1"
-  return 1
+  ((commands > 0))
 }
 
 skip_allowed() { # TEXT

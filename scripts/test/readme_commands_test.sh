@@ -118,23 +118,26 @@ cd $TEST_TMP/dest"
     "git clone \\
   $TEST_TMP/missing"
   )
-  # A block that needs a real key is skipped. Each starts with a marker, so a run shows.
+  # A block whose every command needs a real key is skipped. Each command leaves a
+  # marker on its own line when it runs (@N@ becomes the block's number), so a run shows.
+  # The last one is the shape of the README's eval block.
   local key_blocks=(
-    'make eval'
-    'make -s eval'
-    'export ANTHROPIC_API_KEY=placeholder'
-    'read -rs ANTHROPIC_API_KEY'
-    'LLM_PROVIDER=anthropic docker compose up'
-    'cp .env.example .env'
-    'nano .env'
-    "sed -i 's/a/b/' .env"
+    'make eval || touch @TMP@/ran-@N@'
+    'make -s eval || touch @TMP@/ran-@N@'
+    'export ANTHROPIC_API_KEY=placeholder; touch @TMP@/ran-@N@'
+    'read -rs ANTHROPIC_API_KEY </dev/null; touch @TMP@/ran-@N@'
+    'LLM_PROVIDER=anthropic touch @TMP@/ran-@N@'
+    'cp .env.example .env; touch @TMP@/ran-@N@'
+    'touch @TMP@/ran-@N@ .env'
+    "sed -i 's/a/b/' .env; touch @TMP@/ran-@N@"
+    $'# phase 1, then phase 2\nmake eval EVAL_MAX_USD=6 YES=1 || touch @TMP@/ran-@N@\nmake eval MODELS=claude-haiku-5-5 EFFORTS="low high" CALLS=audience YES=1 || touch @TMP@/ran-@N@'
   )
   for body in "${clone_blocks[@]}"; do
     blocks+=$'<!-- ci-skip: CI is already a checkout -->\n```sh\n'"$body"$'\n```\n\n'
   done
   for body in "${key_blocks[@]}"; do
     i=$((i + 1))
-    blocks+=$'<!-- ci-skip: needs a real API key -->\n```sh\ntouch @TMP@/ran-'"$i"$'\n'"$body"$'\n```\n\n'
+    blocks+=$'<!-- ci-skip: needs a real API key -->\n```sh\n'"${body//@N@/$i}"$'\n```\n\n'
   done
   blocks+=$'```sh\ntouch @TMP@/ran-ordinary\n```\n'
   printf '%s' "$blocks" | write_readme
@@ -161,6 +164,10 @@ cd $TEST_TMP/dest"
     'git clone $(make test)'
     'make evaluate'
     $'# set ANTHROPIC_API_KEY first\nmake test'
+    # One ordinary command in a key block makes the whole block one CI must run.
+    $'make eval YES=1\nmake test'
+    $'make test\nmake eval YES=1'
+    $'export ANTHROPIC_API_KEY=placeholder\nrm -rf x'
   )
   for body in "${rejected[@]}"; do
     rm -f "$TEST_TMP"/ran-*

@@ -5,11 +5,12 @@ rule and SMS/email copy, a human approves it, and the messages go through a queu
 mock provider while a dashboard shows live status. Vue frontend, Go backend; everything
 runs in Docker.
 
-> **Status:** slice 2 (content) is in review: a brief becomes a validated audience
+> **Status:** slice 3 (the eval) is in progress. A brief becomes a validated audience
 > rule, counted per channel on 5,000 seeded users, and then an SMS and an email that
 > stream onto the screen field by field and pass the backend's checks before approval
-> opens. The eval, approval, sending and the dashboard follow in slices 3-8. "Not done"
-> below lists every requirement that is still open.
+> opens. The eval's tool is built; its paid runs and the model choice are next.
+> Approval, sending and the dashboard follow in slices 4-8. "Not done" below lists
+> every requirement that is still open.
 
 - Requirements: [`docs/SPEC.md`](docs/SPEC.md) (the case brief is
   [`docs/CASE.md`](docs/CASE.md))
@@ -151,9 +152,75 @@ Every target runs in containers. `make help` lists them all.
 | `make security` | gitleaks (tree and history), govulncheck, `npm audit --audit-level=high`, and `make trivy` |
 | `make trivy` | Trivy over every image compose runs (backend, web, db); HIGH and CRITICAL fail |
 | `make test-down` | Removes the test containers |
+| `make eval` | The eval on the real Claude API (below); without `YES=1` it only prints the plan and the estimate |
+| `make eval-report RUN=<file>` | Grades a recorded eval run again from its record, with no API call |
 
 Session exports in `ai-sessions/` are scrubbed with `scripts/scrub-sessions --fix`,
 and CI fails on anything `scripts/scrub-sessions --check` still finds.
+
+### Eval
+`make eval` runs the app's two LLM calls, the audience rule and the copy, over 26 fixed
+briefs on each model and effort asked for, and grades every answer with deterministic
+checks, no LLM judge (EVAL-01, EVAL-02): first-attempt validity, the exact rule,
+criteria the whitelist cannot express that were dropped silently, injections, changed
+or dropped numbers, the SMS limit, how often the SMS fits one part, the circumflex,
+and a closed list of Turkish spelling checks. The calls are built by the app's own
+code, and the content call streams as it does in the app. The defaults the app uses
+are picked from its results (EVAL-03, D-09).
+
+It is not in CI and not in `make verify`: it calls the real API, so it spends money,
+needs a key, and gives different answers on every run. CI and every test use the mock
+LLM with no key (NFR-TST-01).
+
+**Before a run.** Put the key in `.env`, which git ignores, as
+`ANTHROPIC_API_KEY=<key>`; `LLM_PROVIDER` can stay unset. The eval container gets the
+key and the content settings, no database setting, and may write only under `eval/`.
+
+**Cost.** Without `YES=1`, `make eval` prints the plan, the expected cost (one attempt
+per call, at the token sizes in `eval/prices.json`) and the worst-case bound (every
+call using all 3 attempts at `max_tokens`), and stops. It does not start when the
+expected cost is above `EVAL_MAX_USD`, and it stops as soon as its spend reaches it,
+within one attempt; everything it paid for is kept, marked partial. Calls run one at a
+time, not through the Message Batches API (D-22).
+
+<!-- ci-skip: needs a real API key -->
+```sh
+make eval MODELS=claude-haiku-5-5 SMS_PROMPT="current one-part" EVAL_MAX_USD=0.5 LABEL=sample-haiku YES=1
+make eval MODELS="claude-sonnet-5-5 claude-opus-5-5" CASES=sample SMS_PROMPT="current one-part" EVAL_MAX_USD=1.5 LABEL=sample-sonnet-opus YES=1
+```
+
+The sample above runs Haiku on every brief and Sonnet and Opus on one brief per
+category, each with both forms of the content prompt. Its results settle the prompt
+form, the latency thresholds and phase 1's cap (A-41, A-42). Then phase 1 compares the
+three models at their own default effort, and phase 2 tries the other efforts on each
+call's winner, for that call only:
+
+<!-- ci-skip: needs a real API key -->
+```sh
+make eval SMS_PROMPT=<form> EVAL_MAX_USD=6 LABEL=phase1 YES=1
+make eval MODELS=<winner> EFFORTS="low high" CALLS=<call> SMS_PROMPT=<form> EVAL_MAX_USD=4 LABEL=phase2-<call> YES=1
+```
+
+| Variable | Default | What it sets |
+|---|---|---|
+| `MODELS` | all three | The models; they run from the cheapest to the most expensive |
+| `EFFORTS` | `default` | The efforts; `default` is each model's own (`medium` on Opus and Haiku, `high` on Sonnet) |
+| `CASES` | `all` | `all` (26 briefs) or `sample` (one per category) |
+| `CALLS` | both | `audience`, `content`, or both |
+| `SMS_PROMPT` | the app's form | `current`, `one-part`, or both: the content call runs once per form |
+| `REPEAT` | `1` | Runs per brief |
+| `EVAL_MAX_USD` | `5` | The cap of this run |
+| `LABEL` | `sample` or `run` | Names the run's files |
+| `YES` | unset | `YES=1` runs it; without it, only the estimate is printed |
+
+**Results.** Each run writes three things under `eval/results/`, all committed:
+- `<date>-<label>.jsonl`, every attempt's raw answer, usage and latency;
+- `<date>-<label>.md`, the report;
+- a row in `ledger.md` with the run's estimate and its cost computed from usage. The
+  Console shows the bill, and the ledger has a column for that amount.
+
+The graders read only the record, so `make eval-report RUN=eval/results/<file>.jsonl`
+grades a run again for free after a grader changes.
 
 ## Security
 The threat model and the rules are in `.claude/claude-security-guidance.md`; the

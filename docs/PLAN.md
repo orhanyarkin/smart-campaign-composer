@@ -295,7 +295,8 @@ order the work is done, what each slice closes, and when a slice counts as done.
 ### S3 Eval and model choice (`06-eval`)
 - **Builds:**
   - `cmd/eval` and `internal/eval`: deterministic graders and the 26 cases.
-  - `eval/prices.yaml`, with a source and checked date on each entry.
+  - `eval/prices.json` (JSON, so no YAML library is added, D-11), with a source and
+    checked date on each entry, and the token sizes the estimate assumes.
   - The pre-run estimate (expected cost plus the worst-case bound) and the `YES=1`
     gate.
   - Models run cheapest first, and a cap stop saves partial results.

@@ -197,15 +197,7 @@ func (g *Generation) Run(emit func(llm.Event)) (Campaign, int, error) {
 	if err != nil {
 		return Campaign{}, 0, err
 	}
-	res, genErr := gen.GenerateStream(g.ctx, llm.Task{
-		Request: llm.Request{
-			Stage: llm.StageContent, Model: s.Call.Model, Effort: s.Call.Effort, MaxTokens: contentMaxTokens,
-			Prefix: prompts.ContentPrefix, Data: prompts.ContentData(g.campaign.Brief, g.audience, g.check.Render.Budgets()),
-			Schema: content.Schema(),
-		},
-		AttemptTimeout: s.Call.Timeout,
-		Validate:       contentValidator(g.check, g.campaign.Brief),
-	}, emit)
+	res, genErr := gen.GenerateStream(g.ctx, ContentTask(s.Call, AppContentForm, g.campaign.Brief, g.audience, g.check), emit)
 	attempts := len(res.Attempts)
 
 	// The attempts are recorded even when the caller went away.
@@ -264,6 +256,26 @@ func (g *Generation) finish() {
 	}
 	s.mu.Unlock()
 	g.cancel(context.Canceled)
+}
+
+// AppContentForm is the form of the content prompt that the app sends (FR-CNT-03). The
+// user picks it from the eval's sample run, which measures both forms (EVAL-01).
+const AppContentForm = prompts.FormCurrent
+
+// ContentTask is the content call as the app makes it, in a form of the prompt: the
+// prompt for the brief, the audience sentence and the worst-case render of chk, the
+// schema, the token bound and the validator, rule A included. The eval builds its
+// content calls with it, so it measures what the app sends (EVAL-01).
+func ContentTask(call config.LLMCall, form prompts.ContentForm, brief, audience string, chk content.Check) llm.Task {
+	return llm.Task{
+		Request: llm.Request{
+			Stage: llm.StageContent, Model: call.Model, Effort: call.Effort, MaxTokens: contentMaxTokens,
+			Prefix: prompts.ContentPrefixFor(form), Data: prompts.ContentDataFor(form, brief, audience, chk.Render),
+			Schema: content.Schema(),
+		},
+		AttemptTimeout: call.Timeout,
+		Validate:       contentValidator(chk, brief),
+	}
 }
 
 // contentValidator checks one answer: strict decoding, then every content check against

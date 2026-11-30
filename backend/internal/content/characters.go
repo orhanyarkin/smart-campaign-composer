@@ -39,7 +39,7 @@ func CheckCharacters(c Content, brief string) CharacterReport {
 	for _, ch := range c.SMS.Body {
 		switch {
 		case InSMSTables(ch):
-		case hasCircumflex(string(ch)):
+		case HasCircumflex(string(ch)):
 			r.SMSCircumflex++
 		case unicode.IsPunct(ch):
 			r.SMSPunctuation++
@@ -99,15 +99,15 @@ func circumflexWords(text string) []string {
 	for _, w := range strings.FieldsFunc(norm.NFC.String(text), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.Is(unicode.Mn, r)
 	}) {
-		if hasCircumflex(w) {
+		if HasCircumflex(w) {
 			out = append(out, strings.ToLowerSpecial(unicode.TurkishCase, w))
 		}
 	}
 	return out
 }
 
-// hasCircumflex reports whether s carries a circumflex, written as one letter or as a
-// letter followed by the combining mark.
-func hasCircumflex(s string) bool {
+// HasCircumflex reports whether s carries a circumflex, written as one letter or as a
+// letter followed by the combining mark. The eval counts it per field (EVAL-02).
+func HasCircumflex(s string) bool {
 	return strings.ContainsRune(norm.NFD.String(s), combiningCircumflex)
 }

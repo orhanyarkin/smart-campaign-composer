@@ -81,6 +81,10 @@ Everything runs in containers; `make help` lists the targets.
 - `make lint`, `make typecheck`, `make trace`, `make security` (gitleaks, govulncheck,
   npm audit, and `make trivy` for the images).
 - One shell test file: `scripts/test/run.sh scripts/test/<name>_test.sh` (`-k` filters).
+- `make eval` calls the real Claude API and spends the user's money. Claude prepares
+  the command and its estimate, and the user runs it; without `YES=1` it only prints
+  the plan and the estimate. `make eval-report RUN=<file>` grades a recorded run again
+  with no call.
 - Go module changes run on the host (`cd backend && go get … && go mod tidy`), since
   the toolbox mounts the repo read-only.
 - After a session export: `scripts/scrub-sessions --fix`, then `--check`.
@@ -106,7 +110,10 @@ Everything runs in containers; `make help` lists the targets.
 
 ## Layout
 - `backend/`: one Go module.
-  - `cmd/{api,worker,mockprovider,migrate,seed}`: one binary each, built into one image.
+  - `cmd/{api,worker,mockprovider,migrate,seed,eval}`: one binary each, built into one
+    image.
+  - `internal/eval`: the eval's cases (`cases.json`), graders, runner, report and
+    ledger; `eval/` at the repo root holds `prices.json` and the committed `results/`.
   - `internal/config` (env, validation, `Secret`), `internal/clock` (the only wall-time
     reader), `internal/obs` (logger, metrics, health), `internal/httpapi` (middleware,
     error envelope, handlers), `internal/store` (pgx pool), `internal/store/migrate`
@@ -124,7 +131,8 @@ Everything runs in containers; `make help` lists the targets.
 - `db/Dockerfile`: the local-development Postgres (upstream plus `apk upgrade`).
 - `.trivyignore.yaml`: image-scan exceptions, each with a path, a reason and an expiry.
 - `compose.yaml`: the app services, plus the `test` profile (`tools`, `test-db`,
-  `web-dev`, `e2e`, `trivy`). `compose.ci.yaml`: CI only, the toolbox's Go cache
+  `web-dev`, `e2e`, `trivy`) and the `eval` profile (`eval`, which may write only
+  under `eval/`). `compose.ci.yaml`: CI only, the toolbox's Go cache
   mounts for the lint and test jobs (D-17).
 - `.github/workflows/ci.yml`: the jobs `lint`, `test`, `security`, `image-scan`,
   `trace` and `readme-smoke`. `.github/dependabot.yml`: weekly dependency updates.

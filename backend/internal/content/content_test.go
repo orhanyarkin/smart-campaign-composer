@@ -450,6 +450,42 @@ func TestLimits_IncludeLegalFooter(t *testing.T) {
 	}
 }
 
+// Covers: FR-CNT-03, FR-CNT-10
+func TestLimits_SinglePartBudgetCountsWorstCaseRenderInUnits(t *testing.T) {
+	// The seed's longest name (A-09): 30 runes, but Ş, ç, ç and ş count 2, so 34 units.
+	// Footer 40 and link 32 are in the default alphabet: 155 - 34 - 40 - 32 = 49.
+	rc := NewRenderContext(settings(), "Şükriye Gülçiçek Ayşegül Özlem")
+	b, ok := rc.SinglePartBudget()
+	if !ok || b.WithLink != 49 || b.WithoutLink != 81 {
+		t.Fatalf("budget %+v, %v; want 49 with the link and 81 without", b, ok)
+	}
+	if runes := rc.SMSBudget(); runes.WithLink != 58 {
+		t.Fatalf("rune budget %+v; the units must be tighter than the runes here", runes)
+	}
+
+	// Copy that uses the budget exactly goes out as one part; one unit more does not.
+	fill := func(units int) Content {
+		c := good()
+		c.SMS.Body = "{{first_name}}" + strings.Repeat("a", units) + "{{campaign_url}}"
+		return c
+	}
+	if p := CountSMS(rc.Render(fill(b.WithLink)).SMS); p.Parts != 1 || p.Units != 155 {
+		t.Fatalf("copy at the budget: %+v, want one part of 155 units", p)
+	}
+	if p := CountSMS(rc.Render(fill(b.WithLink + 1)).SMS); p.Parts != 2 {
+		t.Fatalf("copy one unit over: %+v, want two parts", p)
+	}
+
+	// The fallback name ("Değerli müşterimiz", 20 units) leaves more.
+	if fb, _ := NewRenderContext(settings(), "").SinglePartBudget(); fb.WithLink != 63 {
+		t.Fatalf("fallback budget %+v, want 63 with the link", fb)
+	}
+	// A name outside both tables makes every SMS of that recipient UCS-2: no budget.
+	if _, ok := NewRenderContext(settings(), "Lâle Gülçiçek Ayşegül").SinglePartBudget(); ok {
+		t.Fatal("a name with a circumflex got a single-part budget")
+	}
+}
+
 // Covers: FR-CNT-14
 func TestRender_AppendsLegalFooterToEverySMSAndEmail(t *testing.T) {
 	f := settings().Footer

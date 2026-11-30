@@ -152,6 +152,33 @@ var modelEfforts = map[string][]string{
 // accept, sorted.
 func SupportedModels() []string { return slices.Sorted(maps.Keys(modelEfforts)) }
 
+// CheckModelEffort reports whether model is supported and accepts effort, with the same
+// messages as the startup check. The eval checks its MODELS and EFFORTS with it.
+func CheckModelEffort(model, effort string) error {
+	supported, known := modelEfforts[model]
+	switch {
+	case !known:
+		return fmt.Errorf("model %q is not supported (one of %s)", model, strings.Join(SupportedModels(), ", "))
+	case !slices.Contains(supported, effort):
+		return fmt.Errorf("effort %q is not supported by %s (one of %s)", effort, model, strings.Join(supported, ", "))
+	}
+	return nil
+}
+
+// modelDefaultEffort is the effort each model uses when a request sets none: medium on
+// Opus 5.5 and Haiku 5.5, high on Sonnet 5.5 (the effort page of the Claude docs,
+// https://platform.claude.com/docs/en/build-with-claude/effort, SPEC §13, checked
+// 2026-11-28). Phase 1 of the eval runs each model at it (EVAL-01).
+var modelDefaultEffort = map[string]string{
+	"claude-opus-5-5":   "medium",
+	"claude-sonnet-5-5": "high",
+	"claude-haiku-5-5":  "medium",
+}
+
+// DefaultEffort returns the effort a supported model uses by default, or "" for a model
+// that is not supported.
+func DefaultEffort(model string) string { return modelDefaultEffort[model] }
+
 // The provisional defaults of D-09: the most capable model at its default effort, until
 // the eval decides (EVAL-03). TestConfig_DefaultModelsMatchDecisionsRecord will check
 // them against DECISIONS.md.
@@ -247,6 +274,45 @@ func LoadMockProvider(lookup Lookup) (MockProvider, error) {
 	}
 	if err := errors.Join(r.errs...); err != nil {
 		return MockProvider{}, fmt.Errorf("invalid configuration: %w", err)
+	}
+	return cfg, nil
+}
+
+// Eval is the configuration of `make eval` (EVAL-01): the key, the LLM time limits and
+// retries, and the content settings of the worst-case render, as the api reads them. It
+// reads no database key, so the eval never holds a credential it does not use. The
+// models and efforts it compares are run parameters, not configuration.
+type Eval struct {
+	AnthropicAPIKey Secret
+	// MaxRetries, the timeouts of each call and the stage cap, as the app has them.
+	MaxRetries      int
+	AudienceTimeout time.Duration
+	ContentTimeout  time.Duration
+	StageTimeout    time.Duration
+	Content         Content
+}
+
+// LoadEval reads and validates the eval's configuration. A missing key is not an error
+// here: the eval prints its estimate first, then refuses to run without one.
+func LoadEval(lookup Lookup) (Eval, error) {
+	r := &reader{lookup: lookup}
+	cfg := Eval{
+		AnthropicAPIKey: r.secret("ANTHROPIC_API_KEY", false),
+		MaxRetries:      r.intIn("LLM_MAX_RETRIES", 2, 0, 5),
+		AudienceTimeout: r.durationIn("LLM_AUDIENCE_TIMEOUT", 60*time.Second, time.Second, 10*time.Minute),
+		ContentTimeout:  r.durationIn("LLM_CONTENT_TIMEOUT", 120*time.Second, time.Second, 10*time.Minute),
+		StageTimeout:    r.durationIn("LLM_STAGE_TIMEOUT", 180*time.Second, time.Second, 30*time.Minute),
+		Content: Content{
+			SMSFooter:         r.line("LEGAL_SMS_FOOTER", DefaultSMSFooter, 100),
+			EmailFooter:       r.line("LEGAL_EMAIL_FOOTER", DefaultEmailFooter, 300),
+			FallbackFirstName: r.line("FALLBACK_FIRST_NAME", DefaultFallbackFirstName, 40),
+			PublicBaseURL:     r.baseURL("PUBLIC_BASE_URL", "http://localhost:8080"),
+			CampaignBaseURL:   r.baseURL("CAMPAIGN_BASE_URL", "https://shop.example.com"),
+		},
+	}
+	r.checkSMSRoom(cfg.Content)
+	if err := errors.Join(r.errs...); err != nil {
+		return Eval{}, fmt.Errorf("invalid configuration: %w", err)
 	}
 	return cfg, nil
 }

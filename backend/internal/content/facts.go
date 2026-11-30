@@ -123,6 +123,29 @@ func (f Facts) Date() string {
 	return f.dates[0].String()
 }
 
+// Absent returns the facts of f that other does not state, written as Percent, Amount
+// and Date write them. The eval reads it to see whether the copy kept the brief's
+// numbers (EVAL-02).
+func (f Facts) Absent(other Facts) []string {
+	var out []string
+	for _, p := range f.percents {
+		if !slices.Contains(other.percents, p) {
+			out = append(out, "%"+strings.ReplaceAll(p, ".", ","))
+		}
+	}
+	for _, a := range f.amounts {
+		if !slices.Contains(other.amounts, a) {
+			out = append(out, formatKurus(a))
+		}
+	}
+	for _, d := range f.dates {
+		if !slices.ContainsFunc(other.dates, d.matches) {
+			out = append(out, d.String())
+		}
+	}
+	return out
+}
+
 // otherDigit is a decimal digit outside 0-9 that NFKC leaves as it is, such as the
 // Arabic-Indic ٣. The patterns read only 0-9, so a number in such digits could not be
 // checked; the copy may not use them.
