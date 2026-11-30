@@ -64,13 +64,17 @@ type ContentGrade struct {
 	EmailCircumflexWords int
 	// Circumflex per field of the first answer, any â, î or û.
 	Circumflex map[string]bool
-	// The parts of the first answer's SMS, with the longest name and with the fallback.
-	PartsLongest  int
-	PartsFallback int
+	// The parts of the first answer's SMS, with the longest name and without a name.
+	PartsLongest int
+	PartsNoName  int
 	// SMSName and SMSLink: the first answer's SMS addresses the reader with
 	// {{first_name}}, and carries {{campaign_url}}.
 	SMSName bool
 	SMSLink bool
+	// ActionBeforeLink: the first answer's SMS asks for an action with a verb right
+	// before its link (ActionBeforeLink); Action is what it read and found.
+	ActionBeforeLink bool
+	Action           Action
 	// Spelling findings of the first answer, per field.
 	Spelling map[string][]Finding
 	Attempts int
@@ -78,18 +82,16 @@ type ContentGrade struct {
 
 // grader grades the calls of one record.
 type grader struct {
-	cases    []Case
-	env      callEnv
-	fallback content.RenderContext
-	cities   []string
+	cases  []Case
+	env    callEnv
+	cities []string
 }
 
 func newGrader(h Header, cases []Case) grader {
 	return grader{
-		cases:    cases,
-		env:      newCallEnv(h),
-		fallback: content.NewRenderContext(h.Settings, ""),
-		cities:   h.Cities,
+		cases:  cases,
+		env:    newCallEnv(h),
+		cities: h.Cities,
 	}
 }
 
@@ -287,9 +289,10 @@ func (g grader) content(c Call, cs Case) ContentGrade {
 		gr.Spelling[f] = sp.Check(copyText.Text(f))
 	}
 	gr.PartsLongest = content.CountSMS(g.env.longest.Render(copyText).SMS).Parts
-	gr.PartsFallback = content.CountSMS(g.fallback.Render(copyText).SMS).Parts
+	gr.PartsNoName = content.CountSMS(g.env.longest.RenderFor(copyText, "").SMS).Parts
 	gr.SMSName = strings.Contains(copyText.SMS.Body, content.VarFirstName)
 	gr.SMSLink = strings.Contains(copyText.SMS.Body, content.VarCampaignURL)
+	gr.ActionBeforeLink, gr.Action = ActionBeforeLink(copyText.SMS.Body)
 	return gr
 }
 

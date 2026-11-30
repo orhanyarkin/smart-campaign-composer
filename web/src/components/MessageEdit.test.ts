@@ -7,7 +7,6 @@ let mounted: VueWrapper | undefined
 
 const renderContext: RenderContext = {
   longest_name: 'Ayşe',
-  fallback: 'Değerli müşterimiz',
   sms_link: 'http://localhost:8080/r/xxxxxxxx',
   email_link:
     'https://shop.example.com/c/xxxxxxxx?utm_source=scc&utm_medium=email&utm_campaign=xxxxxxxx',
@@ -52,8 +51,10 @@ afterEach(() => {
 it('MessageEdit shows the SMS cost and the characters that cause it while the marketer types', async () => {
   const wrapper = render('sms')
   const cost = () => wrapper.get('[data-testid="sms-cost"]').text()
-  // The generated copy fits one SMS with the worst-case name (the fallback, 18 runes).
+  // The generated copy fits one SMS with the longest name and without a name.
   expect(cost()).toContain('En uzun isimle 1 SMS olarak gidecek.')
+  // The hint says what the name becomes, also for a recipient without one (D-23).
+  expect(wrapper.text()).toContain('adı kayıtlı değilse virgülüyle birlikte kalkar')
 
   // A circumflex and an emoji are the marketer's to write; the screen says what they cost.
   const emoji = String.fromCodePoint(0x1f600)
@@ -63,7 +64,7 @@ it('MessageEdit shows the SMS cost and the characters that cause it while the ma
   expect(cost()).toContain('En uzun isimle 2 SMS olarak gidecek.')
   expect(cost()).toContain(`Metindeki â ve ${emoji} yüzünden her SMS'e daha az karakter sığıyor.`)
   expect(cost()).toContain('Bunlar olmadan 1 SMS olarak giderdi.')
-  expect(cost()).toContain('En uzun isimle 121 karakter, sınır 160.')
+  expect(cost()).toContain('En uzun isimle 107 karakter, sınır 160.')
   // No encoding name or unit reaches the screen.
   for (const word of ['GSM', 'Unicode', 'UCS', 'birim', 'parça']) {
     expect(cost()).not.toContain(word)
@@ -72,7 +73,7 @@ it('MessageEdit shows the SMS cost and the characters that cause it while the ma
   // Over the limit, the length says by how much; the cost never blocks the save.
   await wrapper.get('textarea').setValue(`{{first_name}}, ${'a'.repeat(110)} {{campaign_url}}`)
   expect(wrapper.get('[data-testid="sms-length"]').text()).toBe(
-    'En uzun isimle 203 karakter; sınır 160, 43 karakter kısaltın.',
+    'En uzun isimle 189 karakter; sınır 160, 29 karakter kısaltın.',
   )
   // A text that cannot be saved gets no cost, and "Kaydet" waits for the cut.
   expect(cost()).not.toContain('SMS olarak gidecek')

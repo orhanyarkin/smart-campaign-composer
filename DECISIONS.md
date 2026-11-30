@@ -10,7 +10,9 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`. D-19 co
 slice 2 (`ai-sessions/05-content`, built in `05b-content`). D-20 and D-21 come from the
 work after slice 2 in `ai-sessions/05c-marketer-ux`, which also changed D-11. D-22 and
 the sample run and budget in D-09 come from slice 3 (`ai-sessions/06-eval`); D-09's
-results and its acceptance come from `ai-sessions/06b-eval`.
+results and its acceptance come from `ai-sessions/06b-eval`. D-23 comes from the copy
+work before slice 5 (`ai-sessions/07b-marketing-copy`), which also changed D-04, D-08
+and D-19.
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -48,6 +50,7 @@ results and its acceptance come from `ai-sessions/06b-eval`.
 | D-20 | Screens are reviewed from the marketer's side, by an agent of their own | accepted |
 | D-21 | Every content problem carries a code; the model and the marketer get their own text | accepted |
 | D-22 | The eval runs in real time, not through the Message Batches API | accepted |
+| D-23 | A recipient without a first name gets the copy without the form of address | accepted |
 
 ---
 
@@ -271,8 +274,8 @@ results and its acceptance come from `ai-sessions/06b-eval`.
   - The backend renders the link per channel, with UTM parameters.
   - Percentages, amounts and dates must appear in the brief after normalisation (A-14).
   - Nothing may follow `{{first_name}}` except punctuation or whitespace.
-  - Names are trimmed and title-cased with Turkish rules. An empty name becomes the
-    fallback.
+  - Names are trimmed and title-cased with Turkish rules. An empty name leaves out the
+    form of address (D-23; until 2026-11-30 it became a configured fallback name).
   - The UI renders all copy as plain text, never `v-html`.
 - **Why:**
   - Each rule closes an injection outcome that a schema cannot see.
@@ -430,9 +433,10 @@ results and its acceptance come from `ai-sessions/06b-eval`.
   - How to count:
     - count the template as written. Wrong: a 30-rune name overflows it;
     - check only per recipient at send time. Overflows are found after approval;
-    - a worst-case render (the longest name in the audience or the fallback, plus the
+    - a worst-case render (the longest name in the audience, and no name, plus the
       real link and footer lengths) at preview and approval, and again per message at
-      send; **(chosen)**
+      send; **(chosen)** Until 2026-11-30 the second render used a configured fallback
+      name; D-23 replaced it with the copy without the form of address.
     - truncate at send. Rejected: a message is never truncated.
   - Footer and link:
     - the long footer with the full UTM link. It does not fit;
@@ -441,7 +445,9 @@ results and its acceptance come from `ai-sessions/06b-eval`.
     - our own `/r/{code}` redirect (32 runes) with a 39-rune footer. **(chosen)**
 - **Decision:**
   - The backend appends a configured footer after a newline. SMS: the ret instruction
-    and MERSİS. Email: the sender identity and an unsubscribe link.
+    and MERSİS. Email: the sender's name as the signature (`SENDER_NAME`, added
+    2026-11-30 in `07b-marketing-copy`: the copy's own "Sevgiler" named no sender, so
+    the model writes no closing), then the sender identity and an unsubscribe link.
     - The LLM never writes it, and the UI cannot edit it.
     - The config values are obviously fake (A-39).
     - The unsubscribe link asks before it acts (the user's decision, 2026-11-30, slice
@@ -456,8 +462,8 @@ results and its acceptance come from `ai-sessions/06b-eval`.
   - The backend computes the copy budget per audience, with and without a link, and puts
     both numbers in the prompt.
     - Below 30 runes without a link, generation stops before calling the LLM.
-    - At startup, footer + link + fallback name must leave at least 60 runes, or the
-      process does not start.
+    - At startup, footer + link must leave at least 60 runes for the name and the
+      copy, or the process does not start.
   - A message over the limit at send becomes `failed_validation`: permanent and never
     retried.
 - **Why:**
@@ -554,7 +560,7 @@ results and its acceptance come from `ai-sessions/06b-eval`.
     | Call | Model env | Model | Effort env | Effort | Status |
     |---|---|---|---|---|---|
     | audience | `LLM_AUDIENCE_MODEL` | `claude-sonnet-5-5` | `LLM_AUDIENCE_EFFORT` | `medium` | accepted |
-    | content | `LLM_CONTENT_MODEL` | `claude-opus-5-5` | `LLM_CONTENT_EFFORT` | `medium` | accepted |
+    | content | `LLM_CONTENT_MODEL` | `claude-opus-5-5` | `LLM_CONTENT_EFFORT` | `low` | accepted |
 
   - The app sends the content prompt in its one-part form (`campaign.AppContentForm`,
     FR-CNT-03), the user's pick from phase 1.
@@ -608,6 +614,50 @@ results and its acceptance come from `ai-sessions/06b-eval`.
       only at the SMS (one SMS with the name), not at first-attempt validity, the
       email, or the stage time with repairs. A later eval that changes a default
       should judge those as well.
+  - **Changed by the copy work, the user's decision (2026-12-01,
+    `07b-marketing-copy`): the content call runs at `low`.** The copy principles of
+    FR-CNT-18 made Opus think longer. On that prompt, one-part, 26 cases:
+
+    | Content call | First valid | First text p50 / p95 | Stage p50 / p95 | Action before the link | Per call | Gates |
+    |---|---|---|---|---|---|---|
+    | Opus 5.5 `medium` ([report](eval/results/2026-11-30-copy-content.md)) | 100% | 9.5 / 12.6 s | 11.0 / 14.2 s | 100% | $0.0240 | fail: first text over 10 s |
+    | Opus 5.5 `low` ([report](eval/results/2026-11-30-copy-content-opus-low.md)) | 96% | 4.8 / 8.7 s | 7.3 / 12.4 s | 100% | $0.0162 | pass |
+    | Sonnet 5.5 `medium` ([report](eval/results/2026-11-30-copy-content-sonnet-medium.md)) | 92% | 5.3 / 7.3 s | 6.7 / 9.6 s | 100% (with "gez" and "gir", which the list lacked at first) | $0.0082 | pass |
+
+    - The user's rule for the choice: the one that keeps the reader waiting less, on
+      the first text and on the whole stage, and keeps the quality; if none passed
+      the gates, `medium` would stay. Both `low` and Sonnet pass; Sonnet's 92% first
+      validity is the level the user turned down in phase 2.
+    - The eval measures the rules, not whether the Turkish is right. The user read the
+      SMS and subjects of the same cases side by side and found no difference in
+      quality between `medium` and `low`: both had the same kind of error in one
+      subject (a case suffix the verb does not take), so the cause is the prompt, not
+      the effort. The prompt got a general principle for it (FR-CNT-18: every case
+      suffix as its verb asks, every sentence correct Turkish on its own), and `low`
+      was measured again on that prompt
+      ([report](eval/results/2026-11-30-copy-content-opus-low-2.md), $0.50): first
+      valid fell to 85% (22/26), under the 90% gate, and the stage p95 rose to 17.1 s,
+      because "correct Turkish" made the model write TDK's "hâlâ" in four emails, which
+      rule A refuses; E1's first subject was right, but its repair wrote the same error
+      again. The principle now says grammar only, with spelling left to rule A, and
+      `low` was measured once more on that wording
+      ([report](eval/results/2026-11-30-copy-content-opus-low-3.md), $0.45): first
+      valid 92% (24/26, two email circumflexes), first text p50 / p95 5.2 / 8.0 s,
+      stage 7.3 / 12.8 s, no changed number, one SMS with the name and an action
+      before the link on 100%, $0.0171 per call. It passes the gates, so `low` stays
+      the default. E1's subject was right on the first answer ("%30 indirim
+      sepetindeki ürünlerde seni bekliyor") and after the repair ("%30 indirimle
+      sepetindekiler senin olsun").
+    - The user's rule after that run: the prompt is not tuned any further, since the
+      last changes had started to follow single cases.
+  - **Known limitation, the user's decision (2026-12-01): Turkish grammar is caught at
+    approval, not by a check.** No rule checks the grammar or fluency of the copy, and
+    the eval measures only the rules, so a case suffix the verb does not take passes
+    every check. The prompt asks for correct grammar in general words, and the
+    marketer reads every message before approving it. An LLM judge of the copy's
+    Turkish for the eval is bonus B-4 (README "Not done", SPEC §2.2).
+    - This replaces the 2026-11-30 deviation above: `low` is now what the A-41 rule
+      picks, and the default.
   - **Why no `xhigh` or `max`:** phase 2 runs only the efforts below the winner's
     default. The winner already passes there, and the rule picks the lowest effort
     that passes, so a higher one cannot be picked. More effort also means more thinking
@@ -1519,8 +1569,9 @@ results and its acceptance come from `ai-sessions/06b-eval`.
     word, compared after NFC and Turkish lower-casing.
   - `campaign.contentValidator` runs it; `content.Validate`, which a manual edit runs,
     does not (the exception is written into FR-CNT-11). The content prompt states the
-    rule, and `LEGAL_SMS_FOOTER` and `FALLBACK_FIRST_NAME` must fit the tables at
-    startup (the fallback name added by the user on 2026-11-29, in `05b-content`).
+    rule, and `LEGAL_SMS_FOOTER` must fit the tables at startup. (The fallback name,
+    added by the user on 2026-11-29 in `05b-content`, was checked too until D-23
+    removed it.)
   - `content.CheckCharacters` counts per field, so EVAL-02 counts first attempts.
 - **Why:**
   - SMS: a cost rule. With it, a 160-character SMS never needs more than 2 parts
@@ -1636,3 +1687,43 @@ results and its acceptance come from `ai-sessions/06b-eval`.
   - A later accuracy-only rerun with `REPEAT=3` could use batches at half the price.
     It is not planned.
 - **Spec:** EVAL-01, A-42, A-41.
+
+## D-23 A recipient without a first name gets the copy without the form of address
+- **Status:** accepted, 2026-11-30. The copy work before slice 5
+  (`ai-sessions/07b-marketing-copy`), the user's decision.
+- **Context:**
+  - Until now an empty first name rendered as `FALLBACK_FIRST_NAME`, "Değerli
+    müşterimiz". The copy addresses the reader as "sen" (FR-CNT-03), so the recipient
+    read "Değerli müşterimiz, sepetin seni bekliyor": a formal address followed by
+    informal copy, which the user called a broken sentence (anlatım bozukluğu).
+  - The slice 4 review had kept the fallback's capital ("Merhaba Değerli
+    müşterimiz,") for this work (the ux-reviewer's U7).
+- **Options considered:**
+  - Keep the fallback name and fix its case. It keeps the clash of address forms.
+  - A second template per message for recipients without a name. Rejected by the
+    user: twice the copy to write, check and approve.
+  - Leave out the form of address: `{{first_name}}` goes with the comma or space that
+    ties it to the sentence, and where it opened the sentence the next letter becomes a
+    capital. **(chosen)**
+- **Decision:**
+  - Without a name, `content.DropName` (and `dropName` on the screen) removes each
+    `{{first_name}}` as FR-CNT-05 says: "{{first_name}}, sepetinde %30 indirim seni
+    bekliyor" becomes "Sepetinde %30 indirim seni bekliyor", and "Merhaba
+    {{first_name}}," becomes "Merhaba,".
+  - `FALLBACK_FIRST_NAME` is gone, with its startup checks.
+  - The worst case counts two renders, the longest name and none, and takes the larger
+    length and the most SMS parts (FR-CNT-03): the nameless render is never longer, but
+    a capital İ can move an SMS in the default alphabet to the Turkish table.
+  - The content prompt tells the model that the name may be removed, so every sentence
+    must read right without it, in one form of address.
+- **Why:**
+  - One template, one form of address, and no word the customer did not ask to be
+    called.
+  - The rule is mechanical and testable, the same in Go and on the screen through one
+    vector file, and it never makes a message longer.
+- **Cost:**
+  - A sentence that leans on the name ("Sevgili {{first_name}},") reads oddly without it
+    ("Sevgili,"). The prompt steers away from it, the preview's "Adı kayıtlı olmayana"
+    shows it to the marketer before approval, and no validator rule blocks it.
+  - Two renders to count instead of one, on both sides.
+- **Spec:** FR-CNT-03, FR-CNT-05, FR-CNT-13, FR-CNT-14, FR-CNT-17, EVAL-02, §4.5.

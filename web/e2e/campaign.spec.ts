@@ -60,7 +60,10 @@ test('marketer runs sample brief to completed dashboard', async ({ page }) => {
   // typing, and the backend checks the save again.
   const sms = page.getByRole('region', { name: 'SMS', exact: true })
   await page.getByRole('button', { name: 'Adı kayıtlı olmayana' }).click()
-  await expect(sms).toContainText('Değerli müşterimiz, ')
+  // A recipient without a name gets the copy without the address, its next word a
+  // capital (D-23).
+  await expect(sms).not.toContainText('Şükriye')
+  await expect(sms).toContainText('Sepetinde %30 indirim seni bekliyor. Hemen al:')
   await sms.getByRole('button', { name: 'Düzenle' }).click()
   const field = sms.getByLabel('Metin')
   await expect(field).toBeFocused()
@@ -78,12 +81,24 @@ test('marketer runs sample brief to completed dashboard', async ({ page }) => {
   await expect(page.getByRole('checkbox', { name: /^E-posta/ })).toBeChecked()
   await expect(sms).toContainText('sepetin seni bekliyor: %30 indirim!')
   // What the approval does is said beside the button, with the numbers.
-  await expect(page.getByText('Onaylarsanız 246 kişiye SMS', { exact: false })).toBeVisible()
+  // ... and the SMS it sends at most (FR-CNT-10): this copy is one SMS for everyone.
+  await expect(
+    page.getByText(
+      'Onaylarsanız 246 kişiye SMS (en uzun isimle kişi başı 1, yaklaşık 246 SMS) ve 286 kişiye birer e-posta',
+      {
+        exact: false,
+      },
+    ),
+  ).toBeVisible()
   await page.getByRole('button', { name: 'Onayla', exact: true }).click()
   // The approval is done; the send is the step now.
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gönderim')
   await expect(page.getByText('Onaylandı', { exact: true })).toBeVisible()
   await expect(page.getByText('hiçbir şey gönderilmedi', { exact: false })).toBeVisible()
+  // "Onayla" was at the bottom of the page: the new step shows from its top, its title
+  // focused, so what says it worked is in view (ui-taste).
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+  await expect(page.getByText('Onaylandı', { exact: true })).toBeInViewport()
   // The SMS now carries the campaign's own short link.
   await expect(sms).toContainText(/\/r\/[0-9A-Za-z]{8}/)
 
@@ -98,14 +113,16 @@ test('marketer runs sample brief to completed dashboard', async ({ page }) => {
 })
 
 // The copy the demo LLM writes for the sample brief, validated: approval opens. The SMS
-// shows as the seed's longest name gets it, and says it goes out as two messages (the
-// first case of src/testdata/limits_vectors.json), not a "152 / 160" that looks like one.
+// shows as the seed's longest name gets it: the benefit right after the name, an action
+// before the link, and only the brief's facts (FR-CNT-18). The app sends the one-part
+// prompt, so it goes out as one message even with that name.
 async function expectSampleContent(page: Page) {
   const sms = page.getByRole('region', { name: 'SMS', exact: true })
-  await expect(sms).toContainText('Şükriye Gülçiçek Ayşegül Özlem, ')
-  await expect(sms).toContainText('%30 indirim')
+  await expect(sms).toContainText(
+    'Şükriye Gülçiçek Ayşegül Özlem, sepetinde %30 indirim seni bekliyor. Hemen al:',
+  )
   await expect(sms).not.toContainText('{{')
-  await expect(sms.getByTestId('sms-parts')).toHaveText('En uzun isimle 2 SMS olarak gidecek.')
+  await expect(sms.getByTestId('sms-parts')).toHaveText('En uzun isimle 1 SMS olarak gidecek.')
   await expect(page.getByText('Kontrolden geçti', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Onaya geç' })).toBeEnabled()
 }

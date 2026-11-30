@@ -22,18 +22,24 @@ func TestConfig_DefaultFooterValuesAreObviousPlaceholders(t *testing.T) {
 	if c.CampaignBaseURL != "https://shop.example.com" {
 		t.Errorf("campaign base URL %q is not an example domain", c.CampaignBaseURL)
 	}
+	if c.SenderName != "Örnek Mağaza" {
+		t.Errorf("sender name %q does not read as a placeholder", c.SenderName)
+	}
+	// The sender signs every email, above the legal footer (FR-CNT-14).
+	if f := c.Settings().Footer; f.Sender != c.SenderName {
+		t.Errorf("the footer signs with %q, want %q", f.Sender, c.SenderName)
+	}
 }
 
 // Covers: FR-CNT-14
 func TestConfig_RejectsSMSConfigLeavingUnder60RunesForCopy(t *testing.T) {
-	// The defaults leave 70 (§4.5): 160 - 40 footer - 32 link - 18 fallback.
-	if _, err := Load(envMap(with(minimalEnv(), "LEGAL_SMS_FOOTER", DefaultSMSFooter+strings.Repeat("ş", 10)))); err != nil {
+	// The defaults leave 88 for the name and the copy (§4.5): 160 - 40 footer - 32 link.
+	if _, err := Load(envMap(with(minimalEnv(), "LEGAL_SMS_FOOTER", DefaultSMSFooter+strings.Repeat("ş", 28)))); err != nil {
 		t.Fatalf("exactly 60 left: %v", err)
 	}
 	for _, kv := range [][]string{
-		{"LEGAL_SMS_FOOTER", DefaultSMSFooter + strings.Repeat("ş", 11)},
-		{"FALLBACK_FIRST_NAME", strings.Repeat("ş", 29)},
-		{"PUBLIC_BASE_URL", "https://campaign-links.example.com"},
+		{"LEGAL_SMS_FOOTER", DefaultSMSFooter + strings.Repeat("ş", 29)},
+		{"PUBLIC_BASE_URL", "https://campaign-links-for-customers-of-the-shop.example.com"},
 	} {
 		_, err := Load(envMap(with(minimalEnv(), kv...)))
 		if err == nil || !strings.Contains(err.Error(), "leave 59 characters") && !strings.Contains(err.Error(), "at least 60") {
@@ -79,11 +85,10 @@ func TestConfig_RejectsPlainHTTPPublicBaseURLInProduction(t *testing.T) {
 }
 
 // Covers: FR-CNT-17
-func TestConfig_RejectsSMSFooterOrFallbackNameOutsideSMSTables(t *testing.T) {
+func TestConfig_RejectsSMSFooterOutsideSMSTables(t *testing.T) {
 	for _, kv := range [][]string{
 		{"LEGAL_SMS_FOOTER", "RET:ÖRNEK->0000 MERSİS:0000000000000000"},
 		{"LEGAL_SMS_FOOTER", "Ret için 0000'a yazın, şimdi ğ ı ç"},
-		{"FALLBACK_FIRST_NAME", "Kıymetli müşterimiz"},
 	} {
 		if _, err := Load(envMap(with(minimalEnv(), kv...))); err != nil {
 			t.Errorf("%s=%q fits the tables: %v", kv[0], kv[1], err)
@@ -93,8 +98,6 @@ func TestConfig_RejectsSMSFooterOrFallbackNameOutsideSMSTables(t *testing.T) {
 		{"LEGAL_SMS_FOOTER", "RET:ÖRNEK->0000 MERSİS:0000000000000000 kâr"},
 		{"LEGAL_SMS_FOOTER", "RET “ORNEK” 0000"},
 		{"LEGAL_SMS_FOOTER", "RET ₺0000"},
-		{"FALLBACK_FIRST_NAME", "Kâmil Bey"},
-		{"FALLBACK_FIRST_NAME", "Sevgili dostum 😀"},
 	} {
 		_, err := Load(envMap(with(minimalEnv(), kv...)))
 		if err == nil || !strings.Contains(err.Error(), kv[0]+" has a character outside GSM-7") {
@@ -103,6 +106,22 @@ func TestConfig_RejectsSMSFooterOrFallbackNameOutsideSMSTables(t *testing.T) {
 	}
 	if _, err := Load(envMap(minimalEnv())); err != nil {
 		t.Fatalf("the defaults fit the tables: %v", err)
+	}
+}
+
+// The sender's name signs every email and opens the customer pages: one line of at most
+// 60 characters, with no control character and no brace (A-39).
+//
+// Covers: FR-CNT-14
+func TestConfig_RejectsSenderNameThatIsLongOrNotOneLine(t *testing.T) {
+	for _, v := range []string{strings.Repeat("a", 61), "Örnek\nMağaza", "Örnek {{first_name}}", "Örnek\tMağaza"} {
+		if _, err := Load(envMap(with(minimalEnv(), "SENDER_NAME", v))); err == nil || !strings.Contains(err.Error(), "SENDER_NAME") {
+			t.Errorf("%q: err %v", v, err)
+		}
+	}
+	cfg, err := Load(envMap(with(minimalEnv(), "SENDER_NAME", strings.Repeat("ş", 60))))
+	if err != nil || cfg.Content.SenderName != strings.Repeat("ş", 60) {
+		t.Fatalf("60 characters: %q, %v", cfg.Content.SenderName, err)
 	}
 }
 

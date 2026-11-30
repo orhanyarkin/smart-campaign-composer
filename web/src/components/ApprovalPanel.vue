@@ -32,9 +32,10 @@ import {
   type ContentField,
   type ContentView,
 } from '../api/campaigns'
-import { LIMITS } from '../composables/useLimits'
+import { LIMITS, smsCost } from '../composables/useLimits'
 import ApprovalSummary from './ApprovalSummary.vue'
 import ContentMessages from './ContentMessages.vue'
+import ContentOrigin from './ContentOrigin.vue'
 import UiBanner from './ui/UiBanner.vue'
 import UiButton from './ui/UiButton.vue'
 import UiSection from './ui/UiSection.vue'
@@ -238,12 +239,24 @@ async function doApprove() {
   }
 }
 
-// What "Onayla" does, with the numbers (the reviewer's U4).
+// What "Onayla" does, with the numbers (the reviewer's U4), and what the SMS costs before
+// it is given (the user's decisions, 2026-11-30 and 2026-12-01): the people times the
+// longest name's parts, said as an estimate counted on that name (FR-CNT-10). A shorter
+// name with Turkish letters can take one more part, so it is no bound; the exact count
+// is made per message at send, and the dashboard shows it (S5).
+const smsSentence = computed(() => {
+  const people = counts.value.sms ?? 0
+  const rc = view.value?.render_context
+  const each = texts.value && rc ? smsCost(texts.value['sms.body'], rc).parts : 1
+  const whose = rc && rc.longest_name !== '' ? 'en uzun isimle kişi başı' : 'kişi başı'
+  return `${number.format(people)} kişiye SMS (${whose} ${number.format(each)}, yaklaşık ${number.format(people * each)} SMS)`
+})
+
 const outcome = computed(() => {
   const parts = selected.value.map((ch) =>
     ch === 'sms'
-      ? `${number.format(counts.value.sms ?? 0)} kişiye SMS`
-      : `${number.format(counts.value.email ?? 0)} kişiye e-posta`,
+      ? smsSentence.value
+      : `${number.format(counts.value.email ?? 0)} kişiye birer e-posta`,
   )
   return `Onaylarsanız ${parts.join(' ve ')} gönderilmek üzere sıraya alınır. Sonra brief, kitle ve mesajlar değiştirilemez.`
 })
@@ -283,18 +296,24 @@ const approvedChannels = computed(() => approval.value?.channels ?? [])
 
     <!-- Approved: what went into the queue, as it was frozen. -->
     <template v-else-if="approval">
-      <ApprovalSummary
-        mode="approved"
-        :channels="approval.channels"
-        :counts="approval.frozen_counts"
-        :previous="approval.preview_counts"
-        :counted-at="approval.approved_at"
-        :zone="approval.zone"
-      />
-      <p class="t-body approval-note">
-        Mesajlar gönderim için sırada; henüz hiçbir şey gönderilmedi.
-      </p>
+      <!-- The approval and what it means now are one part of the step. -->
+      <div class="approval-done">
+        <ApprovalSummary
+          mode="approved"
+          :channels="approval.channels"
+          :counts="approval.frozen_counts"
+          :previous="approval.preview_counts"
+          :counted-at="approval.approved_at"
+          :zone="approval.zone"
+        />
+        <p class="t-body approval-note">
+          Mesajlar gönderim için sırada; henüz hiçbir şey gönderilmedi.
+        </p>
+      </div>
       <UiSection title="Onaylanan mesajlar">
+        <template v-if="texts && view" #meta>
+          <ContentOrigin :edited="campaign.content_edited" />
+        </template>
         <ContentMessages
           v-if="texts && view"
           :texts="texts"
@@ -302,7 +321,6 @@ const approvedChannels = computed(() => approval.value?.channels ?? [])
           mode="checked"
           :level="3"
           links-final
-          :edited="campaign.content_edited"
           :channels="approvedChannels"
         />
       </UiSection>
@@ -331,13 +349,15 @@ const approvedChannels = computed(() => approval.value?.channels ?? [])
       </UiBanner>
 
       <UiSection title="Gidecek mesajlar">
+        <template v-if="selected.length > 0" #meta>
+          <ContentOrigin :edited="campaign.content_edited" />
+        </template>
         <ContentMessages
           v-if="selected.length > 0"
           :texts="texts"
           :render-context="view.render_context"
           mode="checked"
           :level="3"
-          :edited="campaign.content_edited"
           :channels="selected"
         />
         <p v-else class="t-body t-muted">Kanal seçilmedi.</p>
@@ -358,9 +378,18 @@ const approvedChannels = computed(() => approval.value?.channels ?? [])
 </template>
 
 <style scoped>
+/* The parts of the step (the channels, the messages, the approval) hold groups of their
+   own, such as the SMS and the email, which are --space-8 apart; so the parts are
+   --space-12 apart, or they would read as siblings of those groups (ui-taste spacing
+   table; the ux-reviewer's U2, 07b). */
 .approval-panel {
   display: grid;
-  gap: var(--space-8);
+  gap: var(--space-12);
+}
+
+.approval-done {
+  display: grid;
+  gap: var(--space-3);
 }
 
 .approval-messages-skeleton {

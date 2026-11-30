@@ -9,22 +9,45 @@
 @import './tokens.css';
 @import './base.css';
 
+/*
+ * Three rows over the whole height (the user's decision, 2026-11-30): the sender's name
+ * at the top, prominent, so the customer knows whose list it is; the question or the
+ * answer in the middle of the page; the sender's legal identity at the bottom, quiet.
+ */
 .recipient {
   display: grid;
-  gap: var(--space-6);
+  grid-template-rows: auto 1fr auto;
+  gap: var(--space-8);
+  min-height: 100vh;
+  min-height: 100dvh;
   max-width: var(--measure);
   margin: 0 auto;
-  padding: var(--space-16) var(--space-6);
+  padding: var(--space-8) var(--space-6);
+  text-align: center;
 }
 
 .recipient-sender {
-  margin: 0;
   padding-bottom: var(--space-4);
   border-bottom: var(--border-width) solid var(--border);
 }
 
+.recipient-sender-name {
+  font-size: var(--font-size-lead);
+  line-height: var(--line-height-snug);
+  letter-spacing: var(--letter-spacing-tight);
+  font-weight: var(--font-weight-semibold);
+}
+
+.recipient-main {
+  display: grid;
+  align-self: center;
+  justify-items: center;
+  gap: var(--space-6);
+}
+
 .recipient h1,
-.recipient p {
+.recipient p,
+.recipient footer {
   margin: 0;
 }
 

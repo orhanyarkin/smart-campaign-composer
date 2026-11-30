@@ -261,7 +261,9 @@ voice and what an SMS costs, not encodings, APIs or prompts (the user's rule aft
   subject ("Kitle çıkarılıyor", "Mesajlar yazılıyor", "Mesajlar yeniden yazılıyor");
   an error that comes from outside the app says so plainly ("Yapay zekâ hizmetine
   ulaşılamadı."). What AI wrote carries one plain label per section, "Yapay zekâ ile
-  hazırlandı", and no more.
+  hazırlandı", and no more, beside the heading of what it labels (`ContentOrigin` next
+  to the title, `UiSection`'s `meta` slot), never next to a control, where it reads as
+  the control's label (the user's point, 2026-11-30).
 - **Only what they can act on, as an error.** A problem the app fixes by itself, such
   as a rejected answer being rewritten, is told as progress, in the info tone, never in
   red. An error says what happened, whether anything was saved or sent, and the one
@@ -293,10 +295,18 @@ voice and what an SMS costs, not encodings, APIs or prompts (the user's rule aft
 - **An action that is locked says why** in one line next to it, or is not shown while
   it cannot open on this screen.
 - **An action that cannot be undone says what it does, with its numbers, right above
-  its button**, at body size: "Onaylarsanız 246 kişiye SMS ve 282 kişiye e-posta
-  gönderilmek üzere sıraya alınır. Sonra brief, kitle ve mesajlar değiştirilemez." A
-  muted line under the buttons is for a secondary action only (slice 4, the
-  ux-reviewer's U4).
+  its button**, at body size: "Onaylarsanız 246 kişiye SMS (en uzun isimle kişi başı 2,
+  yaklaşık 492 SMS) ve 282 kişiye birer e-posta gönderilmek üzere sıraya alınır. Sonra
+  brief, kitle ve mesajlar değiştirilemez." The SMS cost is seen before the approval,
+  as an estimate that says what it was counted on: a number measured on one recipient
+  is never shown as a bound for the audience (the slice-reviewer, 07b); the exact
+  count comes at send. A muted line under the buttons is for a secondary action only
+  (slice 4, the ux-reviewer's U4).
+- **An action that moves to another step shows the new step from its top.** Its button
+  may sit at the bottom of a long page, and what says that it worked is at the top
+  ("Onaylandı", "henüz hiçbir şey gönderilmedi"): the page goes to the top and the
+  step's title takes the focus, without a smooth scroll (`07b-marketing-copy`, the
+  ux-reviewer's U1).
 - **A question comes before its answers.** A warning that asks to confirm sits above
   the buttons that answer it ("Yine de yeniden üret", "Vazgeç").
 - **A conflict names what changed.** When another tab changed something meanwhile, the
@@ -318,11 +328,17 @@ Not every screen is the marketer's: a link in a message opens a page for the cus
 them as plain HTML; `web/src/styles/recipient.css` gives them the app's tokens, type and
 primary button, built under the stable name `/assets/recipient.css` (slice 4, the
 ux-reviewer's U9).
-- The sender comes first, so the customer knows whose list or link it is.
+- The sender comes first, so the customer knows whose list or link it is: its name
+  (`SENDER_NAME`, the name that signs the emails) at the top, prominent; the question
+  or the answer in the middle of the page; the sender's legal identity at the bottom,
+  quiet (the user's decision, 2026-11-30).
+- The page speaks the customer's words: "bu listeden e-posta", never "kampanya", which
+  is the marketer's word. Its title is a heading, without a period unless it asks.
 - One question, one primary button; the answer page says what happened to which
   address (masked: "u***@example.com").
 - A page for a link that does not work says so without telling more, and gives the one
-  thing the customer can do.
+  thing the customer can do, at body size, so it is not the quietest line on the page.
+  A label and its number ("MERSİS 0000…") stay on one line.
 
 ## Primary and secondary information
 - The first screen at each width holds what the marketer reads, decides or does here,
@@ -358,13 +374,22 @@ ux-reviewer's U9).
   | Relation | Gap |
   |---|---|
   | Steps, title and the columns of a page | `--space-8` |
-  | Between the two columns | `--space-12` (`--space-8` stacked) |
-  | Between groups in a column (the SMS, the email, the actions) | `--space-8` |
-  | A heading or label and what it names | `--space-3` |
-  | Within a group (a box and its note, lines of a list) | `--space-2` |
+  | Between the two columns, side by side or stacked | `--space-12` |
+  | Between the parts of a step when a part holds groups of its own (the approval step's channels, messages and approval sentence) | `--space-12` |
+  | Between groups in a column (the SMS, the email, the actions; the brief and the audience in the reference column, stacked or not) | `--space-8` |
+  | A heading and what it names (a section title and its content, "SMS" and its box) | `--space-3` |
+  | A small label and what it names (a `quiet` section's label, a field's label) | `--space-2` |
+  | Between the fields of a form | `--space-6` |
+  | A form's fields, its outcome and its buttons (the buttons stay with what they save) | `--space-3` |
+  | Within a group (a box and its notes, the switch and the legend, lines of a list) | `--space-2` |
 
   Outer gaps are larger than inner ones; a section head with an action is no taller
-  than one without, so both columns start on one line.
+  than one without, so both columns start on one line. A block that may be empty is
+  not rendered, so it never adds a gap of its own. The messages step was measured in
+  `07b-marketing-copy` (the user found its gaps uneven): "SMS" and "E-posta" sat 8px
+  above their boxes while every other heading sat 12px above its content, the
+  reference column stacked at 24px while the work column used 32px, and the AI label
+  sat in the switch's block; all three now follow this table.
 - **Icons sit on the text's line.** An icon next to words (a status, a step, a banner)
   is centred on the line and the row aligns on the words' baseline, never on the
   icon's edge. `UiStatus` and `UiSteps` do this; a view never adjusts it with a margin.

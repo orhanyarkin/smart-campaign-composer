@@ -3,8 +3,9 @@
 // the content step and the approval step alike.
 //
 // - Once the copy is checked, a switch above them renders both for the audience's
-//   longest name or for a recipient without a name (the fallback), so the marketer reads
-//   both (the user's decision 1A). The SMS cost always counts the worst case, and says so.
+//   longest name or for a recipient without a name, who gets them without the form of
+//   address (D-23), so the marketer reads both (the user's decision 1A). The SMS cost
+//   always counts the worst case of the two, and says so.
 // - The cost of the SMS sits right under its box: how many messages, and why when the
 //   marketer's own characters cause it; the lengths are in "SMS ayrıntıları" (FR-CNT-10).
 // - With `edit`, each message has "Düzenle", which turns its box into the edit field in
@@ -25,8 +26,9 @@ import {
   segments,
   smsCost,
   smsCostReasons,
+  smsNamelessSentence,
+  smsPartsSentence,
   worstLength,
-  worstName,
 } from '../composables/useLimits'
 import ContentPreview from './ContentPreview.vue'
 import MessageEdit from './MessageEdit.vue'
@@ -44,7 +46,6 @@ const {
   texts,
   renderContext,
   mode,
-  edited = false,
   channels = CHANNELS,
   edit = null,
   open = null,
@@ -55,8 +56,6 @@ const {
   renderContext: RenderContext
   /** running: text streams in; rejected: a draft being rewritten; checked: usable copy. */
   mode: 'running' | 'rejected' | 'checked'
-  /** The marketer edited the copy after it was generated. */
-  edited?: boolean
   /** The channels to show; the approval step shows the selected ones. */
   channels?: readonly Channel[]
   /** Makes the messages editable. */
@@ -77,43 +76,27 @@ const emit = defineEmits<{
 const checked = computed(() => mode === 'checked')
 const heading = computed(() => (level === 3 ? 'h3' : 'h2'))
 
-type Recipient = 'longest' | 'fallback'
-// The switch is offered when the audience has names; without one, everyone gets the
-// fallback.
+type Recipient = 'longest' | 'nameless'
+// The switch is offered when the audience has names; without one, everyone gets the copy
+// without the form of address (D-23).
 const hasNames = computed(() => renderContext.longest_name !== '')
-// It starts on the name every count is made with: the longest name, or the fallback when
-// that is longer.
-const recipient = shallowRef<Recipient>(
-  worstName(renderContext) === renderContext.longest_name ? 'longest' : 'fallback',
-)
+const recipient = shallowRef<Recipient>('longest')
 const RECIPIENTS = [
   { value: 'longest', label: 'En uzun isimle' },
-  { value: 'fallback', label: 'Adı kayıtlı olmayana' },
+  { value: 'nameless', label: 'Adı kayıtlı olmayana' },
 ] as const
 
-/** The name the boxes show; while text streams, the one every count is made with. */
-const name = computed(() => {
-  if (!checked.value) {
-    return worstName(renderContext)
-  }
-  return recipient.value === 'fallback' || !hasNames.value
-    ? renderContext.fallback
-    : renderContext.longest_name
-})
-
-const legend = computed(() =>
-  name.value === renderContext.longest_name && hasNames.value
-    ? `Örnek alıcı: ${name.value}, kitledeki en uzun isim.`
-    : `Örnek alıcı: adı kayıtlı olmayan bir kişi. Ona "${renderContext.fallback}" diye hitap edilir.`,
+/** The name the boxes show, empty for a recipient without one; while text streams, the longest. */
+const name = computed(() =>
+  checked.value && recipient.value === 'nameless' ? '' : renderContext.longest_name,
 )
 
-// What the marks mean: the name changes per person; the link is one per campaign, made
-// at approval, so before it the link is a placeholder of the same length (the
-// reviewer's U16).
-const marks = computed(() =>
+// Where the link comes from, in the SMS details: one per campaign, made at approval, so
+// before it the box shows a sample of the same length (the reviewer's U16).
+const linkNote = computed(() =>
   linksFinal
-    ? 'Altı çizili yerleri uygulama doldurur: isim kişiye göre değişir, bağlantı kampanyanındır. Gri metin otomatik eklenir.'
-    : 'Altı çizili yerleri uygulama doldurur: isim kişiye göre değişir, bağlantı onayda oluşturulur. Gri metin otomatik eklenir.',
+    ? 'Bağlantı kampanyanın kendi bağlantısıdır. Bağlantı ve yasal metin otomatik eklenir ve sayıma dahildir.'
+    : 'Bağlantı onayda oluşturulur; şimdilik aynı uzunlukta bir örnek gösterilir. Bağlantı ve yasal metin otomatik eklenir ve sayıma dahildir.',
 )
 
 const preview = computed(() => {
@@ -136,12 +119,14 @@ const sms = computed(() => {
   const cost = smsCost(texts['sms.body'], renderContext)
   return {
     parts: cost.parts,
-    sentence: `En uzun isimle ${number.format(cost.parts)} SMS olarak gidecek.`,
+    sentence: smsPartsSentence(cost, hasNames.value),
+    // A recipient without a name may take more than the longest name (a capital İ).
+    nameless: smsNamelessSentence(cost),
     // The marketer's own characters are said at once; the letters of the language wait in
     // the details.
     ownReasons: cost.outside.length > 0 ? smsCostReasons(cost) : [],
     reasons: cost.outside.length > 0 ? [] : smsCostReasons(cost),
-    length: `En uzun isimle ${number.format(cost.length)} karakter, sınır ${number.format(LIMITS['sms.body'])}.`,
+    length: `${hasNames.value ? 'En uzun isimle' : 'SMS'} ${number.format(cost.length)} karakter, sınır ${number.format(LIMITS['sms.body'])}.`,
   }
 })
 
@@ -152,7 +137,7 @@ const email = computed(() => {
   const subject = worstLength('email.subject', texts['email.subject'], renderContext)
   const body = worstLength('email.body', texts['email.body'], renderContext)
   return {
-    subject: `Konu en uzun isimle ${number.format(subject)} karakter, sınır ${number.format(LIMITS['email.subject'])}.`,
+    subject: `${hasNames.value ? 'Konu en uzun isimle' : 'Konu'} ${number.format(subject)} karakter, sınır ${number.format(LIMITS['email.subject'])}.`,
     body: `Metin, bağlantı ve yasal metinle ${number.format(body)} karakter, sınır ${number.format(LIMITS['email.body'])}.`,
   }
 })
@@ -187,26 +172,29 @@ function onConflict(campaign: Campaign, code: string) {
 }
 
 const canEdit = computed(() => checked.value && edit !== null && editing.value === null)
+const showSwitch = computed(() => checked.value && hasNames.value && editing.value === null)
 const show = (ch: Channel) => channels.includes(ch)
 </script>
 
 <template>
   <div class="content-messages">
-    <!-- Once per section, plainly: the messages are written by AI. No model or assistant
-         name (ui-taste "Writing for the marketer"). -->
-    <div class="content-about">
-      <p class="t-label t-muted content-origin">
-        {{ edited ? 'Yapay zekâ ile hazırlandı, elle düzenlendi' : 'Yapay zekâ ile hazırlandı' }}
-      </p>
+    <!-- How to read the boxes: whose message it is, and what the marks mean. The label
+         that AI wrote the messages sits beside their heading (ContentOrigin), outside
+         this block, so it does not read as the switch's label. -->
+    <div v-if="editing === null && (showSwitch || mode !== 'rejected')" class="content-about">
       <UiSegmented
-        v-if="checked && hasNames && editing === null"
+        v-if="showSwitch"
         v-model="recipient"
         label="Örnek alıcı"
         :options="RECIPIENTS"
       />
-      <!-- The legend explains the marks of usable copy; a rejected draft says what it is
-           in words instead, so muted text keeps one meaning (added by the app). -->
-      <p v-if="mode !== 'rejected'" class="t-sm t-muted content-legend">{{ legend }} {{ marks }}</p>
+      <!-- One line that explains the marks of usable copy, showing the mark it names; the
+           switch says whose message it is. A rejected draft says what it is in words
+           instead, so muted text keeps one meaning (added by the app). -->
+      <p v-if="mode !== 'rejected'" class="t-sm t-muted content-legend">
+        <template v-if="!hasNames">Kitlede kayıtlı isim yok, mesajlar hitapsız gider. </template>
+        <span class="content-legend-mark">Altı çizili</span> ve gri yerleri uygulama ekler.
+      </p>
     </div>
 
     <section v-if="show('sms')" class="content-message" aria-label="SMS">
@@ -246,14 +234,16 @@ const show = (ch: Channel) => channels.includes(ch)
               >
                 {{ sms.sentence }}
               </p>
+              <p v-if="sms.nameless" class="t-sm content-cost">{{ sms.nameless }}</p>
               <p v-for="reason in sms.ownReasons" :key="reason" class="t-sm">{{ reason }}</p>
             </div>
             <UiDetails summary="SMS ayrıntıları">
               <p class="t-num">{{ sms.length }}</p>
               <p v-for="reason in sms.reasons" :key="reason">
-                {{ reason }} Daha kısa isimli kişilere daha az SMS gidebilir.
+                {{ reason }} SMS sayısı kişinin ismine göre değişebilir; kesin sayı gönderimde belli
+                olur.
               </p>
-              <p>Bağlantı ve yasal metin otomatik eklenir ve sayıma dahildir.</p>
+              <p>{{ linkNote }}</p>
             </UiDetails>
           </template>
         </div>
@@ -309,8 +299,14 @@ const show = (ch: Channel) => channels.includes(ch)
   gap: var(--space-8);
 }
 
+/* The spacing table of ui-taste: a heading and what it names --space-3, as every section
+   heading of the app; a box and its notes, and the lines of the legend, --space-2. */
+.content-message {
+  display: grid;
+  gap: var(--space-3);
+}
+
 .content-about,
-.content-message,
 .content-message-view,
 .content-cost-block {
   display: grid;
@@ -323,6 +319,13 @@ const show = (ch: Channel) => channels.includes(ch)
 
 .content-legend {
   max-width: var(--measure);
+}
+
+/* The same mark as what the app fills in inside the box (ContentPreview). */
+.content-legend-mark {
+  text-decoration: underline dotted;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: var(--space-1);
 }
 
 .content-message-head {

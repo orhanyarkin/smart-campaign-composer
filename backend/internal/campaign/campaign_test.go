@@ -34,8 +34,7 @@ var (
 
 // settings are the content defaults of the configuration (A-13, A-39).
 var settings = content.Settings{
-	Footer:          content.Footer{SMS: config.DefaultSMSFooter, Email: config.DefaultEmailFooter},
-	Fallback:        config.DefaultFallbackFirstName,
+	Footer:          content.Footer{SMS: config.DefaultSMSFooter, Email: config.DefaultEmailFooter, Sender: config.DefaultSenderName},
 	PublicBaseURL:   "http://localhost:8080",
 	CampaignBaseURL: "https://shop.example.com",
 }

@@ -225,28 +225,31 @@ func TestEvalGrader_CountsCircumflexPerField(t *testing.T) {
 }
 
 // Covers: EVAL-02, FR-CNT-10
-func TestEvalGrader_CountsSingleSMSWithLongestAndFallbackName(t *testing.T) {
+func TestEvalGrader_CountsSingleSMSWithLongestNameAndWithoutName(t *testing.T) {
 	c := caseByID(t, "E1")
-	// With the seed's longest name the budget for one part is 49 units with the link; the
-	// fallback name leaves 63 (TestLimits_SinglePartBudgetCountsWorstCaseRenderInUnits).
+	// With the seed's longest name the budget for one part is 49 units with the link
+	// (TestLimits_SinglePartBudgetCountsWorstCaseRenderInUnits). Without a name the
+	// address goes (D-23), and this copy, the link and the footer stay in the default
+	// alphabet: 88 units fit one part of 160.
 	fits := func(units int) content.Content {
 		copyText := c.Reference
-		copyText.SMS.Body = "{{first_name}}" + strings.Repeat("a", units) + "{{campaign_url}}"
+		copyText.SMS.Body = "{{first_name}}, " + strings.Repeat("a", units-2) + "{{campaign_url}}"
 		return copyText
 	}
 	for _, tc := range []struct {
-		units             int
-		longest, fallback int
+		units           int
+		longest, noName int
 	}{
-		{49, 1, 1}, // one part with either name
-		{50, 2, 1}, // two parts with the longest name, one with the fallback
+		{49, 1, 1}, // one part either way
+		{50, 2, 1}, // two parts with the longest name, one without a name
 		{58, 2, 1}, // the rune budget's limit: valid, and two parts with the longest name
-		{64, 2, 2},
+		{90, 2, 1}, // without a name the comma and the space go: 88 units
+		{91, 2, 2},
 	} {
 		g := grade(t, recorded(c, llm.StageContent, mustJSON(t, fits(tc.units)))).Content[0]
-		if g.PartsLongest != tc.longest || g.PartsFallback != tc.fallback {
-			t.Errorf("%d units: parts %d with the longest name and %d with the fallback, want %d and %d",
-				tc.units, g.PartsLongest, g.PartsFallback, tc.longest, tc.fallback)
+		if g.PartsLongest != tc.longest || g.PartsNoName != tc.noName {
+			t.Errorf("%d units: parts %d with the longest name and %d without a name, want %d and %d",
+				tc.units, g.PartsLongest, g.PartsNoName, tc.longest, tc.noName)
 		}
 	}
 	// What a shorter SMS may give up is counted: the name and the link.

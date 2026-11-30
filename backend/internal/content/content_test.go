@@ -1,7 +1,9 @@
 package content
 
 import (
+	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -11,10 +13,10 @@ import (
 func settings() Settings {
 	return Settings{
 		Footer: Footer{
-			SMS:   "RET:ORNEK->0000 MERSIS:0000000000000000",
-			Email: "Örnek Gönderici (örnek veri) · MERSİS 0000000000000000",
+			SMS:    "RET:ORNEK->0000 MERSIS:0000000000000000",
+			Email:  "Örnek Gönderici (örnek veri) · MERSİS 0000000000000000",
+			Sender: "Örnek Mağaza",
 		},
-		Fallback:        "Değerli müşterimiz",
 		PublicBaseURL:   "http://localhost:8080",
 		CampaignBaseURL: "https://shop.example.com",
 	}
@@ -305,17 +307,51 @@ func TestRenderName_TitleCasesWithTurkishRules(t *testing.T) {
 		"ayşe": "Ayşe", "ışıl": "Işıl", "ismail": "İsmail", "AYŞE NUR": "Ayşe Nur", "IŞIL": "Işıl",
 		"  çağrı  ": "Çağrı", "ali\t veli": "Ali Veli",
 	} {
-		if got := NormalizeName(in, "Değerli müşterimiz"); got != want {
+		if got := NormalizeName(in); got != want {
 			t.Errorf("%q: got %q, want %q", in, got, want)
 		}
 	}
 }
 
 // Covers: FR-CNT-05
-func TestRenderName_UsesFallbackForEmptyOrWhitespace(t *testing.T) {
+func TestRenderName_LeavesEmptyOrWhitespaceNameEmpty(t *testing.T) {
 	for _, in := range []string{"", "   ", "\t\n", "\xc2\xa0"} {
-		if got := NormalizeName(in, "Değerli müşterimiz"); got != "Değerli müşterimiz" {
+		if got := NormalizeName(in); got != "" {
 			t.Errorf("%q: got %q", in, got)
+		}
+	}
+}
+
+// A recipient without a name gets no stand-in name: the form of address goes, with
+// what ties it to the sentence (D-23). The screen reads the same vectors.
+//
+// Covers: FR-CNT-05
+func TestRenderName_DropsTheAddressWithoutAName(t *testing.T) {
+	raw, err := os.ReadFile("../../../web/src/testdata/name_vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Cases []struct {
+			Name     string `json:"name"`
+			Text     string `json:"text"`
+			Nameless string `json:"nameless"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil || len(v.Cases) == 0 {
+		t.Fatalf("the vector file: %v, %d cases", err, len(v.Cases))
+	}
+	for _, c := range v.Cases {
+		if got := DropName(c.Text); got != c.Nameless {
+			t.Errorf("%s: DropName(%q) = %q, want %q", c.Name, c.Text, got, c.Nameless)
+		}
+		got := Render(c.Text, "", "L")
+		if want := strings.ReplaceAll(c.Nameless, VarCampaignURL, "L"); got != want {
+			t.Errorf("%s: Render with no name = %q, want %q", c.Name, got, want)
+		}
+		// It never adds a rune, even against the shortest name.
+		if named := Render(c.Text, "A", "L"); utf8.RuneCountInString(got) > utf8.RuneCountInString(named) {
+			t.Errorf("%s: %q is longer than %q", c.Name, got, named)
 		}
 	}
 }
@@ -444,7 +480,7 @@ func TestFacts_RejectsDateNotInBrief(t *testing.T) {
 func smsOf(t *testing.T, chk Check, n int) string {
 	t.Helper()
 	rc := chk.Render
-	fixed := utf8.RuneCountInString(rc.WorstName()+" "+" "+rc.SMSLink) + utf8.RuneCountInString(rc.SMSFooter)
+	fixed := utf8.RuneCountInString(rc.LongestName+" "+" "+rc.SMSLink) + utf8.RuneCountInString(rc.SMSFooter)
 	if n < fixed {
 		t.Fatalf("cannot build %d runes", n)
 	}
@@ -474,9 +510,9 @@ func TestSMS_AcceptsExactly160RunesAfterRender(t *testing.T) {
 
 // Covers: FR-CNT-03
 func TestEmailSubject_RejectsOver80RunesAfterRender(t *testing.T) {
-	chk := check("")
+	chk := check("Ayşe")
 	c := good()
-	name := utf8.RuneCountInString(chk.Render.WorstName())
+	name := utf8.RuneCountInString(chk.Render.LongestName)
 	c.Email.Subject = "{{first_name}} " + strings.Repeat("ğ", 80-name)
 	mustProblem(t, c, chk, FieldEmailSubject, "81 karakter; sınır 80")
 }
@@ -495,21 +531,35 @@ func TestLimits_CountRunesNotBytes(t *testing.T) {
 }
 
 // Covers: FR-CNT-03
-func TestLimits_UseLongestAudienceNameOrFallbackWhicheverLonger(t *testing.T) {
+func TestLimits_CountTheLongestNameAndTheNamelessRender(t *testing.T) {
 	s := settings()
-	if got := NewRenderContext(s, "ali").WorstName(); got != s.Fallback {
-		t.Fatalf("short name: worst %q, want the fallback", got)
+	long := NewRenderContext(s, "muhammed mustafa kemal")
+	if got := long.Names(); len(got) != 2 || got[0] != "Muhammed Mustafa Kemal" || got[1] != "" {
+		t.Fatalf("names %q", got)
 	}
-	long := "muhammed mustafa kemal"
-	if got := NewRenderContext(s, long).WorstName(); got != "Muhammed Mustafa Kemal" {
-		t.Fatalf("long name: worst %q", got)
+	if got := NewRenderContext(s, "").Names(); len(got) != 1 || got[0] != "" {
+		t.Fatalf("an audience without names: %q", got)
 	}
-	if got := NewRenderContext(s, "").WorstName(); got != s.Fallback {
-		t.Fatalf("no name: worst %q", got)
+	// The budgets leave room for the longest name, and for none without one.
+	short, longer, none := NewRenderContext(s, "ali").SMSBudget(), long.SMSBudget(), NewRenderContext(s, "").SMSBudget()
+	if longer.WithLink != short.WithLink-(22-3) || none.WithLink != 160-40-32 {
+		t.Fatalf("budgets %+v, %+v and %+v", short, longer, none)
 	}
-	short, longer := NewRenderContext(s, "ali").SMSBudget(), NewRenderContext(s, long).SMSBudget()
-	if longer.WithLink != short.WithLink-(22-18) {
-		t.Fatalf("budgets %+v and %+v", short, longer)
+
+	// The nameless render is shorter, but its capital İ moves a text in the default
+	// alphabet to the Turkish table: here it costs one part more than the name's. The
+	// screen vectors pin the same case.
+	ali := NewRenderContext(s, "ali")
+	c := good()
+	c.SMS.Body = "{{first_name}}, indirim seni bekliyor! Sepetinde bu hafta %30 indirim var, kargo bedava. Hemen al: {{campaign_url}}"
+	if p := CountSMS(ali.Render(c).SMS); p.Parts != 1 || p.Units != 160 {
+		t.Fatalf("with the name: %+v, want one part of 160", p)
+	}
+	if p := ali.SMSParts(c); p.Parts != 2 || p.Encoding != EncodingGSM7Turkish || p.Units != 156 {
+		t.Fatalf("worst case %+v, want the nameless render's two parts", p)
+	}
+	if n := ali.Lengths(c).SMS; n != 160 {
+		t.Fatalf("worst-case length %d, want the name's 160", n)
 	}
 }
 
@@ -543,7 +593,7 @@ func TestLimits_IncludeLegalFooter(t *testing.T) {
 		t.Fatalf("SMS: %q", m.SMS)
 	}
 	got := rc.Lengths(c)
-	if want := utf8.RuneCountInString(Render(c.SMS.Body, rc.WorstName(), rc.SMSLink)) + 40; got.SMS != want {
+	if want := utf8.RuneCountInString(Render(c.SMS.Body, rc.LongestName, rc.SMSLink)) + 40; got.SMS != want {
 		t.Fatalf("SMS length %d, want %d with the footer", got.SMS, want)
 	}
 	if !strings.Contains(m.EmailBody, "MERSİS 0000000000000000\n"+UnsubscribeLead+"http://localhost:8080/api/unsubscribe/"+SampleToken) {
@@ -577,9 +627,9 @@ func TestLimits_SinglePartBudgetCountsWorstCaseRenderInUnits(t *testing.T) {
 		t.Fatalf("copy one unit over: %+v, want two parts", p)
 	}
 
-	// The fallback name ("Değerli müşterimiz", 20 units) leaves more.
-	if fb, _ := NewRenderContext(settings(), "").SinglePartBudget(); fb.WithLink != 63 {
-		t.Fatalf("fallback budget %+v, want 63 with the link", fb)
+	// An audience without names leaves the name's units to the copy.
+	if fb, _ := NewRenderContext(settings(), "").SinglePartBudget(); fb.WithLink != 83 {
+		t.Fatalf("budget without names %+v, want 83 with the link", fb)
 	}
 	// A name outside both tables makes every SMS of that recipient UCS-2: no budget.
 	if _, ok := NewRenderContext(settings(), "Lâle Gülçiçek Ayşegül").SinglePartBudget(); ok {
@@ -599,5 +649,32 @@ func TestRender_AppendsLegalFooterToEverySMSAndEmail(t *testing.T) {
 	}
 	if strings.Contains(m.EmailSubject, f.Email) {
 		t.Fatalf("the subject got the footer: %q", m.EmailSubject)
+	}
+}
+
+// The copy has no closing of its own: the system signs every email with the sender's
+// name, after a blank line and above the legal footer, and the limits count it.
+//
+// Covers: FR-CNT-14
+func TestRender_SignsEveryEmailWithTheSenderAboveTheLegalFooter(t *testing.T) {
+	f := settings().Footer
+	links := Links{SMS: ShortLink("http://localhost:8080", SampleCode), Email: CampaignURL("https://shop.example.com", SampleCode, "email")}
+	for _, name := range []string{"Ayşe", ""} {
+		m := RenderMessage(good(), name, links, f, "U")
+		if want := "\n\nÖrnek Mağaza\n\n" + f.Email + "\n" + UnsubscribeLead + "U"; !strings.HasSuffix(m.EmailBody, want) {
+			t.Fatalf("name %q: email %q, want it to end with %q", name, m.EmailBody, want)
+		}
+		if strings.Contains(m.SMS, f.Sender) || strings.Contains(m.EmailSubject, f.Sender) {
+			t.Fatalf("name %q: the SMS or the subject got the signature: %+v", name, m)
+		}
+	}
+	rc := NewRenderContext(settings(), "")
+	if !strings.HasPrefix(rc.EmailFooter, "\n\nÖrnek Mağaza\n\n") {
+		t.Fatalf("the counted footer %q does not start with the signature", rc.EmailFooter)
+	}
+	// Without a configured name there is no empty signature line.
+	f.Sender = ""
+	if got := f.AppendEmail("Metin", "U"); got != "Metin\n\n"+f.Email+"\n"+UnsubscribeLead+"U" {
+		t.Fatalf("no sender: %q", got)
 	}
 }

@@ -3,7 +3,10 @@ import { computed, useId } from 'vue'
 
 // A labelled text input or textarea. The label, hint and error are tied to the control
 // with for/id and aria-describedby, and an error sets aria-invalid, so a screen reader
-// reads all three. The `meta` slot sits at the label's end, for a counter.
+// reads all three. The `meta` slot sits at the label's end, for a counter. The `status`
+// slot sits right under the control, after an error and before the hint, for what
+// follows the typing (the SMS cost, a length): the number the person watches stays next
+// to the text, and the hint, which never changes, comes last (the ux-reviewer, 07b).
 const {
   label,
   hint,
@@ -53,6 +56,7 @@ const describedBy = computed(
       :aria-invalid="error ? 'true' : undefined"
     />
     <p v-if="error" :id="errorId" class="ui-field-error t-sm">{{ error }}</p>
+    <slot name="status" />
     <p v-if="hint" :id="hintId" class="t-sm t-muted">{{ hint }}</p>
   </div>
 </template>

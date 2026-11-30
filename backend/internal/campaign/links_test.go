@@ -60,7 +60,7 @@ func TestShortLink_UnknownCodeReturns404(t *testing.T) {
 	}
 	for _, path := range []string{"/r/" + other, "/r/short", "/r/" + code + "x", "/r/%27%3B--aa"} {
 		rec := h.raw(httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
-		if rec.Code != http.StatusNotFound || rec.Header().Get("Location") != "" || !strings.Contains(rec.Body.String(), "Bu bağlantı geçerli değil.") {
+		if rec.Code != http.StatusNotFound || rec.Header().Get("Location") != "" || !strings.Contains(rec.Body.String(), "Bu bağlantı geçerli değil") {
 			t.Errorf("%s: %d, Location %q", path, rec.Code, rec.Header().Get("Location"))
 		}
 	}
@@ -136,6 +136,8 @@ func formPost(t *testing.T, path, contentType string, body []byte) *http.Request
 // Covers: FR-CNT-15
 // Mail software and link scanners open links on their own, so a GET only asks.
 func TestUnsubscribe_GetShowsConfirmationWithoutRevoking(t *testing.T) {
+	// The page keeps "MERSİS" on one line with its number: a no-break space joins them.
+	legalLine := strings.Replace(settings.Footer.Email, "MERSİS 0", "MERSİS"+string(rune(0xA0))+"0", 1)
 	h := newHarness(t, options{}, llmtest.Answer(sampleRule), llmtest.Answer(validCopy))
 	id, _ := h.approvedWithCode()
 	token := h.emailToken(id)
@@ -145,9 +147,15 @@ func TestUnsubscribe_GetShowsConfirmationWithoutRevoking(t *testing.T) {
 		if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") ||
 			rec.Header().Get("Cache-Control") != "no-store" || !strings.Contains(body, `method="post"`) ||
 			!strings.Contains(body, "Listeden çık") || !strings.Contains(body, `<html lang="tr">`) ||
-			!strings.Contains(body, settings.Footer.Email) || !strings.Contains(body, "u***@example.com") ||
+			!strings.Contains(body, legalLine) || !strings.Contains(body, "u***@example.com") ||
 			!strings.Contains(body, `href="/assets/recipient.css"`) || strings.Contains(body, "user@example.com") {
 			t.Fatalf("GET: %d %v\n%s", rec.Code, rec.Header(), body)
+		}
+		// The sender's name opens the page, before the question; its legal identity
+		// closes it; and the page speaks the customer's words, not "kampanya".
+		sender, question, legal := strings.Index(body, settings.Footer.Sender), strings.Index(body, "<h1"), strings.Index(body, legalLine)
+		if sender < 0 || question < sender || legal < question || strings.Contains(body, "kampanya") {
+			t.Fatalf("GET: sender at %d, question at %d, legal line at %d\n%s", sender, question, legal, body)
 		}
 	}
 	if _, email := h.consent(1); !email {
@@ -163,7 +171,7 @@ func TestUnsubscribe_PostRevokesEmailConsentIdempotently(t *testing.T) {
 	for range 2 {
 		// The page's form: urlencoded, with nothing in it.
 		rec := h.raw(formPost(t, "/api/unsubscribe/"+token, "application/x-www-form-urlencoded", nil))
-		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "E-posta listesinden çıktınız.") {
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "E-posta listesinden çıktınız") {
 			t.Fatalf("POST: %d %s", rec.Code, rec.Body)
 		}
 	}
@@ -172,7 +180,7 @@ func TestUnsubscribe_PostRevokesEmailConsentIdempotently(t *testing.T) {
 	}
 	// The link now says so, and asks nothing.
 	rec := h.raw(httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/unsubscribe/"+token, nil))
-	if !strings.Contains(rec.Body.String(), "E-posta listesinden çıktınız.") || strings.Contains(rec.Body.String(), "<form") {
+	if !strings.Contains(rec.Body.String(), "E-posta listesinden çıktınız") || strings.Contains(rec.Body.String(), "<form") {
 		t.Errorf("GET after: %s", rec.Body)
 	}
 }

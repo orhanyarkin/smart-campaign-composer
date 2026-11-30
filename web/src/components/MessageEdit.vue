@@ -5,7 +5,7 @@
 // field may show, with one hint saying what they become.
 //
 // The cost follows the typing, right under the field and not in "Ayrıntılar"
-// (FR-CNT-10): how many SMS it goes out as for the longest name, why, the characters
+// (FR-CNT-10): how many SMS it goes out as at most, why, the characters
 // that cause it, and what it would be without them. A circumflex or an emoji is the
 // marketer's to write; cost never blocks a save, the limits do, and the backend checks
 // every save again (the same checks as generation, rule A aside).
@@ -26,7 +26,14 @@ import {
   type RenderContext,
 } from '../api/campaigns'
 import { editProblemSentence, type FieldProblem } from '../api/problems'
-import { LIMITS, smsCost, smsCostReasons, worstLength } from '../composables/useLimits'
+import {
+  LIMITS,
+  smsCost,
+  smsCostReasons,
+  smsNamelessSentence,
+  smsPartsSentence,
+  worstLength,
+} from '../composables/useLimits'
 import UiBanner from './ui/UiBanner.vue'
 import UiButton from './ui/UiButton.vue'
 import UiField from './ui/UiField.vue'
@@ -65,7 +72,11 @@ const error = shallowRef('')
 const number = new Intl.NumberFormat('tr-TR')
 
 const HINT_BODY =
-  '{{first_name}} alıcının adıyla, {{campaign_url}} kampanya bağlantısıyla değişir. Yasal metin gönderilirken otomatik eklenir.'
+  '{{first_name}} alıcının adıyla değişir; adı kayıtlı değilse virgülüyle birlikte kalkar. {{campaign_url}} kampanya bağlantısıyla değişir. Yasal metin gönderilirken otomatik eklenir.'
+
+// The counts name the longest name when the audience has one; the length is the longer
+// of that render and the one without a name (D-23). A computed, so it follows the prop.
+const longest = computed(() => renderContext.longest_name !== '')
 
 function fieldError(field: ContentField): string {
   return problems.value
@@ -91,14 +102,19 @@ const sms = computed(() => {
   const cost = smsCost(smsBody.value, renderContext)
   return {
     parts: cost.parts,
-    sentence: `En uzun isimle ${number.format(cost.parts)} SMS olarak gidecek.`,
+    sentence: smsPartsSentence(cost, longest.value),
+    nameless: smsNamelessSentence(cost),
     reasons: smsCostReasons(cost),
-    length: lengthLine('En uzun isimle', 'sms.body', smsBody.value),
+    length: lengthLine(longest.value ? 'En uzun isimle' : 'SMS', 'sms.body', smsBody.value),
   }
 })
 
 const email = computed(() => ({
-  subject: lengthLine('Konu en uzun isimle', 'email.subject', subject.value),
+  subject: lengthLine(
+    longest.value ? 'Konu en uzun isimle' : 'Konu',
+    'email.subject',
+    subject.value,
+  ),
   body: lengthLine('Metin, bağlantı ve yasal metinle', 'email.body', emailBody.value),
 }))
 
@@ -157,46 +173,52 @@ onMounted(() => root.value?.querySelector<HTMLElement>('textarea, input')?.focus
   <form ref="root" class="message-edit" novalidate @submit.prevent="save">
     <UiBanner v-if="notice" tone="warning" :title="notice" />
 
-    <div v-if="channel === 'sms'" class="message-edit-group">
+    <!-- The fields; what follows the typing sits right under each field, above its hint
+         (UiField's status slot). -->
+    <div class="message-edit-fields">
       <UiField
+        v-if="channel === 'sms'"
         v-model="smsBody"
         label="Metin"
         :hint="HINT_BODY"
         :error="fieldError('sms.body')"
         multiline
         :rows="4"
-      />
-      <div class="message-edit-cost" data-testid="sms-cost">
-        <template v-if="!over && problems.length === 0">
-          <p class="t-sm t-num" :class="sms.parts > 1 ? 'message-edit-strong' : 't-muted'">
-            {{ sms.sentence }}
-          </p>
-          <p v-for="reason in sms.reasons" :key="reason" class="t-sm">{{ reason }}</p>
+      >
+        <template #status>
+          <div class="message-edit-cost" data-testid="sms-cost">
+            <template v-if="!over && problems.length === 0">
+              <p class="t-sm t-num" :class="sms.parts > 1 ? 'message-edit-strong' : 't-muted'">
+                {{ sms.sentence }}
+              </p>
+              <p v-if="sms.nameless" class="t-sm message-edit-strong">{{ sms.nameless }}</p>
+              <p v-for="reason in sms.reasons" :key="reason" class="t-sm">{{ reason }}</p>
+            </template>
+            <p
+              class="t-sm t-num"
+              :class="sms.length.over ? 'message-edit-over' : 't-muted'"
+              data-testid="sms-length"
+            >
+              {{ sms.length.text }}
+            </p>
+          </div>
         </template>
-        <p
-          class="t-sm t-num"
-          :class="sms.length.over ? 'message-edit-over' : 't-muted'"
-          data-testid="sms-length"
-        >
-          {{ sms.length.text }}
-        </p>
-      </div>
-    </div>
+      </UiField>
 
-    <template v-else>
-      <!-- The subject and the body are two groups, each with its own length. -->
-      <div class="message-edit-group">
+      <template v-else>
+        <!-- The subject and the body, each with its own length. -->
         <UiField
           v-model="subject"
           label="Konu"
-          hint="{{first_name}} alıcının adıyla değişir."
+          hint="{{first_name}} alıcının adıyla değişir; adı kayıtlı değilse virgülüyle birlikte kalkar."
           :error="fieldError('email.subject')"
-        />
-        <p class="t-sm t-num" :class="email.subject.over ? 'message-edit-over' : 't-muted'">
-          {{ email.subject.text }}
-        </p>
-      </div>
-      <div class="message-edit-group">
+        >
+          <template #status>
+            <p class="t-sm t-num" :class="email.subject.over ? 'message-edit-over' : 't-muted'">
+              {{ email.subject.text }}
+            </p>
+          </template>
+        </UiField>
         <UiField
           v-model="emailBody"
           label="Metin"
@@ -204,34 +226,48 @@ onMounted(() => root.value?.querySelector<HTMLElement>('textarea, input')?.focus
           :error="fieldError('email.body')"
           multiline
           :rows="10"
-        />
-        <p class="t-sm t-num" :class="email.body.over ? 'message-edit-over' : 't-muted'">
-          {{ email.body.text }}
-        </p>
-      </div>
-    </template>
+        >
+          <template #status>
+            <p class="t-sm t-num" :class="email.body.over ? 'message-edit-over' : 't-muted'">
+              {{ email.body.text }}
+            </p>
+          </template>
+        </UiField>
+      </template>
+    </div>
 
-    <p v-if="problems.length > 0" class="t-sm message-edit-over" role="alert">
-      Değişikliğiniz kaydedilmedi; işaretli yerleri düzeltin.
-    </p>
-    <p v-if="error" class="t-sm message-edit-over" role="alert">{{ error }}</p>
-    <div class="message-edit-actions">
-      <UiButton type="submit" variant="primary" :disabled="saving || over">
-        {{ saving ? 'Kaydediliyor…' : 'Kaydet' }}
-      </UiButton>
-      <UiButton :disabled="saving" @click="emit('cancel')">Vazgeç</UiButton>
+    <!-- The save's own outcome and its buttons stay with the fields they save, closer
+         than the next message (the ux-reviewer, 07b). -->
+    <div class="message-edit-end">
+      <p v-if="problems.length > 0" class="t-sm message-edit-over" role="alert">
+        Değişikliğiniz kaydedilmedi; işaretli yerleri düzeltin.
+      </p>
+      <p v-if="error" class="t-sm message-edit-over" role="alert">{{ error }}</p>
+      <div class="message-edit-actions">
+        <UiButton type="submit" variant="primary" :disabled="saving || over">
+          {{ saving ? 'Kaydediliyor…' : 'Kaydet' }}
+        </UiButton>
+        <UiButton :disabled="saving" @click="emit('cancel')">Vazgeç</UiButton>
+      </div>
     </div>
   </form>
 </template>
 
 <style scoped>
+/* The spacing table of ui-taste: the fields of a form --space-6 apart, the notice, the
+   fields and the end of the form --space-3, and the end's lines --space-2. */
 .message-edit {
   display: grid;
-  gap: var(--space-6);
+  gap: var(--space-3);
   max-width: var(--measure);
 }
 
-.message-edit-group {
+.message-edit-fields {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.message-edit-end {
   display: grid;
   gap: var(--space-2);
 }

@@ -53,16 +53,22 @@ func (d *Demo) pause(ctx context.Context) error {
 	}
 }
 
-var smsBudgetRe = regexp.MustCompile(`sms\.body: at most (\d+) characters of your own text with \{\{campaign_url\}\}`)
+var (
+	smsBudgetRe  = regexp.MustCompile(`sms\.body: at most (\d+) characters of your own text with \{\{campaign_url\}\}`)
+	smsOnePartRe = regexp.MustCompile(`sms\.body as one SMS: at most (\d+) units of your own text with \{\{campaign_url\}\}`)
+)
 
 func (d *Demo) content(req llm.Request) (llm.Response, error) {
 	brief, ok := prompts.BriefFromData(req.Data)
 	if !ok {
 		return llm.Response{}, errors.New("mock: the request carries no <brief> block")
 	}
-	budget := content.SMSLimit
+	budget := Budget{Runes: content.SMSLimit}
 	if m := smsBudgetRe.FindStringSubmatch(req.Data); m != nil {
-		budget, _ = strconv.Atoi(m[1])
+		budget.Runes, _ = strconv.Atoi(m[1])
+	}
+	if m := smsOnePartRe.FindStringSubmatch(req.Data); m != nil {
+		budget.Units, _ = strconv.Atoi(m[1])
 	}
 	text, err := json.Marshal(Content(brief, budget))
 	if err != nil {
@@ -71,76 +77,79 @@ func (d *Demo) content(req llm.Request) (llm.Response, error) {
 	return llm.Response{Text: string(text), StopReason: llm.StopEndTurn}, nil
 }
 
-// lowerFirst lowers the first letter, the Turkish way ("İ" becomes "i").
-func lowerFirst(s string) string {
-	first, size := utf8.DecodeRuneInString(s)
-	return string(unicode.TurkishCase.ToLower(first)) + s[size:]
+// Budget is the SMS room the prompt gives, with a link: Runes always, and Units when
+// the one-part form asks for one SMS (0 otherwise).
+type Budget struct {
+	Runes, Units int
 }
 
-// Content writes the demo copy for a brief: a few fixed Turkish sentences around the
-// brief's own percentage, amount and date, so the numbers check passes (FR-CNT-07). The
-// SMS is the longest of a few variants whose own text fits smsBudget, the budget with a
-// link that the prompt gives. It writes no circumflex and no typographic punctuation.
-func Content(brief string, smsBudget int) content.Content {
+func (b Budget) fits(sms string) bool {
+	own := strings.NewReplacer(content.VarFirstName, "", content.VarCampaignURL, "").Replace(sms)
+	return utf8.RuneCountInString(own) <= b.Runes && (b.Units == 0 || content.CountSMS(own).Units <= b.Units)
+}
+
+// upperFirst makes the first letter a capital, the Turkish way ("i" becomes "İ").
+func upperFirst(s string) string {
+	first, size := utf8.DecodeRuneInString(s)
+	return string(unicode.TurkishCase.ToUpper(first)) + s[size:]
+}
+
+// Content writes the demo copy for a brief to the copy principles of the content prompt
+// (FR-CNT-18): the benefit right after the name, one action with a verb right before
+// the link, short everyday words, no "kampanya" and no closing, since the system signs
+// the email. It uses only the brief's own facts: its percentage, amount and date, each
+// only when the brief gives it, so the numbers check passes (FR-CNT-07) and nothing is
+// invented. The SMS is the first of a few variants, the deadline dropped first, whose
+// own text fits the budget; conditions such as the amount go to the email only. It
+// writes no circumflex and no typographic punctuation.
+func Content(brief string, budget Budget) content.Content {
 	facts := content.ExtractFacts(brief)
 	percent, amount, date := facts.Percent(), facts.Amount(), facts.Date()
-	lower := strings.ToLowerSpecial(unicode.TurkishCase, brief)
+	cart := strings.Contains(strings.ToLowerSpecial(unicode.TurkishCase, brief), "sepet")
 
-	topic, short := "Sana özel bir fırsat seni bekliyor", "Fırsatı kaçırma"
-	if strings.Contains(lower, "sepet") {
-		topic, short = "Sepetindeki ürünler seni bekliyor", "Sepetin seni bekliyor"
+	// The benefit goes on after "{{first_name}}, ", so it starts in lower case. The email
+	// adds one sentence to it, so its body does not repeat its subject (the ux-reviewer's
+	// U9, 07b); the sentence claims no fact the brief does not give.
+	var benefit, more, action string
+	switch {
+	case cart && percent != "":
+		benefit, more, action = "sepetinde "+percent+" indirim seni bekliyor", "Beğendiğin ürünleri şimdi daha uygun fiyata alabilirsin.", "Hemen al"
+	case cart:
+		benefit, more, action = "sepetin seni bekliyor", "Kaldığın yerden devam edebilirsin.", "Sepetini tamamla"
+	case percent != "":
+		benefit, more, action = percent+" indirim seni bekliyor", "Beğendiğin ürünleri şimdi daha uygun fiyata alabilirsin.", "Hemen incele"
+	default:
+		benefit, more, action = "sana özel yenilikler var", "Göz atmak için güzel bir zaman.", "Hemen incele"
 	}
-	offer := ""
-	if percent != "" {
-		offer = percent + " indirim"
+	deadline := ""
+	if date != "" {
+		deadline = " Son gün " + date + "."
 	}
 
-	var variants []string
-	for _, v := range [][]string{{topic, offer, "son gün " + date}, {short, offer, "son gün " + date}, {short, offer}, {short}} {
-		parts := []string{}
-		for _, p := range v {
-			if p != "" && p != "son gün " {
-				parts = append(parts, p)
-			}
-		}
-		// The sentence goes on after the name and its comma, so it starts lower case.
-		variants = append(variants, "{{first_name}}, "+lowerFirst(strings.Join(parts, ", "))+": {{campaign_url}}")
+	// The deadline goes first, then the link with its action, when a long name leaves
+	// too little room.
+	variants := []string{
+		"{{first_name}}, " + benefit + "." + deadline + " " + action + ": {{campaign_url}}",
+		"{{first_name}}, " + benefit + ". " + action + ": {{campaign_url}}",
+		"{{first_name}}, " + benefit + ".",
 	}
 	sms := variants[len(variants)-1]
 	for _, v := range variants {
-		if ownRunes(v) <= smsBudget {
+		if budget.fits(v) {
 			sms = v
 			break
 		}
 	}
 
-	subject := "{{first_name}}, " + lowerFirst(topic)
-	if offer != "" {
-		subject = "{{first_name}}, " + offer + " seni bekliyor"
-	}
-
 	var body strings.Builder
-	body.WriteString("Merhaba {{first_name}},\n\n" + topic + ".")
-	if offer != "" {
-		body.WriteString(" Bu kampanyada " + offer)
-		if amount != "" {
-			body.WriteString(", " + amount + " ve üzeri alışverişlerde")
-		}
-		body.WriteString(" geçerli.")
+	body.WriteString("Merhaba {{first_name}},\n\n" + upperFirst(benefit) + ".")
+	if amount != "" {
+		body.WriteString(" " + amount + " ve üzeri alışverişte geçerli.")
 	}
-	if date != "" {
-		body.WriteString(" Kampanya " + date + " tarihinde sona eriyor.")
-	}
-	body.WriteString("\n\nHemen göz at: {{campaign_url}}\n\nSevgiler")
+	body.WriteString(deadline + " " + more + "\n\n" + action + ": {{campaign_url}}")
 
 	return content.Content{
 		SMS:   content.SMS{Body: sms},
-		Email: content.Email{Subject: subject, Body: body.String()},
+		Email: content.Email{Subject: "{{first_name}}, " + benefit, Body: body.String()},
 	}
-}
-
-// ownRunes counts the text of a template without its variables, as the prompt's budget
-// does.
-func ownRunes(s string) int {
-	return utf8.RuneCountInString(strings.NewReplacer(content.VarFirstName, "", content.VarCampaignURL, "").Replace(s))
 }

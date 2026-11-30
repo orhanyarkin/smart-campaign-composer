@@ -10,24 +10,102 @@ export const LIMITS: Record<ContentField, number> = {
   'email.body': 2000,
 }
 
-/** The longer of the audience's longest name and the fallback, by runes. */
-export function worstName(rc: RenderContext): string {
-  return runeCount(rc.longest_name) > runeCount(rc.fallback) ? rc.longest_name : rc.fallback
+/**
+ * The names the worst case is counted with (FR-CNT-03): the audience's longest, and none,
+ * since a recipient without a name gets the copy without the form of address (D-23).
+ */
+export function names(rc: RenderContext): string[] {
+  return rc.longest_name === '' ? [''] : [rc.longest_name, '']
+}
+
+const NAME = '{{first_name}}'
+
+function lastChar(s: string): string {
+  return [...s].at(-1) ?? ''
+}
+
+/** A name after this text starts a sentence: at the start, after a line break, a sentence mark or a colon. */
+function opensSentence(before: string): boolean {
+  return before === '' || '.!?:\n'.includes(lastChar(before))
+}
+
+function endsInWord(s: string): boolean {
+  return /[\p{L}\p{Nd}]$/u.test(s)
+}
+
+/** The first letter after any leading white space as a capital, the Turkish way ("i" is "İ"). */
+function upperFirst(s: string): string {
+  const at = s.search(/\S/u)
+  if (at < 0) {
+    return s
+  }
+  const first = String.fromCodePoint(s.codePointAt(at) ?? 0)
+  const upper = first.toLocaleUpperCase('tr')
+  // Only a lower-case letter with a one-letter capital, as the backend's full mapping.
+  if (first === upper || [...upper].length !== 1 || !/\p{Ll}/u.test(first)) {
+    return s
+  }
+  return s.slice(0, at) + upper + s.slice(at + first.length)
+}
+
+/**
+ * A text as a recipient without a first name gets it (FR-CNT-05, D-23), the same rule as
+ * the backend's DropName in internal/content/render.go, pinned for both by
+ * src/testdata/name_vectors.json: each {{first_name}} goes with what ties it to the
+ * sentence. Where it opened a sentence, the mark that closed the address goes too (a
+ * comma, an exclamation mark, a full stop, a colon, a dash) and the next letter becomes a
+ * capital ("Sepetinde ..."); inside a sentence the spaces and a comma before it go
+ * ("Merhaba,"), or the comma after it when no word comes before it.
+ */
+export function dropName(text: string): string {
+  let out = text
+  for (;;) {
+    const i = out.indexOf(NAME)
+    if (i < 0) {
+      return out
+    }
+    const head = out.slice(0, i)
+    let tail = out.slice(i + NAME.length)
+    let before = head.replace(/[ \t]+$/u, '')
+    if (opensSentence(before)) {
+      tail = tail.replace(/^[ \t]*[,!.:;?\-–—]*[ \t]*/u, '')
+      if (tail === '') {
+        out = before.replace(/[ \t\n]+$/u, '')
+      } else if (tail.startsWith('\n')) {
+        if (before === '' || before.endsWith('\n')) {
+          // The name was a line of its own: the line goes.
+          tail = tail.replace(/^\n+/u, '')
+        }
+        out = before + upperFirst(tail)
+      } else {
+        out = head + upperFirst(tail)
+      }
+      continue
+    }
+    if (before.endsWith(',')) {
+      before = before.slice(0, -1).replace(/[ \t]+$/u, '')
+    } else if (tail.startsWith(',') && !endsInWord(before)) {
+      // "Müjde - {{first_name}}, ...": no word before the name to keep the comma.
+      tail = tail.slice(1)
+    }
+    out = before + tail
+  }
 }
 
 function render(text: string, name: string, link: string): string {
-  return text.replaceAll('{{first_name}}', name).replaceAll('{{campaign_url}}', link)
+  const named = name === '' ? dropName(text) : text.replaceAll(NAME, name)
+  return named.replaceAll('{{campaign_url}}', link)
 }
 
 /**
  * A field's text as the recipient named `name` gets it, footer included; by default the
- * worst-case name, which every count is made with.
+ * audience's longest name. An empty name is a recipient without one.
  */
 export function rendered(
   field: ContentField,
   text: string,
   rc: RenderContext,
-  name = worstName(rc),
+  name = rc.longest_name,
 ): string {
   switch (field) {
     case 'sms.body':
@@ -39,9 +117,9 @@ export function rendered(
   }
 }
 
-/** The worst-case length of a field, in runes. */
+/** The worst-case length of a field, in runes: the longer of the renders for each of names(). */
 export function worstLength(field: ContentField, text: string, rc: RenderContext): number {
-  return runeCount(rendered(field, text, rc))
+  return Math.max(...names(rc).map((name) => runeCount(rendered(field, text, rc, name))))
 }
 
 /** A piece of a rendered message: the text written, or what the app adds to it. */
@@ -51,19 +129,20 @@ export interface Segment {
 }
 
 /**
- * A field as the recipient with the worst-case name gets it, in pieces, so the screen
- * can mark what the app adds (the name, the link, the legal footer) apart from what was
- * written (ui-taste "Primary and secondary information"). Joined, the pieces are
- * rendered(field, text, rc). While the text still streams, `partial` drops a trailing
- * placeholder that is not complete yet ("{{first_na"), so it never flashes on screen.
- * The footer is there from the start, so the box does not grow when the copy is done.
+ * A field as the recipient named `name` gets it (by default the audience's longest name;
+ * empty is a recipient without one), in pieces, so the screen can mark what the app adds
+ * (the name, the link, the legal footer) apart from what was written (ui-taste "Primary
+ * and secondary information"). Joined, the pieces are rendered(field, text, rc, name).
+ * While the text still streams, `partial` drops a trailing placeholder that is not
+ * complete yet ("{{first_na"), so it never flashes on screen. The footer is there from
+ * the start, so the box does not grow when the copy is done.
  */
 export function segments(
   field: ContentField,
   text: string,
   rc: RenderContext,
   partial = false,
-  name = worstName(rc),
+  name = rc.longest_name,
 ): Segment[] {
   let source = text
   if (partial) {
@@ -71,6 +150,9 @@ export function segments(
     if (open >= 0 && source.indexOf('}}', open) < 0) {
       source = source.slice(0, open)
     }
+  }
+  if (name === '') {
+    source = dropName(source)
   }
   const link = field === 'sms.body' ? rc.sms_link : field === 'email.body' ? rc.email_link : ''
   const out: Segment[] = []
@@ -182,9 +264,16 @@ export function outsideSMSTables(text: string): string[] {
 }
 
 export interface SMSCost {
-  /** How many messages the worst-case render goes out as. */
+  /**
+   * How many messages the SMS goes out as for the audience's longest name, or without a
+   * name when the audience has none. It is counted on one recipient, so the screen says
+   * whom, and it is no bound: a shorter name with Turkish letters can take one more
+   * (FR-CNT-10). The exact count is made per message at send (S5).
+   */
   parts: number
   encoding: SMSEncoding
+  /** The parts without a name, when the audience has names and that render takes more. */
+  namelessParts: number | null
   /** The worst-case length in runes, against the 160 limit. */
   length: number
   /** The marketer's characters outside the tables (outsideSMSTables). */
@@ -193,9 +282,27 @@ export interface SMSCost {
   partsWithout: number
 }
 
-/** The cost of an SMS body for the recipient with the worst-case name. */
+/**
+ * How the SMS goes out in the worst case: the render for each of names() that costs the
+ * most parts, as the backend's RenderContext.SMSParts. A recipient without a name gets a
+ * shorter SMS, but its capital İ can move it to the Turkish table (D-23).
+ */
+export function worstSMS(text: string, rc: RenderContext): SMSParts {
+  let worst: SMSParts | undefined
+  for (const name of names(rc)) {
+    const p = countSMS(rendered('sms.body', text, rc, name))
+    if (!worst || p.parts > worst.parts) {
+      worst = p
+    }
+  }
+  return worst ?? countSMS('')
+}
+
+/** The cost of an SMS body in the worst case (worstSMS, worstLength). */
 export function smsCost(text: string, rc: RenderContext): SMSCost {
-  const p = countSMS(rendered('sms.body', text, rc))
+  const partsFor = (t: string) => countSMS(rendered('sms.body', t, rc, rc.longest_name))
+  const p = partsFor(text)
+  const nameless = rc.longest_name === '' ? 0 : countSMS(rendered('sms.body', text, rc, '')).parts
   const outside = outsideSMSTables(text)
   let partsWithout = p.parts
   if (outside.length > 0) {
@@ -203,11 +310,12 @@ export function smsCost(text: string, rc: RenderContext): SMSCost {
     for (const { segment } of graphemes.segment(text)) {
       stripped += outside.includes(segment) ? '' : segment
     }
-    partsWithout = countSMS(rendered('sms.body', stripped, rc)).parts
+    partsWithout = partsFor(stripped).parts
   }
   return {
     parts: p.parts,
     encoding: p.encoding,
+    namelessParts: nameless > p.parts ? nameless : null,
     length: worstLength('sms.body', text, rc),
     outside,
     partsWithout,
@@ -215,6 +323,23 @@ export function smsCost(text: string, rc: RenderContext): SMSCost {
 }
 
 const smsNumber = new Intl.NumberFormat('tr-TR')
+
+/**
+ * How many messages the SMS goes out as, and for whom (FR-CNT-10): the longest name's,
+ * or, for an audience without names, everyone's. A number measured on one recipient
+ * says whom (ui-taste "Truth").
+ */
+export function smsPartsSentence(cost: SMSCost, hasNames: boolean): string {
+  const n = smsNumber.format(cost.parts)
+  return hasNames ? `En uzun isimle ${n} SMS olarak gidecek.` : `${n} SMS olarak gidecek.`
+}
+
+/** The parts without a name when they are more than the longest name's, or ''. */
+export function smsNamelessSentence(cost: SMSCost): string {
+  return cost.namelessParts === null
+    ? ''
+    : `Adı kayıtlı olmayana ${smsNumber.format(cost.namelessParts)} SMS olarak gidecek.`
+}
 
 /**
  * Why an SMS goes out as more than one message, in the marketer's words, one sentence

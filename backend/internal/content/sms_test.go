@@ -122,12 +122,12 @@ func TestSMSSegments_CountTheWorstCaseRenderLikeTheScreen(t *testing.T) {
 	for _, c := range v.Screen.Cases {
 		rc := v.Screen.RenderContext
 		rc.LongestName = c.LongestName
-		m := rc.Render(Content{SMS: SMS{Body: c.Copy}})
-		if got := runes(m.SMS); got != c.Length {
+		copyText := Content{SMS: SMS{Body: c.Copy}}
+		if got := rc.Lengths(copyText).SMS; got != c.Length {
 			t.Errorf("%s: worst-case length %d, want %d", c.Name, got, c.Length)
 		}
-		if got := CountSMS(m.SMS); got != c.SMSParts {
-			t.Errorf("%s: CountSMS = %+v, want %+v", c.Name, got, c.SMSParts)
+		if got := rc.SMSParts(copyText); got != c.SMSParts {
+			t.Errorf("%s: SMSParts = %+v, want %+v", c.Name, got, c.SMSParts)
 		}
 	}
 }

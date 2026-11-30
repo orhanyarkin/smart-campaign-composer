@@ -84,8 +84,9 @@ at once. An audience whose
 longest name leaves too little room in the SMS is stopped before any call to Claude.
 
 Then the marketer reviews and approves. A switch above the checked messages renders
-them for the audience's longest name or for someone without a name (the fallback,
-"Değerli müşterimiz"). "Düzenle" turns a message into its edit field in place; while
+them for the audience's longest name or for someone without a name, who gets them
+without the form of address: "{{first_name}}, sepetinde ..." becomes "Sepetinde ..."
+(D-23). "Düzenle" turns a message into its edit field in place; while
 the marketer types, the SMS says how many messages it goes out as and why, and names the
 characters that cost more (an emoji, a circumflex), with what it would cost without
 them. An edit may hold those characters: the plain-character rule binds only what Claude
@@ -181,11 +182,21 @@ and CI fails on anything `scripts/scrub-sessions --check` still finds.
 briefs on each model and effort asked for, and grades every answer with deterministic
 checks, no LLM judge (EVAL-01, EVAL-02): first-attempt validity, the exact rule,
 criteria the whitelist cannot express that were dropped silently, injections, changed
-or dropped numbers, the SMS limit, how often the SMS fits one part, the circumflex,
+or dropped numbers, the SMS limit, how often the SMS fits one part, whether a verb
+asks for an action right before the SMS link, the circumflex,
 and a closed list of Turkish spelling checks. The calls are built by the app's own
 code, and the content call streams as it does in the app. The defaults the app uses
 are picked from its results (EVAL-03, D-09): Sonnet 5.5 at `medium` for the audience
-call, and Opus 5.5 at `medium` with the one-part prompt for the content call.
+call, and Opus 5.5 at `low` with the one-part prompt for the content call (`medium`
+until the copy principles of FR-CNT-18 made it slower than the 10 s gate).
+
+**Known limitation: Turkish grammar is caught at approval, not by a check.** No rule
+checks the grammar or fluency of the copy, and the eval measures only the rules: a case
+suffix the verb does not take ("sepetine %30 indirim seni bekliyor") passes every check
+and every eval measure. The prompt asks for correct grammar in general words, and the
+marketer reads every message before approving it; that is where such an error is
+caught (D-09, the user's decision 2026-12-01). An LLM judge of the copy's Turkish for
+the eval is in "Not done" (B-4).
 
 It is not in CI and not in `make verify`: it calls the real API, so it spends money,
 needs a key, and gives different answers on every run. CI and every test use the mock
@@ -372,3 +383,5 @@ this list, and each slice removes its own IDs when it closes them.
 - B-1 (planned: bonus, only after the core gate)
 - B-2 (planned: bonus, only after the core gate)
 - B-3 (planned: bonus, only after the core gate)
+- B-4 (planned: bonus, only after the core gate): an LLM judge of the copy's Turkish
+  grammar and fluency for the eval (the user's request, 2026-12-01)

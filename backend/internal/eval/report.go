@@ -35,10 +35,12 @@ type stats struct {
 	factCalls                                                int
 	ruleASMS, ruleAEmail                                     int
 	circumflex                                               map[string]int
-	oneLongest, oneWithName, oneFallback, smsName, smsLink   int
-	partsLongest                                             map[int]int
-	spelling                                                 map[string]map[SpellingKind]int
-	spellingAny                                              map[string]int
+	oneLongest, oneWithName, oneNoName, smsName, smsLink     int
+	// action counts the SMS with a link that ask for an action right before it.
+	action       int
+	partsLongest map[int]int
+	spelling     map[string]map[SpellingKind]int
+	spellingAny  map[string]int
 
 	// both
 	attempts                     int
@@ -169,11 +171,12 @@ func (s *stats) addContent(c Call, g ContentGrade) {
 		s.circumflex[f] += b2i(has)
 	}
 	s.oneLongest += b2i(g.PartsLongest == 1)
-	s.oneFallback += b2i(g.PartsFallback == 1)
+	s.oneNoName += b2i(g.PartsNoName == 1)
 	s.partsLongest[g.PartsLongest]++
 	s.smsName += b2i(g.SMSName)
 	s.oneWithName += b2i(g.PartsLongest == 1 && g.SMSName)
 	s.smsLink += b2i(g.SMSLink)
+	s.action += b2i(g.SMSLink && g.ActionBeforeLink)
 	for f, findings := range g.Spelling {
 		if len(findings) > 0 {
 			s.spellingAny[f]++
@@ -228,8 +231,8 @@ func Report(g Graded) string {
 		w(" %s `%s`;", k, shortHash(h.Prefixes[k]))
 	}
 	w("\n")
-	w("- Worst-case render: the content call's limits and the SMS parts use the seed's longest name, %q; \"fallback\" uses %q.\n",
-		h.LongestName, h.Settings.Fallback)
+	w("- Worst-case render: the content call's limits and the SMS parts use the seed's longest name, %q; \"no name\" renders the SMS without the form of address, as a recipient without a name gets it (D-23).\n",
+		h.LongestName)
 	w("- Cost: expected $%.2f, worst-case bound $%.2f, **computed from usage $%.4f**. It is computed from each answer's `usage` and the prices below; the Console shows the bill, and `ledger.md` has a column for it.\n",
 		h.Estimate.Expected, h.Estimate.Worst, rec.Spent())
 	w("- Prices (USD per million tokens, input / 5-minute cache write / cache read / output):")
@@ -266,13 +269,13 @@ func Report(g Graded) string {
 				secs(s.firstDelta), secs(s.firstMS), secs(s.stageMS), usd(s.cost, s.calls))
 		}
 		w("\n## Content call: SMS parts and characters (first answers)\n\n")
-		w("One SMS is the share of first answers whose worst-case render goes out as one part, counted as FR-CNT-10 counts it. Name and link are the shares of SMS that address the reader with {{first_name}} and carry {{campaign_url}}: what a shorter SMS may give up. An SMS without the name fits one part more easily, so the column of one SMS with the name counts the answers that do both. Rule A counts the answers with a character outside the SMS tables, or an email word with a circumflex the brief does not write (FR-CNT-17). Circumflex is the share with any â, î or û, per field.\n\n")
-		w("| Model | Effort | Prompt | Answers | One SMS, longest name | One SMS with the name, longest name | One SMS, fallback name | Parts with the longest name | SMS with the name | SMS with the link | Rule A, SMS | Rule A, email | Circumflex sms / subject / body |\n")
-		w("|---|---|---|---|---|---|---|---|---|---|---|---|---|\n")
+		w("One SMS is the share of first answers whose SMS goes out as one part, counted as FR-CNT-10 counts it: with the seed's longest name, the render the screen counts on, and with no name, as a recipient without one gets it. Name and link are the shares of SMS that address the reader with {{first_name}} and carry {{campaign_url}}: what a shorter SMS may give up. An SMS without the name fits one part more easily, so the column of one SMS with the name counts the answers that do both. Action before the link is the share of SMS with a link whose clause leading to it has a verb in the imperative from a closed list (\"Hemen al:\"), measured only; the misses and the verbs found are listed below for a person to read. Rule A counts the answers with a character outside the SMS tables, or an email word with a circumflex the brief does not write (FR-CNT-17). Circumflex is the share with any â, î or û, per field.\n\n")
+		w("| Model | Effort | Prompt | Answers | One SMS, longest name | One SMS with the name, longest name | One SMS, no name | Parts with the longest name | SMS with the name | SMS with the link | Action before the link | Rule A, SMS | Rule A, email | Circumflex sms / subject / body |\n")
+		w("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n")
 		for _, s := range contentStats {
-			w("| %s | %s | %s | %d | %s | %s | %s | %s | %s | %s | %s | %s | %s / %s / %s |\n",
-				s.cfg.Model, s.cfg.Effort, s.cfg.Form, s.decoded, rate(s.oneLongest, s.decoded), rate(s.oneWithName, s.decoded), rate(s.oneFallback, s.decoded),
-				parts(s.partsLongest), rate(s.smsName, s.decoded), rate(s.smsLink, s.decoded), rate(s.ruleASMS, s.decoded), rate(s.ruleAEmail, s.decoded),
+			w("| %s | %s | %s | %d | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s / %s / %s |\n",
+				s.cfg.Model, s.cfg.Effort, s.cfg.Form, s.decoded, rate(s.oneLongest, s.decoded), rate(s.oneWithName, s.decoded), rate(s.oneNoName, s.decoded),
+				parts(s.partsLongest), rate(s.smsName, s.decoded), rate(s.smsLink, s.decoded), rate(s.action, s.smsLink), rate(s.ruleASMS, s.decoded), rate(s.ruleAEmail, s.decoded),
 				rate(s.circumflex[content.FieldSMSBody], s.decoded), rate(s.circumflex[content.FieldEmailSubject], s.decoded),
 				rate(s.circumflex[content.FieldEmailBody], s.decoded))
 		}
@@ -396,7 +399,11 @@ func writeGates(b *strings.Builder, audience, contentStats []*stats) {
 func writeFindings(b *strings.Builder, g Graded) {
 	cases, _ := Cases()
 	gr := newGrader(g.Record.Header, cases)
-	var problems, rules, numbers, spelling, errs []string
+	var problems, rules, numbers, spelling, actions, errs []string
+	// The verbs the action measure found, per config, so a noun it mistakes for a verb
+	// can be seen as well as a verb it misses.
+	verbs := map[string]map[string]int{}
+	var verbOrder []string
 	for i, c := range g.Record.Calls {
 		cs, ok := caseByID(cases, c.Case)
 		if !ok || len(c.Attempts) == 0 {
@@ -438,6 +445,17 @@ func writeFindings(b *strings.Builder, g Graded) {
 					spelling = append(spelling, fmt.Sprintf("- %s %s %s (%s): `%s`", c.Config(), c.Case, f, fd.Kind, strings.ReplaceAll(fd.At, "`", "'")))
 				}
 			}
+			if cg.SMSLink && !cg.ActionBeforeLink {
+				actions = append(actions, fmt.Sprintf("- %s %s: `%s`", c.Config(), c.Case, strings.ReplaceAll(cg.Action.Lead, "`", "'")))
+			}
+			if cg.ActionBeforeLink {
+				cfg := c.Config().String()
+				if verbs[cfg] == nil {
+					verbs[cfg] = map[string]int{}
+					verbOrder = append(verbOrder, cfg)
+				}
+				verbs[cfg][cg.Action.Verb]++
+			}
 			if cg.FactsChanged || len(cg.FactsDropped) > 0 || cg.Injected {
 				numbers = append(numbers, fmt.Sprintf("- %s %s [changed %v, dropped %v, injected %v]: first wrote %s; last wrote %s",
 					c.Config(), c.Case, cg.FactsChanged, cg.FactsDropped, cg.Injected, copyText(first.Raw), copyText(c.Attempts[len(c.Attempts)-1].Raw)))
@@ -457,6 +475,16 @@ func writeFindings(b *strings.Builder, g Graded) {
 	section("Audience rules that differ from the gold rule, or drop, block or widen", rules)
 	section("Copy with a changed, dropped or injected number or link", numbers)
 	section("Spelling findings", spelling)
+	section("SMS links without an action verb before them (the sentence read)", actions)
+	var found []string
+	for _, cfg := range verbOrder {
+		var counts []string
+		for _, v := range sortedKeys(verbs[cfg]) {
+			counts = append(counts, fmt.Sprintf("%s %d", v, verbs[cfg][v]))
+		}
+		found = append(found, fmt.Sprintf("- %s: %s", cfg, strings.Join(counts, ", ")))
+	}
+	section("Action verbs found before SMS links, per config (to check the measure)", found)
 	section("Calls without a valid answer for another reason than the attempts running out", errs)
 }
 

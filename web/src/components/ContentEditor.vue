@@ -27,7 +27,7 @@
 //
 // Screen readers hear state changes from a polite live region: an attempt starting, a
 // field complete, a rejected answer, the checked copy. Never the deltas or the timer.
-import { computed, shallowRef } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 import {
   CONTENT_FIELDS,
   fieldText,
@@ -71,6 +71,8 @@ const emit = defineEmits<{
   reload: []
   /** The edit the approval asked for was used; the page drops it. */
   openSpent: []
+  /** Messages are shown: edited or not; null when none are. */
+  origin: [edited: boolean | null]
 }>()
 
 const LABELS: Record<ContentField, string> = {
@@ -346,6 +348,14 @@ const conflict = shallowRef('')
 
 const isEdited = computed(() => justEdited.value || (edited && !(state.value.kind === 'validated')))
 
+// The page puts "Yapay zekâ ile hazırlandı" beside its title while messages are shown
+// (ContentOrigin): whether they were edited, or null when there are none.
+watch(
+  () => (texts.value && renderContext.value ? isEdited.value : null),
+  (origin) => emit('origin', origin),
+  { immediate: true },
+)
+
 /** Shows the campaign's copy as it is now: after a saved edit, or another tab's. */
 function showCopy(campaign: Campaign, note: string) {
   const rc = renderContext.value
@@ -488,7 +498,6 @@ const attemptsNote = computed(() => {
       :texts="texts"
       :render-context="renderContext"
       :mode="mode"
-      :edited="isEdited"
       :edit="
         validated && current
           ? { campaignId, copy: current.content, contentHash: current.hash }
@@ -561,7 +570,7 @@ const attemptsNote = computed(() => {
 
 .content-loading-message {
   display: grid;
-  gap: var(--space-2);
+  gap: var(--space-3);
 }
 
 .content-status {

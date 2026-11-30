@@ -1,5 +1,5 @@
 {
-  "about": "Shared by internal/content (Go) and useLimits.ts (vitest), FR-CNT-10. sms: a text as sent, its encoding, its length in septets (gsm7, gsm7_turkish) or UTF-16 code units (ucs2) and its parts; a text is either text or pieces, each piece repeated times. screen: a copy rendered for the worst-case name with the short link and the default footer, as the SMS counter on the screen counts it. Expected values come from the tables of 3GPP TS 23.038 (6.2.1, 6.2.1.1, A.2.1), not from either implementation.",
+  "about": "Shared by internal/content (Go) and useLimits.ts (vitest), FR-CNT-10. sms: a text as sent, its encoding, its length in septets (gsm7, gsm7_turkish) or UTF-16 code units (ucs2) and its parts; a text is either text or pieces, each piece repeated times. screen: a copy rendered with the short link and the default footer for the audience's longest name and for a recipient without a name (D-23), as the SMS counter on the screen counts it: the longer length, and the encoding, units and parts of the render that costs more parts; longest_parts is what the screen says for the longest name (En uzun isimle N SMS), or for everyone when the audience has no names. Expected values come from the tables of 3GPP TS 23.038 (6.2.1, 6.2.1.1, A.2.1), not from either implementation.",
   "sms": [
     { "name": "empty text has no part", "text": "", "encoding": "gsm7", "units": 0, "parts": 0 },
     {
@@ -209,7 +209,6 @@
   "screen": {
     "render_context": {
       "longest_name": "",
-      "fallback": "Değerli müşterimiz",
       "sms_link": "http://localhost:8080/r/xxxxxxxx",
       "email_link": "",
       "sms_footer": "\nRET:ORNEK->0000 MERSIS:0000000000000000",
@@ -217,40 +216,54 @@
     },
     "cases": [
       {
-        "name": "demo copy of the CASE brief, İstanbul audience with the 30-rune name",
+        "name": "copy for the İstanbul audience with the seed's 30-rune name",
         "longest_name": "Şükriye Gülçiçek Ayşegül Özlem",
         "copy": "{{first_name}}, sepetindeki ürünler seni bekliyor, %30 indirim: {{campaign_url}}",
         "length": 152,
         "encoding": "gsm7_turkish",
         "units": 156,
-        "parts": 2
+        "parts": 2,
+        "longest_parts": 2
       },
       {
-        "name": "demo copy of the CASE brief, the fallback name is the longest",
-        "longest_name": "Muhammed Emin",
-        "copy": "{{first_name}}, sepetindeki ürünler seni bekliyor, %30 indirim: {{campaign_url}}",
-        "length": 140,
+        "name": "a recipient without a name costs more: the capital İ moves the SMS to the Turkish table",
+        "longest_name": "Ali",
+        "copy": "{{first_name}}, indirim seni bekliyor! Sepetinde bu hafta %30 indirim var, kargo bedava. Hemen al: {{campaign_url}}",
+        "length": 160,
         "encoding": "gsm7_turkish",
-        "units": 142,
-        "parts": 1
+        "units": 156,
+        "parts": 2,
+        "longest_parts": 1
+      },
+      {
+        "name": "an audience without names",
+        "longest_name": "",
+        "copy": "{{first_name}}, sepetinde %30 indirim seni bekliyor. Hemen al: {{campaign_url}}",
+        "length": 119,
+        "encoding": "gsm7",
+        "units": 119,
+        "parts": 1,
+        "longest_parts": 1
       },
       {
         "name": "copy with many Turkish letters",
         "longest_name": "Ayşe",
         "copy": "{{first_name}}, kışlık ürünlerde %30 indirim başladı, kaçırma: {{campaign_url}}",
-        "length": 139,
+        "length": 125,
         "encoding": "gsm7_turkish",
-        "units": 148,
-        "parts": 1
+        "units": 133,
+        "parts": 1,
+        "longest_parts": 1
       },
       {
         "name": "one circumflex turns the whole SMS into UCS-2",
         "longest_name": "Ayşe",
         "copy": "{{first_name}}, hâlâ karar veremedin mi? Sepetindekilerde %30 indirim: {{campaign_url}}",
-        "length": 147,
+        "length": 133,
         "encoding": "ucs2",
-        "units": 147,
-        "parts": 3
+        "units": 133,
+        "parts": 2,
+        "longest_parts": 2
       }
     ]
   }
