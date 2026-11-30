@@ -12,7 +12,8 @@ import UiIcon from './UiIcon.vue'
 //   readers, so it never looks like a tab that can be opened.
 // The names are at body size so they read at a glance (the user's rule after slice 2).
 // On a phone the five names do not fit: the bars stay, and one line under them says
-// where the marketer is and what comes next.
+// which step of how many and what comes next; the page title right below names the
+// step, so the line does not repeat it.
 export interface Step {
   name: string
   state: 'done' | 'current' | 'upcoming'
@@ -27,7 +28,7 @@ const caption = computed(() => {
     return ''
   }
   const next = steps[index + 1]
-  const where = `Adım ${index + 1}/${steps.length}: ${steps[index]?.name}`
+  const where = `Adım ${index + 1}/${steps.length}`
   return next ? `${where}, sonra ${next.name}` : where
 })
 </script>

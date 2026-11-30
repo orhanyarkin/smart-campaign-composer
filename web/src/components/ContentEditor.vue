@@ -153,7 +153,7 @@ const statusLabel = computed(() => {
     return ''
   }
   if (s.problems.length > 0) {
-    return 'Metin kurallara uymadı, Claude yeniden yazıyor'
+    return 'Mesajlar kurallara uymadı, Claude yeniden yazıyor'
   }
   return s.attempt > 1 ? 'Claude mesajları yeniden yazıyor' : 'Claude mesajları yazıyor'
 })
@@ -183,7 +183,7 @@ const announcement = computed(() => {
   switch (s.kind) {
     case 'running': {
       if (s.problems.length > 0) {
-        return 'Metin kurallara uymadı, Claude yeniden yazıyor.'
+        return 'Mesajlar kurallara uymadı, Claude yeniden yazıyor.'
       }
       const start =
         s.attempt > 1 ? 'Claude mesajları yeniden yazıyor.' : 'Claude mesajları yazıyor.'
@@ -214,7 +214,7 @@ function failure(code: FailureCode, message: string): Failure {
   switch (code) {
     case 'generation_failed':
       return {
-        title: 'Claude 3 denemede kurallara uyan bir metin yazamadı.',
+        title: 'Claude 3 denemede kurallara uyan mesajlar yazamadı.',
         body: `${nothingSaved} Son denemede şunlar kurallara uymuyordu:`,
         primary: 'retry',
         secondary: 'editBrief',
@@ -361,7 +361,7 @@ const sms = computed(() => {
           : "Metinde SMS'in desteklemediği bir karakter olduğu için her SMS'e en fazla 70 karakter sığıyor."
   return {
     parts: p.parts,
-    sentence: `${number.format(p.parts)} SMS olarak gidecek.`,
+    sentence: `En uzun isimle ${number.format(p.parts)} SMS olarak gidecek.`,
     length: `En uzun isimle ${number.format(length)} karakter, sınır ${number.format(LIMITS['sms.body'])}.`,
     why,
   }
@@ -383,7 +383,7 @@ const email = computed(() => {
 
 const attemptsNote = computed(() => {
   const s = state.value
-  return s.kind === 'validated' ? `${s.attempts}. denemede, kaydedildi.` : 'Kaydedildi.'
+  return s.kind === 'validated' ? `${s.attempts}. denemede geçti ve kaydedildi.` : 'Kaydedildi.'
 })
 </script>
 
@@ -391,15 +391,29 @@ const attemptsNote = computed(() => {
   <div class="content-editor">
     <p class="visually-hidden" aria-live="polite">{{ announcement }}</p>
 
-    <div v-if="running || validated" class="content-status">
-      <template v-if="running">
-        <UiStatus tone="info">{{ statusLabel }}</UiStatus>
-        <span class="t-sm t-num t-muted">{{ progress }}</span>
-      </template>
-      <template v-else>
-        <UiStatus tone="success">Kontrolden geçti</UiStatus>
-        <span class="t-sm t-muted">{{ attemptsNote }}</span>
-      </template>
+    <!-- "İptal" sits on the status line, where it does not move while the messages
+         grow below it (ui-taste "Hierarchy, spacing and alignment"). -->
+    <div v-if="running || validated" class="content-status-block">
+      <div class="content-status">
+        <template v-if="running">
+          <UiStatus tone="info">{{ statusLabel }}</UiStatus>
+          <span class="t-sm t-num t-muted">{{ progress }}</span>
+          <UiButton class="content-cancel" @click="cancel">İptal</UiButton>
+        </template>
+        <template v-else>
+          <UiStatus tone="success">Kontrolden geçti</UiStatus>
+          <span class="t-sm t-muted">{{ attemptsNote }}</span>
+        </template>
+      </div>
+      <UiDetails v-if="validated" summary="Neler kontrol edildi?">
+        <ul class="content-checks">
+          <li>Karakter sınırları, en uzun isim, bağlantı ve yasal metin dahil.</li>
+          <li>Brief'te olmayan bir oran, tutar ya da tarih yazılmadığı.</li>
+          <li>Kendi yazdığı bir bağlantı ya da adres olmadığı; bağlantıyı uygulama ekler.</li>
+          <li>SMS sayısını artıran karakterler (emoji, şapkalı harf) olmadığı.</li>
+          <li>İsmin yalnızca hitap olarak kullanıldığı.</li>
+        </ul>
+      </UiDetails>
     </div>
 
     <p v-if="loading" class="t-sm t-muted">Kayıtlı mesajlar yükleniyor…</p>
@@ -435,15 +449,18 @@ const attemptsNote = computed(() => {
     </UiBanner>
 
     <template v-if="preview">
-      <p class="t-sm t-muted content-legend">
+      <!-- The legend explains the marks of usable copy; a rejected draft says what it is
+           in words instead, so muted text keeps one meaning (added by the app). -->
+      <p v-if="!rejected" class="t-sm t-muted content-legend">
         {{ recipient }} Altı çizili yerler kişiye göre değişir, gri metin otomatik eklenir.
       </p>
 
       <section class="content-message" aria-label="SMS">
         <div class="content-message-head">
           <h2 class="t-h2">SMS</h2>
+          <p v-if="rejected" class="t-sm t-muted">Bu taslak kullanılmayacak.</p>
           <p
-            v-if="sms"
+            v-else-if="sms"
             class="t-sm t-num"
             :class="sms.parts > 1 ? 'content-cost' : 't-muted'"
             data-testid="sms-parts"
@@ -452,7 +469,7 @@ const attemptsNote = computed(() => {
           </p>
         </div>
         <ContentPreview :body="preview.sms" :dimmed="rejected" />
-        <UiDetails v-if="sms">
+        <UiDetails v-if="sms" summary="SMS ayrıntıları">
           <p class="t-num">{{ sms.length }}</p>
           <p v-if="sms.why">{{ sms.why }} Daha kısa isimli kişilere daha az SMS gidebilir.</p>
           <p>Bağlantı ve yasal metin otomatik eklenir ve sayıma dahildir.</p>
@@ -462,6 +479,7 @@ const attemptsNote = computed(() => {
       <section class="content-message" aria-label="E-posta">
         <div class="content-message-head">
           <h2 class="t-h2">E-posta</h2>
+          <p v-if="rejected" class="t-sm t-muted">Bu taslak kullanılmayacak.</p>
         </div>
         <ContentPreview
           :subject="preview.subject"
@@ -469,40 +487,35 @@ const attemptsNote = computed(() => {
           :dimmed="rejected"
           :reserve="running"
         />
-        <UiDetails v-if="email">
+        <UiDetails v-if="email" summary="E-posta ayrıntıları">
           <p class="t-num">{{ email.subject }}</p>
           <p class="t-num">{{ email.body }}</p>
         </UiDetails>
       </section>
-
-      <UiDetails v-if="validated" summary="Neler kontrol edildi?">
-        <ul class="content-checks">
-          <li>Karakter sınırları, en uzun isim, bağlantı ve yasal metin dahil.</li>
-          <li>Brief'te olmayan bir oran, tutar ya da tarih yazılmadığı.</li>
-          <li>Kendi yazdığı bir bağlantı ya da adres olmadığı; bağlantıyı uygulama ekler.</li>
-          <li>SMS sayısını artıran karakterler (emoji, şapkalı harf) olmadığı.</li>
-          <li>İsmin yalnızca hitap olarak kullanıldığı.</li>
-        </ul>
-      </UiDetails>
     </template>
 
-    <div class="content-actions">
-      <UiButton v-if="running" @click="cancel">İptal</UiButton>
-      <template v-else-if="fail">
-        <UiButton variant="primary" @click="act(fail.primary)">{{
-          ACTION_LABELS[fail.primary]
+    <div v-if="!running" class="content-actions-block">
+      <div class="content-actions">
+        <template v-if="fail">
+          <UiButton variant="primary" @click="act(fail.primary)">{{
+            ACTION_LABELS[fail.primary]
+          }}</UiButton>
+          <UiButton v-if="fail.secondary" @click="act(fail.secondary)">{{
+            ACTION_LABELS[fail.secondary]
+          }}</UiButton>
+        </template>
+        <template v-else-if="validated">
+          <UiButton variant="primary" @click="emit('approve')">Onaya geç</UiButton>
+          <UiButton icon="refresh-cw" @click="generate">Yeniden üret</UiButton>
+        </template>
+        <UiButton v-else-if="!loading" variant="primary" @click="generate">{{
+          state.kind === 'idle' ? 'Mesajları üret' : 'Yeniden üret'
         }}</UiButton>
-        <UiButton v-if="fail.secondary" @click="act(fail.secondary)">{{
-          ACTION_LABELS[fail.secondary]
-        }}</UiButton>
-      </template>
-      <template v-else-if="validated">
-        <UiButton variant="primary" @click="emit('approve')">Onaya geç</UiButton>
-        <UiButton icon="refresh-cw" @click="generate">Yeniden üret</UiButton>
-      </template>
-      <UiButton v-else-if="!loading" variant="primary" @click="generate">{{
-        state.kind === 'idle' ? 'Mesajları üret' : 'Yeniden üret'
-      }}</UiButton>
+      </div>
+      <!-- A new run clears the saved copy at once (A-26), so a failed one leaves none. -->
+      <p v-if="validated" class="t-sm t-muted content-warning">
+        Yeniden üretirseniz kayıtlı mesajlar silinir; yenileri kontrolden geçmezse mesaj kalmaz.
+      </p>
     </div>
   </div>
 </template>
@@ -513,6 +526,12 @@ const attemptsNote = computed(() => {
   gap: var(--space-8);
 }
 
+.content-status-block,
+.content-actions-block {
+  display: grid;
+  gap: var(--space-2);
+}
+
 .content-status {
   align-items: baseline;
   display: flex;
@@ -521,7 +540,8 @@ const attemptsNote = computed(() => {
 }
 
 .content-intro,
-.content-legend {
+.content-legend,
+.content-warning {
   max-width: var(--measure);
 }
 

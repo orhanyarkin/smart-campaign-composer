@@ -51,6 +51,6 @@ it('UiSteps shows progress: a link back, the current step, and closed later step
   // The phone's one line says where the marketer is and what comes next; the list
   // already says it to screen readers, so the line is hidden from them.
   const caption = wrapper.get('.ui-steps-caption')
-  expect(caption.text()).toBe('Adım 2/5: Kitle, sonra Mesajlar')
+  expect(caption.text()).toBe('Adım 2/5, sonra Mesajlar')
   expect(caption.attributes('aria-hidden')).toBe('true')
 })

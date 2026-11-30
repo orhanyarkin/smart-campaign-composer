@@ -52,8 +52,8 @@ const describedBy = computed(
       :aria-describedby="describedBy"
       :aria-invalid="error ? 'true' : undefined"
     />
-    <p v-if="hint" :id="hintId" class="t-sm t-muted">{{ hint }}</p>
     <p v-if="error" :id="errorId" class="ui-field-error t-sm">{{ error }}</p>
+    <p v-if="hint" :id="hintId" class="t-sm t-muted">{{ hint }}</p>
   </div>
 </template>
 

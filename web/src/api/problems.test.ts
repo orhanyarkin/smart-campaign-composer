@@ -24,5 +24,5 @@ it('every content problem code has a sentence written for the marketer', () => {
   )
   // The same problem twice is said once.
   const p = { field: 'sms.body', code: 'too_long', message: 'x' }
-  expect(problemSentences([p, p])).toEqual(['SMS karakter sınırını aşıyordu.'])
+  expect(problemSentences([p, p])).toEqual(['SMS 160 karakteri aşıyordu.'])
 })

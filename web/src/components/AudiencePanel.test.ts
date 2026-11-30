@@ -222,7 +222,9 @@ it('AudiencePanel shows the stored rule after a reload', async () => {
   }
   const fetchMock = vi.fn(() => Promise.resolve(jsonResponse(stored)))
   vi.stubGlobal('fetch', fetchMock)
-  mounted = mount(AudiencePanel, { props: { campaignId: 'c1', stageSeconds: 180, hasRule: true } })
+  mounted = mount(AudiencePanel, {
+    props: { campaignId: 'c1', stageSeconds: 180, hasRule: true, hasContent: true },
+  })
   await flushPromises()
 
   // It asks for the stored rule, not for a new run, and shows it as the last run did.
@@ -235,4 +237,8 @@ it('AudiencePanel shows the stored rule after a reload', async () => {
   expect(mounted.text()).toContain('Kayıtlı kural, şimdi yeniden sayıldı.')
   expect(mounted.text()).not.toContain('denemede kontrolden geçti')
   expect(button(mounted, 'Kitleyi yeniden çıkar').exists()).toBe(true)
+  // A new audience clears the saved messages, and the screen says so before the click.
+  expect(mounted.get('.audience-warning').text()).toBe(
+    'Kitleyi yeniden çıkarırsanız kayıtlı mesajlar silinir.',
+  )
 })

@@ -152,9 +152,17 @@ const title = computed(() => {
 const editLoss = computed(() => {
   const c = campaign.value
   if (!c || c.status === 'draft') {
-    return ''
+    return null
   }
-  return c.content ? 'Kaydederseniz kitle ve mesajlar silinir.' : 'Kaydederseniz kitle silinir.'
+  return c.content
+    ? {
+        title: 'Kaydederseniz kitle ve mesajlar silinir.',
+        then: 'Sonra kitleyi yeniden çıkarmanız ve mesajları yeniden üretmeniz gerekir.',
+      }
+    : {
+        title: 'Kaydederseniz kitle silinir.',
+        then: 'Sonra kitleyi yeniden çıkarmanız gerekir.',
+      }
 })
 
 const steps = computed<Step[]>(() => {
@@ -167,11 +175,15 @@ const steps = computed<Step[]>(() => {
     { name: 'Brief', state: open ? 'done' : 'current' },
     {
       name: 'Kitle',
-      state: at('audience') ? 'current' : audienceDone && !editing.value ? 'done' : 'upcoming',
+      state: at('audience') ? 'current' : audienceDone ? 'done' : 'upcoming',
     },
     {
       name: 'Mesajlar',
-      state: at('content') ? 'current' : contentDone && at('approval') ? 'done' : 'upcoming',
+      state: at('content')
+        ? 'current'
+        : contentDone && (at('approval') || editing.value)
+          ? 'done'
+          : 'upcoming',
     },
     { name: 'Onay', state: at('approval') ? 'current' : 'upcoming' },
     { name: 'Gönderim', state: 'upcoming' },
@@ -202,14 +214,14 @@ const longBrief = computed(() => runeCount(campaign.value?.brief ?? '') > 90)
       >
         <template #meta>{{ number.format(runes) }} / {{ number.format(MAX_BRIEF_RUNES) }}</template>
       </UiField>
-      <UiBanner v-if="editLoss" tone="warning" :title="editLoss">
-        <p>Kampanya taslağa döner; kitleyi ve mesajları yeniden çıkarmanız gerekir.</p>
+      <UiBanner v-if="editLoss" tone="warning" :title="editLoss.title">
+        <p>{{ editLoss.then }}</p>
       </UiBanner>
       <div class="campaign-actions">
         <UiButton type="submit" variant="primary" :disabled="saving">
           {{ campaign ? "Brief'i kaydet" : 'Kaydet ve kitleye geç' }}
         </UiButton>
-        <UiButton v-if="campaign" variant="ghost" @click="editing = false">Vazgeç</UiButton>
+        <UiButton v-if="campaign" @click="editing = false">Vazgeç</UiButton>
       </div>
     </form>
 
@@ -237,7 +249,7 @@ const longBrief = computed(() => runeCount(campaign.value?.brief ?? '') > 90)
         </UiSection>
         <UiSection v-if="step !== 'audience' && campaign.status !== 'draft'" title="Kitle" quiet>
           <template #actions>
-            <UiButton variant="link" @click="step = 'audience'">Düzenle</UiButton>
+            <UiButton variant="link" @click="step = 'audience'">Kitleye dön</UiButton>
           </template>
           <AudienceSummary
             :key="`${campaign.brief_revision}-${audienceRun}`"
@@ -253,6 +265,7 @@ const longBrief = computed(() => runeCount(campaign.value?.brief ?? '') > 90)
           :campaign-id="campaign.id"
           :stage-seconds="campaign.audience_stage_seconds"
           :has-rule="campaign.rule !== null"
+          :has-content="campaign.content !== null"
           @updated="(c) => ((campaign = c), audienceRun++)"
           @edit-brief="startEditing"
           @next="step = 'content'"
@@ -270,7 +283,8 @@ const longBrief = computed(() => runeCount(campaign.value?.brief ?? '') > 90)
         />
         <template v-else>
           <p class="t-body campaign-note">
-            Mesajlar kontrolden geçti ve kaydedildi. Onay adımı henüz hazır değil.
+            Mesajlar kontrolden geçti ve kaydedildi. Onay adımı henüz hazır değil; hiçbir şey
+            onaylanmadı ve gönderilmedi.
           </p>
           <div class="campaign-actions">
             <UiButton @click="step = 'content'">Mesajlara dön</UiButton>

@@ -48,7 +48,7 @@ test('marketer runs sample brief to completed dashboard', async ({ page }) => {
   await page.getByRole('button', { name: 'Mesajları üret' }).click()
   await expect(page.getByText('Claude mesajları yazıyor', { exact: true })).toBeVisible()
   await expectSampleContent(page)
-  await expect(page.getByText('1. denemede, kaydedildi.')).toBeVisible()
+  await expect(page.getByText('1. denemede geçti ve kaydedildi.')).toBeVisible()
 
   // A reload shows the stored copy again, without another LLM run.
   await page.reload()
@@ -65,7 +65,7 @@ async function expectSampleContent(page: Page) {
   await expect(sms).toContainText('Şükriye Gülçiçek Ayşegül Özlem, ')
   await expect(sms).toContainText('%30 indirim')
   await expect(sms).not.toContainText('{{')
-  await expect(sms.getByTestId('sms-parts')).toHaveText('2 SMS olarak gidecek.')
+  await expect(sms.getByTestId('sms-parts')).toHaveText('En uzun isimle 2 SMS olarak gidecek.')
   await expect(page.getByText('Kontrolden geçti', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Onaya geç' })).toBeEnabled()
 }

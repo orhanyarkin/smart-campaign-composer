@@ -40,8 +40,8 @@ copy) is the main thing on the page; numbers support it and line up.
   column on the left holds the brief (from the content step on, also a short audience
   summary); the wide column on the right holds the current step's work. The content
   step stacks SMS above email. On a phone the columns stack, brief first, but the
-  reference is compact: the brief in two lines with "Tamamını göster", the audience in
-  one, so the work starts on the first screen (D-11).
+  reference is compact: the brief in two lines with "Tamamını göster", the audience as
+  its counts alone, so the work starts on the first screen (D-11).
 - **The page title names the step.** The `h1` is the step ("Kitle", "Mesajlar"),
   above both columns; the work column has no second heading that repeats it.
 - **No cards.** Space and hierarchy separate the parts; a hairline only where a list needs
@@ -225,7 +225,9 @@ voice and what an SMS costs, not encodings, APIs or prompts (the user's rule aft
 - **Say what it means for them.** A number carries the meaning they care about: "2 SMS
   olarak gidecek", not "2 SMS parçası: Türkçe GSM-7 ile 156 birim". A number that
   looks fine but is not (152 of 160 characters, sent as two messages) is a lie; lead
-  with what it costs.
+  with what it costs. A number measured on one recipient says whom, in the same
+  sentence ("En uzun isimle 2 SMS olarak gidecek."), and never claims more than was
+  measured (no total the check did not count).
 - **No internal words** on screen, details included: backend, API, model, prompt,
   JSON, validator, şablon, değişken, encoding names (GSM-7, Unicode, UCS-2), birim,
   parça, "Deneme 1/3", "0:01 / 3:00", stage, token, a zone id such as
@@ -248,10 +250,16 @@ voice and what an SMS costs, not encodings, APIs or prompts (the user's rule aft
   100 arası", never "1-100"; durations in words ("12 sn", "en fazla 3 dakika").
 - **The status says this moment.** "Claude yazıyor" while text arrives, "Kontrolden
   geçti" once the backend has passed it. A status ahead of or behind reality misleads.
-- **A destructive action names what it destroys before it happens**, as a warning
-  banner next to the button ("Kaydederseniz kitle ve mesajlar silinir.").
+- **A destructive action names what it destroys before it happens**, next to its
+  button: a warning banner when the screen is that action (the brief edit form:
+  "Kaydederseniz kitle ve mesajlar silinir."), one muted line under the buttons when it
+  is a secondary action beside the main one ("Yeniden üretirseniz kayıtlı mesajlar
+  silinir; ..."). A step that is being redone keeps its finished steps finished until
+  the save.
 - **An action that is locked says why** in one line next to it, or is not shown while
   it cannot open on this screen.
+- **A link says where it goes.** "Düzenle" changes the thing beside it; going back to a
+  step is "Kitleye dön".
 
 ## Primary and secondary information
 - The first screen at each width holds what the marketer reads, decides or does here,
@@ -259,6 +267,9 @@ voice and what an SMS costs, not encodings, APIs or prompts (the user's rule aft
 - Process and trust details (attempts, elapsed time, what was checked, how a count was
   made, the time window) are kept, because they show the work was checked, but they
   are secondary: one muted line, or `UiDetails` ("Ayrıntılar"), closed by default.
+  When a screen has more than one, each names what it holds ("SMS ayrıntıları"), and
+  one that explains a status sits under that status.
+- In a form, an error sits right under its field, above the hint.
 - A message is shown as the customer gets it: the name rendered with the audience's
   longest name (every count on the screen refers to it, and the screen says so), the
   link and the legal footer included, and what the app adds (name, link, footer)
@@ -270,7 +281,8 @@ voice and what an SMS costs, not encodings, APIs or prompts (the user's rule aft
   label, a link-style action), text at `--font-size-sm`.
 - **Steps are readable.** `UiSteps` names are at body size. The current step is the
   only accented one; finished steps are quiet with a check; later steps are muted and
-  dashed. On a phone the bars stay and one line says "Adım 3/5: Mesajlar, sonra Onay".
+  dashed. On a phone the bars stay and one line says "Adım 3/5, sonra Onay"; the title
+  right below names the step, so the line does not repeat it.
 - **Spacing by relation**, the same gap for the same relation everywhere:
 
   | Relation | Gap |
@@ -286,6 +298,13 @@ voice and what an SMS costs, not encodings, APIs or prompts (the user's rule aft
 - **Icons sit on the text's line.** An icon next to words (a status, a step, a banner)
   is centred on the line and the row aligns on the words' baseline, never on the
   icon's edge. `UiStatus` and `UiSteps` do this; a view never adjusts it with a margin.
+- **What the marketer may need while something runs stays still.** "İptal" sits on the
+  status line, not under content that grows; a box that fills while text streams has
+  its height from the start, the added link and footer included.
+- **One look, one meaning.** Muted text inside a message box means the app added it
+  (the legal footer). A draft that will not be used says so in words beside its box
+  ("Bu taslak kullanılmayacak."), and the legend that explains the marks is hidden
+  while there is no usable copy.
 
 ## Screenshot checklist
 Score pass or fail, with the fix for every fail. Do not ship with a fail.

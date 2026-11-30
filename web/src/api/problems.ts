@@ -5,6 +5,7 @@
 // are the backend's content.Codes; src/testdata/problem_codes.json lists them for both
 // sides' tests.
 
+import { LIMITS } from '../composables/useLimits'
 import type { ContentField } from './campaigns'
 
 export interface FieldProblem {
@@ -24,8 +25,13 @@ function fieldName(field: string): string {
   return field in FIELD_NAMES ? FIELD_NAMES[field as ContentField] : 'Metin'
 }
 
-/** One sentence per code; `f` is the field's name ("SMS", "E-posta konusu"). */
-export const PROBLEM_SENTENCES: Record<string, (f: string) => string> = {
+const number = new Intl.NumberFormat('tr-TR')
+
+/**
+ * One sentence per code; `f` is the field's name ("SMS", "E-posta konusu"), `field` its
+ * path, for the limit a field went over.
+ */
+export const PROBLEM_SENTENCES: Record<string, (f: string, field: string) => string> = {
   shape: () => "Claude'un yanıtı beklenen biçimde değildi.",
   empty: (f) => `${f} boş kalmıştı.`,
   multiline_subject: () => 'E-posta konusu birden fazla satıra yayılmıştı.',
@@ -39,7 +45,10 @@ export const PROBLEM_SENTENCES: Record<string, (f: string) => string> = {
   percent_not_in_brief: (f) => `${f} brief'te olmayan bir indirim oranı içeriyordu.`,
   amount_not_in_brief: (f) => `${f} brief'te olmayan bir tutar içeriyordu.`,
   date_not_in_brief: (f) => `${f} brief'te olmayan bir tarih içeriyordu.`,
-  too_long: (f) => `${f} karakter sınırını aşıyordu.`,
+  too_long: (f, field) =>
+    field in LIMITS
+      ? `${f} ${number.format(LIMITS[field as ContentField])} karakteri aşıyordu.`
+      : `${f} karakter sınırını aşıyordu.`,
   sms_circumflex: () => "SMS'te şapkalı bir harf (â, î, û) vardı; bu, SMS sayısını artırır.",
   sms_typographic_mark: () =>
     "SMS'te kıvrık tırnak ya da üç nokta gibi bir işaret vardı; bu, SMS sayısını artırır.",
@@ -51,7 +60,9 @@ export const PROBLEM_SENTENCES: Record<string, (f: string) => string> = {
 /** The sentence for one problem; a code the screen does not know gets a general one. */
 export function problemSentence(p: FieldProblem): string {
   const sentence = PROBLEM_SENTENCES[p.code]
-  return sentence ? sentence(fieldName(p.field)) : `${fieldName(p.field)} bir kurala uymuyordu.`
+  return sentence
+    ? sentence(fieldName(p.field), p.field)
+    : `${fieldName(p.field)} bir kurala uymuyordu.`
 }
 
 /** The sentences for a list of problems, each said once, in the order they came. */

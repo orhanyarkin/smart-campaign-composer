@@ -49,6 +49,7 @@ export interface Segment {
  * written (ui-taste "Primary and secondary information"). Joined, the pieces are
  * rendered(field, text, rc). While the text still streams, `partial` drops a trailing
  * placeholder that is not complete yet ("{{first_na"), so it never flashes on screen.
+ * The footer is there from the start, so the box does not grow when the copy is done.
  */
 export function segments(
   field: ContentField,
@@ -76,7 +77,7 @@ export function segments(
   }
   const footer =
     field === 'sms.body' ? rc.sms_footer : field === 'email.body' ? rc.email_footer : ''
-  if (footer !== '' && !partial) {
+  if (footer !== '') {
     out.push({ kind: 'footer', text: footer })
   }
   return out

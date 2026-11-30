@@ -179,7 +179,7 @@ it('ContentEditor shows the SMS parts the shared vectors expect', async () => {
     await flushPromises()
     const sms = wrapper.get('[aria-label="SMS"]')
     expect(sms.get('[data-testid="sms-parts"]').text(), c.name).toBe(
-      `${c.parts} SMS olarak gidecek.`,
+      `En uzun isimle ${c.parts} SMS olarak gidecek.`,
     )
     expect(sms.text(), c.name).toContain(`En uzun isimle ${c.length} karakter, sınır 160.`)
     expectNoInternalWords(sms.text(), c.name)
@@ -242,7 +242,7 @@ it('ContentEditor offers approval only once the copy is validated', async () => 
     'Yeniden üret',
   ])
   expect(wrapper.get('.content-status').text()).toContain('Kontrolden geçti')
-  expect(wrapper.get('.content-status').text()).toContain('1. denemede, kaydedildi.')
+  expect(wrapper.get('.content-status').text()).toContain('1. denemede geçti ve kaydedildi.')
   expect(wrapper.emitted('updated')).toHaveLength(1)
   // The message as the worst-case recipient gets it, footer included.
   expect(wrapper.get('[aria-label="SMS"]').text()).toContain(
@@ -258,6 +258,10 @@ it('ContentEditor offers approval only once the copy is validated', async () => 
     'Değerli müşterimiz, %30 indirim seni bekliyor',
   )
   expectNoInternalWords(wrapper.text(), 'validated')
+  // Regenerating clears the saved copy at once, and the screen says so beside the button.
+  expect(wrapper.get('.content-warning').text()).toBe(
+    'Yeniden üretirseniz kayıtlı mesajlar silinir; yenileri kontrolden geçmezse mesaj kalmaz.',
+  )
 })
 
 // Covers: FR-CNT-09
@@ -297,7 +301,7 @@ it('ContentEditor announces attempt and validation through aria-live', async () 
   expect(liveRegion(wrapper).text()).toBe('Claude mesajları yazıyor. SMS tamamlandı.')
   stream.send('invalid', { n: 1, errors: [{ field: 'sms.body', code: 'too_long', message: 'x' }] })
   await flushPromises()
-  expect(liveRegion(wrapper).text()).toBe('Metin kurallara uymadı, Claude yeniden yazıyor.')
+  expect(liveRegion(wrapper).text()).toBe('Mesajlar kurallara uymadı, Claude yeniden yazıyor.')
   stream.send('attempt', attempt(2))
   await flushPromises()
   expect(liveRegion(wrapper).text()).toBe('Claude mesajları yeniden yazıyor.')
@@ -311,14 +315,14 @@ it('ContentEditor explains each failure and clears the partial text', async () =
   const cases = [
     {
       code: 'generation_failed',
-      title: 'Claude 3 denemede kurallara uyan bir metin yazamadı.',
+      title: 'Claude 3 denemede kurallara uyan mesajlar yazamadı.',
       errors: [
         { field: 'sms.body', code: 'too_long', message: 'SMS 172 karakter; sınır 160' },
         { field: 'sms.body', code: 'sms_circumflex', message: "SMS'te 1 şapkalı harf var; yazın" },
         { field: 'email.subject', code: 'something_new', message: 'yeni bir kural' },
       ],
       problems: [
-        'SMS karakter sınırını aşıyordu.',
+        'SMS 160 karakteri aşıyordu.',
         "SMS'te şapkalı bir harf (â, î, û) vardı; bu, SMS sayısını artırır.",
         'E-posta konusu bir kurala uymuyordu.',
       ],
@@ -438,10 +442,14 @@ it('ContentEditor shows a rejected answer dimmed, not as an error, while Claude 
   expect(sms().text()).toContain('%35 indirim')
   expect(sms().find('.content-preview--dimmed').exists()).toBe(true)
   expect(wrapper.get('.content-status').text()).toContain(
-    'Metin kurallara uymadı, Claude yeniden yazıyor',
+    'Mesajlar kurallara uymadı, Claude yeniden yazıyor',
   )
   expect(wrapper.get('.content-status .ui-status').classes()).toContain('ui-status--info')
   expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  // Muted text keeps one meaning (added by the app): the legend goes, and each box says
+  // in words that its draft will not be used.
+  expect(wrapper.find('.content-legend').exists()).toBe(false)
+  expect(sms().text()).toContain('Bu taslak kullanılmayacak.')
   expect(wrapper.text()).not.toContain('yalnızca brief')
 
   stream.send('attempt', attempt(2))

@@ -33,10 +33,13 @@ const {
   campaignId,
   stageSeconds,
   hasRule = false,
+  hasContent = false,
 } = defineProps<{
   campaignId: string
   stageSeconds: number
   hasRule?: boolean
+  /** The campaign has saved messages, which a new audience clears (A-26). */
+  hasContent?: boolean
 }>()
 const emit = defineEmits<{ updated: [campaign: Campaign]; editBrief: []; next: [] }>()
 
@@ -161,9 +164,11 @@ function capitalize(text: string) {
 
       <p v-else-if="state.kind === 'loading'" class="t-sm t-muted">Kayıtlı kitle yükleniyor…</p>
 
+      <!-- "İptal" sits on the status line, where it does not move. -->
       <div v-else-if="state.kind === 'running'" class="audience-running">
         <UiStatus tone="info">Claude kitleyi çıkarıyor</UiStatus>
         <span class="t-sm t-num t-muted">{{ progress }}</span>
+        <UiButton @click="cancel">İptal</UiButton>
       </div>
 
       <template
@@ -213,6 +218,10 @@ function capitalize(text: string) {
           </ul>
           <p>Brief'i aşağıdaki ölçütlerle yeniden yazın; kitle yeniden çıkarılabilir.</p>
         </UiBanner>
+        <!-- The one action comes right under the banner, before the reference list. -->
+        <div class="audience-actions">
+          <UiButton variant="primary" @click="emit('editBrief')">Brief'i düzenle</UiButton>
+        </div>
         <section class="audience-catalog-block" aria-labelledby="audience-catalog-title">
           <h2 id="audience-catalog-title" class="t-h2">Kullanılabilen ölçütler</h2>
           <dl class="audience-catalog">
@@ -233,21 +242,21 @@ function capitalize(text: string) {
       </UiBanner>
     </div>
 
-    <div class="audience-actions">
-      <UiButton v-if="state.kind === 'running'" @click="cancel">İptal</UiButton>
-      <UiButton v-else-if="state.kind === 'idle'" variant="primary" @click="run"
-        >Kitleyi çıkar</UiButton
-      >
-      <UiButton v-else-if="state.kind === 'blocked'" variant="primary" @click="emit('editBrief')"
-        >Brief'i düzenle</UiButton
-      >
-      <UiButton v-else-if="state.kind === 'failed'" variant="primary" @click="run"
-        >Kitleyi yeniden çıkar</UiButton
-      >
-      <template v-else-if="state.kind === 'ready'">
+    <div v-if="state.kind === 'idle'" class="audience-actions">
+      <UiButton variant="primary" @click="run">Kitleyi çıkar</UiButton>
+    </div>
+    <div v-else-if="state.kind === 'failed'" class="audience-actions">
+      <UiButton variant="primary" @click="run">Kitleyi yeniden çıkar</UiButton>
+    </div>
+    <div v-else-if="state.kind === 'ready'" class="audience-actions-block">
+      <div class="audience-actions">
         <UiButton variant="primary" @click="emit('next')">Mesajlara geç</UiButton>
         <UiButton icon="refresh-cw" @click="run">Kitleyi yeniden çıkar</UiButton>
-      </template>
+      </div>
+      <!-- A new audience clears the saved messages (A-26); a failed run keeps both. -->
+      <p v-if="hasContent" class="t-sm t-muted audience-warning">
+        Kitleyi yeniden çıkarırsanız kayıtlı mesajlar silinir.
+      </p>
     </div>
   </div>
 </template>
@@ -330,5 +339,14 @@ function capitalize(text: string) {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
+}
+
+.audience-actions-block {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.audience-warning {
+  max-width: var(--measure);
 }
 </style>

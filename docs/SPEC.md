@@ -123,10 +123,11 @@ gives the reason. trace-check enforces this, as described in §1.
    - The status says the moment ("Claude mesajları yazıyor"), with the attempt and the
      elapsed time beside it in words ("2. deneme · 1 dk 12 sn · en fazla 3 dakika").
      Approval is not offered until the backend has checked the copy.
-   - A rejected answer stays, dimmed, while Claude rewrites it ("Metin kurallara uymadı,
+   - A rejected answer stays, dimmed, while Claude rewrites it ("Mesajlar kurallara uymadı,
      Claude yeniden yazıyor"); it is not shown as an error. "İptal" stops the generation.
    - On success the status reads "Kontrolden geçti", the SMS says how many messages it
-     goes out as ("2 SMS olarak gidecek."), and the campaign is `content_ready`.
+     goes out as for the longest name ("En uzun isimle 2 SMS olarak gidecek."), and the
+     campaign is `content_ready`.
 4. **Review:** a preview renders with the longest name and the fallback name. The
    marketer may edit, and every save is validated again by the backend.
 5. **Approve:** channels are pre-selected from the brief. Approval writes the snapshot,
@@ -631,9 +632,11 @@ attempts.**
   - What the screen says (the user's rule after slice 2; ui-taste "Writing for the
     marketer"): the marketer reads the cost, not the counting. "152 / 160" looked fine
     for an SMS that goes out as two messages, so:
-    - the SMS leads with how many messages its worst-case render goes out as, "2 SMS
-      olarak gidecek.", in the text colour when it is more than one;
-    - its "Ayrıntılar" holds the worst-case length against the limit ("En uzun isimle
+    - the SMS leads with how many messages its worst-case render goes out as, and for
+      whom it was counted, "En uzun isimle 2 SMS olarak gidecek.", in the text colour
+      when it is more than one; no total for the audience, which the check does not
+      count;
+    - its "SMS ayrıntıları" holds the worst-case length against the limit ("En uzun isimle
       152 karakter, sınır 160."), why it takes more than one message, in plain words
       (Turkish letters take two characters; a character the SMS does not support), and
       that a recipient with a shorter name may get fewer; the email's holds the subject
@@ -1170,8 +1173,8 @@ attempts.**
     reference column on the left; the current step's work fills the wide column on the
     right. The content step stacks SMS above email, the order in which they stream. On a
     narrow screen the columns stack, with the brief on top; on a phone the reference is
-    compact (the brief in two lines with "Tamamını göster", the audience sentence in
-    two), so the step's work starts on the first screen (changed after S2).
+    compact (the brief in two lines with "Tamamını göster", the audience as its counts
+    alone), so the step's work starts on the first screen (changed after S2).
   - The page title is the step's name ("Kitle", "Mesajlar"), above both columns. The
     reference column recedes (small muted labels, link-style "Düzenle", small text), so
     the work column carries the page (ui-taste "Hierarchy, spacing and alignment").

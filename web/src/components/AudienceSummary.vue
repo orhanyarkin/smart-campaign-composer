@@ -49,15 +49,11 @@ function time(iso: string, zone: string) {
   margin: 0;
 }
 
-/* On a phone the summary stays short, so the work starts on the first screen (D-11);
-   the whole sentence is in the audience step, one "Düzenle" away. */
+/* On a phone the summary is the counts alone, so the work starts on the first screen
+   (D-11); the sentence is in the audience step, one "Kitleye dön" away. */
 @media (max-width: 40rem) {
   .audience-summary-sentence {
-    display: -webkit-box;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
+    display: none;
   }
 }
 </style>

@@ -788,7 +788,7 @@ work after slice 2 in `ai-sessions/05c-marketer-ux`, which also changed D-11.
     the columns stack, brief first.
     - Changed after slice 2 (`05c-marketer-ux`, the user's choice of option A): on a
       phone (below 40rem) the reference is compact, the brief in two lines with
-      "Tamamını göster" and the audience sentence in two, because the full reference
+      "Tamamını göster" and the audience as its counts alone, because the full reference
       filled the first screen and pushed the work and its primary action below it (the
       ux-reviewer's finding, D-20). Option B, the work first and the reference after,
       would have changed "brief first"; it was not chosen. The page title names the

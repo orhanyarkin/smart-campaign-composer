@@ -21,22 +21,24 @@ type FieldInfo struct {
 
 // FieldCatalog is the whitelist in catalog order, with a Turkish label and description.
 func FieldCatalog() []FieldInfo {
+	// Each description leads with an example in the words of a brief, then says the
+	// bounds in a short sentence (the ux-reviewer's finding after slice 2).
 	itoa := strconv.Itoa
-	event := func(did, didNot, example string) string {
-		return "Son " + itoa(MinWithinDays) + " ile " + itoa(MaxWithinDays) + " gün içinde en az kaç kez " + did +
-			" (" + itoa(MinCount) + " ile " + itoa(MaxCount) + " arası) ya da hiç " + didNot + ". Örnek: " + example + "."
+	event := func(example string) string {
+		return "Örnek: " + example + ". Süre " + itoa(MinWithinDays) + " ile " + itoa(MaxWithinDays) +
+			" gün, sayı " + itoa(MinCount) + " ile " + itoa(MaxCount) + " arası olabilir; \"hiç\" de olur."
 	}
 	return []FieldInfo{
 		{FieldCity, "Şehir", opNames(whitelist[FieldCity]),
-			"Bir şehir ya da en fazla " + itoa(MaxCities) + " şehir. Örnek: İstanbul ya da Ankara'daki kullanıcılar."},
+			"Örnek: İstanbul ya da Ankara'daki kullanıcılar. En fazla " + itoa(MaxCities) + " şehir seçilebilir."},
 		{FieldAge, "Yaş", opNames(whitelist[FieldAge]),
-			itoa(MinAge) + " ile " + itoa(MaxAge) + " arası bir alt sınır, üst sınır ya da aralık. Örnek: 25 ile 40 yaş arası."},
+			"Örnek: 25 ile 40 yaş arası, ya da 30 yaş ve üstü. Yaş " + itoa(MinAge) + " ile " + itoa(MaxAge) + " arası olabilir."},
 		{FieldCartAdd, "Sepete ekleme", opNames(eventOps),
-			event("sepete ürün eklediği", "eklemediği", "son 30 günde en az 1 kez sepete ürün ekleyenler")},
+			event("son 30 günde en az 1 kez sepete ürün ekleyenler")},
 		{FieldPurchase, "Satın alma", opNames(eventOps),
-			event("alışveriş yaptığı", "yapmadığı", "son 30 günde alışveriş yapmayanlar")},
+			event("son 30 günde hiç alışveriş yapmayanlar")},
 		{FieldProductView, "Ürün görüntüleme", opNames(eventOps),
-			event("ürün görüntülediği", "görüntülemediği", "son 7 günde en az 3 kez ürün görüntüleyenler")},
+			event("son 7 günde en az 3 kez ürün görüntüleyenler")},
 	}
 }
 

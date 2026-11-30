@@ -58,8 +58,9 @@ audience's longest name gets them, with the link and the legal footer, and with 
 the app adds marked. A status line says what is happening ("Claude mesajları
 yazıyor"), with the attempt and the elapsed time against the 3-minute limit beside it
 in words, and "İptal". Once the copy has passed the checks, the SMS says how many
-messages it goes out as ("2 SMS olarak gidecek."), and its "Ayrıntılar" holds the
-worst-case length against the limit (SMS 160, subject 80) and why: Turkish letters cost
+messages it goes out as for the longest name ("En uzun isimle 2 SMS olarak gidecek."),
+and its "SMS ayrıntıları" holds the worst-case length against the limit (SMS 160,
+subject 80) and why: Turkish letters cost
 two units with the Turkish character table (155 in one part, 149 per part when split),
 and a character outside the table turns the SMS into Unicode (70 and 67). These numbers
 come from 3GPP TS 23.038 as Android's `GsmAlphabet.java` implements it, and Turkish
