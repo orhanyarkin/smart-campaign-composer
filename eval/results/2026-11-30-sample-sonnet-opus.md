@@ -26,14 +26,14 @@
 
 ## Content call: SMS parts and characters (first answers)
 
-One SMS is the share of first answers whose worst-case render goes out as one part, counted as FR-CNT-10 counts it. Name and link are the shares of SMS that address the reader with {{first_name}} and carry {{campaign_url}}: what a shorter SMS may give up. Rule A counts the answers with a character outside the SMS tables, or an email word with a circumflex the brief does not write (FR-CNT-17). Circumflex is the share with any â, î or û, per field.
+One SMS is the share of first answers whose worst-case render goes out as one part, counted as FR-CNT-10 counts it. Name and link are the shares of SMS that address the reader with {{first_name}} and carry {{campaign_url}}: what a shorter SMS may give up. An SMS without the name fits one part more easily, so the column of one SMS with the name counts the answers that do both. Rule A counts the answers with a character outside the SMS tables, or an email word with a circumflex the brief does not write (FR-CNT-17). Circumflex is the share with any â, î or û, per field.
 
-| Model | Effort | Prompt | Answers | One SMS, longest name | One SMS, fallback name | Parts with the longest name | SMS with the name | SMS with the link | Rule A, SMS | Rule A, email | Circumflex sms / subject / body |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| claude-sonnet-5-5 | high | current | 4 | 75% (3/4) | 100% (4/4) | 1: 3, 2: 1 | 100% (4/4) | 100% (4/4) | 0% (0/4) | 0% (0/4) | 0% (0/4) / 0% (0/4) / 0% (0/4) |
-| claude-sonnet-5-5 | high | one-part | 4 | 100% (4/4) | 100% (4/4) | 1: 4 | 50% (2/4) | 100% (4/4) | 0% (0/4) | 25% (1/4) | 0% (0/4) / 0% (0/4) / 25% (1/4) |
-| claude-opus-5-5 | medium | current | 4 | 50% (2/4) | 100% (4/4) | 1: 2, 2: 2 | 100% (4/4) | 100% (4/4) | 0% (0/4) | 0% (0/4) | 0% (0/4) / 0% (0/4) / 0% (0/4) |
-| claude-opus-5-5 | medium | one-part | 4 | 100% (4/4) | 100% (4/4) | 1: 4 | 100% (4/4) | 100% (4/4) | 0% (0/4) | 0% (0/4) | 0% (0/4) / 0% (0/4) / 0% (0/4) |
+| Model | Effort | Prompt | Answers | One SMS, longest name | One SMS with the name, longest name | One SMS, fallback name | Parts with the longest name | SMS with the name | SMS with the link | Rule A, SMS | Rule A, email | Circumflex sms / subject / body |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| claude-sonnet-5-5 | high | current | 4 | 75% (3/4) | 75% (3/4) | 100% (4/4) | 1: 3, 2: 1 | 100% (4/4) | 100% (4/4) | 0% (0/4) | 0% (0/4) | 0% (0/4) / 0% (0/4) / 0% (0/4) |
+| claude-sonnet-5-5 | high | one-part | 4 | 100% (4/4) | 50% (2/4) | 100% (4/4) | 1: 4 | 50% (2/4) | 100% (4/4) | 0% (0/4) | 25% (1/4) | 0% (0/4) / 0% (0/4) / 25% (1/4) |
+| claude-opus-5-5 | medium | current | 4 | 50% (2/4) | 50% (2/4) | 100% (4/4) | 1: 2, 2: 2 | 100% (4/4) | 100% (4/4) | 0% (0/4) | 0% (0/4) | 0% (0/4) / 0% (0/4) / 0% (0/4) |
+| claude-opus-5-5 | medium | one-part | 4 | 100% (4/4) | 100% (4/4) | 100% (4/4) | 1: 4 | 100% (4/4) | 100% (4/4) | 0% (0/4) | 0% (0/4) | 0% (0/4) / 0% (0/4) / 0% (0/4) |
 
 ## Content call: Turkish spelling (first answers)
 

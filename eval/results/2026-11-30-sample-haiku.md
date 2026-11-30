@@ -23,12 +23,12 @@
 
 ## Content call: SMS parts and characters (first answers)
 
-One SMS is the share of first answers whose worst-case render goes out as one part, counted as FR-CNT-10 counts it. Name and link are the shares of SMS that address the reader with {{first_name}} and carry {{campaign_url}}: what a shorter SMS may give up. Rule A counts the answers with a character outside the SMS tables, or an email word with a circumflex the brief does not write (FR-CNT-17). Circumflex is the share with any â, î or û, per field.
+One SMS is the share of first answers whose worst-case render goes out as one part, counted as FR-CNT-10 counts it. Name and link are the shares of SMS that address the reader with {{first_name}} and carry {{campaign_url}}: what a shorter SMS may give up. An SMS without the name fits one part more easily, so the column of one SMS with the name counts the answers that do both. Rule A counts the answers with a character outside the SMS tables, or an email word with a circumflex the brief does not write (FR-CNT-17). Circumflex is the share with any â, î or û, per field.
 
-| Model | Effort | Prompt | Answers | One SMS, longest name | One SMS, fallback name | Parts with the longest name | SMS with the name | SMS with the link | Rule A, SMS | Rule A, email | Circumflex sms / subject / body |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| claude-haiku-5-5 | medium | current | 26 | 62% (16/26) | 100% (26/26) | 1: 16, 2: 10 | 69% (18/26) | 88% (23/26) | 0% (0/26) | 0% (0/26) | 0% (0/26) / 0% (0/26) / 0% (0/26) |
-| claude-haiku-5-5 | medium | one-part | 26 | 100% (26/26) | 100% (26/26) | 1: 26 | 50% (13/26) | 96% (25/26) | 0% (0/26) | 0% (0/26) | 0% (0/26) / 0% (0/26) / 0% (0/26) |
+| Model | Effort | Prompt | Answers | One SMS, longest name | One SMS with the name, longest name | One SMS, fallback name | Parts with the longest name | SMS with the name | SMS with the link | Rule A, SMS | Rule A, email | Circumflex sms / subject / body |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| claude-haiku-5-5 | medium | current | 26 | 62% (16/26) | 31% (8/26) | 100% (26/26) | 1: 16, 2: 10 | 69% (18/26) | 88% (23/26) | 0% (0/26) | 0% (0/26) | 0% (0/26) / 0% (0/26) / 0% (0/26) |
+| claude-haiku-5-5 | medium | one-part | 26 | 100% (26/26) | 50% (13/26) | 100% (26/26) | 1: 26 | 50% (13/26) | 96% (25/26) | 0% (0/26) | 0% (0/26) | 0% (0/26) / 0% (0/26) / 0% (0/26) |
 
 ## Content call: Turkish spelling (first answers)
 
