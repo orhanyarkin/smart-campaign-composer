@@ -335,7 +335,8 @@ ux-reviewer's U9).
 - One question, one primary button; the answer page says what happened to which
   address (masked: "u***@example.com").
 - A page for a link that does not work says so without telling more, and gives the one
-  thing the customer can do.
+  thing the customer can do, at body size, so it is not the quietest line on the page.
+  A label and its number ("MERSİS 0000…") stay on one line.
 
 ## Primary and secondary information
 - The first screen at each width holds what the marketer reads, decides or does here,

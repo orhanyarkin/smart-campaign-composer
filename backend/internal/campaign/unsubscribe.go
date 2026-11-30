@@ -38,7 +38,7 @@ var pages = template.Must(template.New("page").Parse(`<!doctype html>
 <h1 class="t-h1">{{.Title}}</h1>
 <p class="t-body">{{.Text}}</p>
 {{if .Ask}}<form class="recipient-form" method="post"><button class="recipient-button" type="submit">Listeden çık</button></form>{{end}}
-{{if .Note}}<p class="t-sm t-muted">{{.Note}}</p>{{end}}
+{{if .Note}}<p class="t-body">{{.Note}}</p>{{end}}
 </main>
 <footer class="recipient-legal t-sm t-muted">{{.Legal}}</footer>
 </div>
@@ -57,12 +57,23 @@ type page struct {
 // legal identity (FR-CNT-14): the name signs the emails, so the customer knows it.
 func (a *API) writePage(w http.ResponseWriter, status int, p page) {
 	p.Sender = a.Content.Settings.Footer.Sender
-	p.Legal = a.Content.Settings.Footer.Email
+	p.Legal = keepNumbersWithLabels(a.Content.Settings.Footer.Email)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	// A token page is never cached: the next visit must see the current answer.
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_ = pages.Execute(w, p)
+}
+
+// labelledNumber is a label and the long number after it, such as a MERSİS number.
+var labelledNumber = regexp.MustCompile(`(\S)[ \t]+(\d{6,})`)
+
+// keepNumbersWithLabels joins a label to its long number with a no-break space, so a
+// narrow screen does not leave "MERSİS" at the end of one line and its number alone on
+// the next (the ux-reviewer's U12, 07b). Only the page shows it; the email keeps the
+// configured text.
+func keepNumbersWithLabels(s string) string {
+	return labelledNumber.ReplaceAllString(s, "${1}"+string(rune(0xA0))+"${2}")
 }
 
 // notFoundPage answers a link that does not exist, saying no more than that, and the
@@ -77,7 +88,7 @@ func (a *API) notFoundPage(w http.ResponseWriter, next string) {
 
 // The next step on a page for a link that does not exist.
 const (
-	nextUnsubscribe = "Listeden çıkmak için aldığınız e-postadaki bağlantıyı yeniden açın."
+	nextUnsubscribe = "Listeden çıkmak için bu gönderenden aldığınız en son e-postadaki bağlantıyı açın."
 	nextShortLink   = "SMS'teki bağlantıyı yeniden açmayı deneyin."
 )
 

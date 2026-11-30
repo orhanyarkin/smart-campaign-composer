@@ -107,17 +107,19 @@ func Content(brief string, budget Budget) content.Content {
 	percent, amount, date := facts.Percent(), facts.Amount(), facts.Date()
 	cart := strings.Contains(strings.ToLowerSpecial(unicode.TurkishCase, brief), "sepet")
 
-	// The benefit goes on after "{{first_name}}, ", so it starts in lower case.
-	var benefit, action string
+	// The benefit goes on after "{{first_name}}, ", so it starts in lower case. The email
+	// adds one sentence to it, so its body does not repeat its subject (the ux-reviewer's
+	// U9, 07b); the sentence claims no fact the brief does not give.
+	var benefit, more, action string
 	switch {
 	case cart && percent != "":
-		benefit, action = "sepetinde "+percent+" indirim seni bekliyor", "Hemen al"
+		benefit, more, action = "sepetinde "+percent+" indirim seni bekliyor", "Beğendiğin ürünleri şimdi daha uygun fiyata alabilirsin.", "Hemen al"
 	case cart:
-		benefit, action = "sepetin seni bekliyor", "Sepetini tamamla"
+		benefit, more, action = "sepetin seni bekliyor", "Kaldığın yerden devam edebilirsin.", "Sepetini tamamla"
 	case percent != "":
-		benefit, action = percent+" indirim seni bekliyor", "Hemen incele"
+		benefit, more, action = percent+" indirim seni bekliyor", "Beğendiğin ürünleri şimdi daha uygun fiyata alabilirsin.", "Hemen incele"
 	default:
-		benefit, action = "sana özel yenilikler var", "Hemen incele"
+		benefit, more, action = "sana özel yenilikler var", "Göz atmak için güzel bir zaman.", "Hemen incele"
 	}
 	deadline := ""
 	if date != "" {
@@ -144,7 +146,7 @@ func Content(brief string, budget Budget) content.Content {
 	if amount != "" {
 		body.WriteString(" " + amount + " ve üzeri alışverişte geçerli.")
 	}
-	body.WriteString(deadline + "\n\n" + action + ": {{campaign_url}}")
+	body.WriteString(deadline + " " + more + "\n\n" + action + ": {{campaign_url}}")
 
 	return content.Content{
 		SMS:   content.SMS{Body: sms},

@@ -136,6 +136,8 @@ func formPost(t *testing.T, path, contentType string, body []byte) *http.Request
 // Covers: FR-CNT-15
 // Mail software and link scanners open links on their own, so a GET only asks.
 func TestUnsubscribe_GetShowsConfirmationWithoutRevoking(t *testing.T) {
+	// The page keeps "MERSİS" on one line with its number: a no-break space joins them.
+	legalLine := strings.Replace(settings.Footer.Email, "MERSİS 0", "MERSİS"+string(rune(0xA0))+"0", 1)
 	h := newHarness(t, options{}, llmtest.Answer(sampleRule), llmtest.Answer(validCopy))
 	id, _ := h.approvedWithCode()
 	token := h.emailToken(id)
@@ -145,13 +147,13 @@ func TestUnsubscribe_GetShowsConfirmationWithoutRevoking(t *testing.T) {
 		if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") ||
 			rec.Header().Get("Cache-Control") != "no-store" || !strings.Contains(body, `method="post"`) ||
 			!strings.Contains(body, "Listeden çık") || !strings.Contains(body, `<html lang="tr">`) ||
-			!strings.Contains(body, settings.Footer.Email) || !strings.Contains(body, "u***@example.com") ||
+			!strings.Contains(body, legalLine) || !strings.Contains(body, "u***@example.com") ||
 			!strings.Contains(body, `href="/assets/recipient.css"`) || strings.Contains(body, "user@example.com") {
 			t.Fatalf("GET: %d %v\n%s", rec.Code, rec.Header(), body)
 		}
 		// The sender's name opens the page, before the question; its legal identity
 		// closes it; and the page speaks the customer's words, not "kampanya".
-		sender, question, legal := strings.Index(body, settings.Footer.Sender), strings.Index(body, "<h1"), strings.Index(body, settings.Footer.Email)
+		sender, question, legal := strings.Index(body, settings.Footer.Sender), strings.Index(body, "<h1"), strings.Index(body, legalLine)
 		if sender < 0 || question < sender || legal < question || strings.Contains(body, "kampanya") {
 			t.Fatalf("GET: sender at %d, question at %d, legal line at %d\n%s", sender, question, legal, body)
 		}

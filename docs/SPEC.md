@@ -920,7 +920,10 @@ attempts.**
     stands in the middle of the page; the sender's legal identity closes them, quiet.
     Titles are headings without a period, unless they ask, and the text speaks the
     customer's words ("bu listeden e-posta", not "kampanya") (the user's decisions,
-    2026-11-30).
+    2026-11-30). The one next step on the page for an unknown link is at body size and
+    points to the link in the latest email from the sender, which works whether the link
+    was cut or is no longer used; a no-break space keeps "MERSİS" on one line with its
+    number (the ux-reviewer's U11, U12).
   - Every email names the link twice: in the body's footer (FR-CNT-14), and in the
     headers `List-Unsubscribe: <{link}>` and `List-Unsubscribe-Post:
     List-Unsubscribe=One-Click` (RFC 8058 §3.1), which S5 puts in the provider payload

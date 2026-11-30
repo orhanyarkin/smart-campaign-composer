@@ -98,6 +98,10 @@ func TestMockLLM_DemoCopyLeadsWithTheBenefitAndEndsWithAnAction(t *testing.T) {
 		if !strings.HasSuffix(c.Email.Body, ": {{campaign_url}}") {
 			t.Errorf("name %q: the email does not end with its action and link: %q", name, c.Email.Body)
 		}
+		// The body adds to the subject instead of repeating it (the ux-reviewer's U9).
+		if !strings.Contains(c.Email.Body, "Beğendiğin ürünleri şimdi daha uygun fiyata alabilirsin.") {
+			t.Errorf("name %q: the email body adds nothing to its subject: %q", name, c.Email.Body)
+		}
 		for _, text := range []string{c.SMS.Body, c.Email.Subject, c.Email.Body} {
 			lower := strings.ToLowerSpecial(unicode.TurkishCase, text)
 			for _, word := range []string{"kampanya", "sevgiler", "son gün", " tl"} {
