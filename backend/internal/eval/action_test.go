@@ -1,6 +1,12 @@
 package eval
 
-import "testing"
+import (
+	"strings"
+	"testing"
+	"unicode"
+
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm/prompts"
+)
 
 // The user's point (2026-11-30): a link that just stands there asks for nothing. The
 // measure finds a verb in the imperative in the sentence that leads to the link, in the
@@ -27,9 +33,35 @@ func TestEvalAction_FindsAnImperativeVerbRightBeforeTheLink(t *testing.T) {
 		"{{first_name}}, sepetindeki ürünler seni bekliyor, %30 indirim: {{campaign_url}}": false,
 		// No link, nothing to point at.
 		"Sepetinde %30 indirim seni bekliyor. Hemen al.": false,
+		// Only the clause right before the link counts, and a noun that looks like a stem
+		// ("ara" sezon) is not on the list (the slice-reviewer, 07b).
+		"Hemen al, sepetinde %30 indirim var: {{campaign_url}}": false,
+		"Ara sezon indirimi: {{campaign_url}}":                  false,
+		"Yeni dükkanımız açıldı. Gez: {{campaign_url}}":         true,
+		"Siteye gir: {{campaign_url}}":                          true,
 	} {
-		if got, lead := ActionBeforeLink(sms); got != want {
-			t.Errorf("%q: %v (read %q), want %v", sms, got, lead, want)
+		if got, read := ActionBeforeLink(sms); got != want {
+			t.Errorf("%q: %v (read %q, found %q), want %v", sms, got, read.Lead, read.Verb, want)
+		}
+	}
+	// It says which verb it found, for the report.
+	if _, read := ActionBeforeLink("Sepetinde indirim var. Göz atın: {{campaign_url}}"); read.Verb != "göz atın" {
+		t.Errorf("found %q, want the two-word form", read.Verb)
+	}
+}
+
+// The prompt states the principle in general words; the verbs this measure counts are
+// not in it, so the eval does not measure what the prompt dictates (FR-CNT-18).
+//
+// Covers: FR-CNT-18
+func TestEvalAction_TheVerbListIsNotInThePrompt(t *testing.T) {
+	prompt := strings.ToLowerSpecial(unicode.TurkishCase, prompts.ContentPrefixFor(prompts.FormOnePart))
+	words := strings.FieldsFunc(prompt, func(r rune) bool { return !unicode.IsLetter(r) })
+	for i := range words {
+		for n := 1; n <= 3 && i+n <= len(words); n++ {
+			if w := strings.Join(words[i:i+n], " "); actionForms[w] {
+				t.Errorf("the prompt holds the measured verb %q", w)
+			}
 		}
 	}
 }

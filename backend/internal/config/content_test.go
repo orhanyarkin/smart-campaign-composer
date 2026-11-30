@@ -109,6 +109,22 @@ func TestConfig_RejectsSMSFooterOutsideSMSTables(t *testing.T) {
 	}
 }
 
+// The sender's name signs every email and opens the customer pages: one line of at most
+// 60 characters, with no control character and no brace (A-39).
+//
+// Covers: FR-CNT-14
+func TestConfig_RejectsSenderNameThatIsLongOrNotOneLine(t *testing.T) {
+	for _, v := range []string{strings.Repeat("a", 61), "Örnek\nMağaza", "Örnek {{first_name}}", "Örnek\tMağaza"} {
+		if _, err := Load(envMap(with(minimalEnv(), "SENDER_NAME", v))); err == nil || !strings.Contains(err.Error(), "SENDER_NAME") {
+			t.Errorf("%q: err %v", v, err)
+		}
+	}
+	cfg, err := Load(envMap(with(minimalEnv(), "SENDER_NAME", strings.Repeat("ş", 60))))
+	if err != nil || cfg.Content.SenderName != strings.Repeat("ş", 60) {
+		t.Fatalf("60 characters: %q, %v", cfg.Content.SenderName, err)
+	}
+}
+
 // Covers: FR-CNT-14
 func TestConfig_RejectsFooterWithControlCharactersOrBraces(t *testing.T) {
 	for _, v := range []string{"RET\nMERSIS", "RET {{first_name}}", "RET\tX"} {

@@ -622,7 +622,7 @@ and D-19.
     |---|---|---|---|---|---|---|
     | Opus 5.5 `medium` ([report](eval/results/2026-11-30-copy-content.md)) | 100% | 9.5 / 12.6 s | 11.0 / 14.2 s | 100% | $0.0240 | fail: first text over 10 s |
     | Opus 5.5 `low` ([report](eval/results/2026-11-30-copy-content-opus-low.md)) | 96% | 4.8 / 8.7 s | 7.3 / 12.4 s | 100% | $0.0162 | pass |
-    | Sonnet 5.5 `medium` ([report](eval/results/2026-11-30-copy-content-sonnet-medium.md)) | 92% | 5.3 / 7.3 s | 6.7 / 9.6 s | 100% ("Gez:", "Gir:" were missing from the list) | $0.0082 | pass |
+    | Sonnet 5.5 `medium` ([report](eval/results/2026-11-30-copy-content-sonnet-medium.md)) | 92% | 5.3 / 7.3 s | 6.7 / 9.6 s | 100% (with "gez" and "gir", which the list lacked at first) | $0.0082 | pass |
 
     - The user's rule for the choice: the one that keeps the reader waiting less, on
       the first text and on the whole stage, and keeps the quality; if none passed
@@ -640,7 +640,22 @@ and D-19.
       because "correct Turkish" made the model write TDK's "hâlâ" in four emails, which
       rule A refuses; E1's first subject was right, but its repair wrote the same error
       again. The principle now says grammar only, with spelling left to rule A, and
-      `low` is measured once more on that wording.
+      `low` was measured once more on that wording
+      ([report](eval/results/2026-11-30-copy-content-opus-low-3.md), $0.45): first
+      valid 92% (24/26, two email circumflexes), first text p50 / p95 5.2 / 8.0 s,
+      stage 7.3 / 12.8 s, no changed number, one SMS with the name and an action
+      before the link on 100%, $0.0171 per call. It passes the gates, so `low` stays
+      the default. E1's subject was right on the first answer ("%30 indirim
+      sepetindeki ürünlerde seni bekliyor") and after the repair ("%30 indirimle
+      sepetindekiler senin olsun").
+    - The user's rule after that run: the prompt is not tuned any further, since the
+      last changes had started to follow single cases.
+  - **Known limitation, the user's decision (2026-12-01): Turkish grammar is caught at
+    approval, not by a check.** No rule checks the grammar or fluency of the copy, and
+    the eval measures only the rules, so a case suffix the verb does not take passes
+    every check. The prompt asks for correct grammar in general words, and the
+    marketer reads every message before approving it. An LLM judge of the copy's
+    Turkish for the eval is bonus B-4 (README "Not done", SPEC §2.2).
     - This replaces the 2026-11-30 deviation above: `low` is now what the A-41 rule
       picks, and the default.
   - **Why no `xhigh` or `max`:** phase 2 runs only the efforts below the winner's

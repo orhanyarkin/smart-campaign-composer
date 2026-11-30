@@ -92,8 +92,8 @@ func TestMockLLM_DemoCopyLeadsWithTheBenefitAndEndsWithAnAction(t *testing.T) {
 			!strings.HasPrefix(c.Email.Subject, "{{first_name}}, sepetinde %30 indirim") {
 			t.Errorf("name %q: the benefit does not come first: %+v", name, c)
 		}
-		if ok, lead := eval.ActionBeforeLink(c.SMS.Body); !ok {
-			t.Errorf("name %q: no action before the SMS link (read %q): %q", name, lead, c.SMS.Body)
+		if ok, read := eval.ActionBeforeLink(c.SMS.Body); !ok {
+			t.Errorf("name %q: no action before the SMS link (read %q): %q", name, read.Lead, c.SMS.Body)
 		}
 		if !strings.HasSuffix(c.Email.Body, ": {{campaign_url}}") {
 			t.Errorf("name %q: the email does not end with its action and link: %q", name, c.Email.Body)

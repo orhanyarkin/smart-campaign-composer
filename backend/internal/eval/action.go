@@ -25,8 +25,8 @@ var actionStems = []string{
 	"al", "incele", "keşfet/keşfed", "tamamla", "bak", "göz at", "gözat", "tıkla", "dokun", "seç",
 	"gel", "gör", "kullan", "yakala", "kap", "başla", "dön", "katıl", "yap", "kazan", "öğren", "indir",
 	"git/gid", "ekle", "doldur", "sipariş ver", "değerlendir", "faydalan", "yararlan", "dene", "oku",
-	"izle", "hazırla", "kaydol", "üye ol", "ziyaret et/ziyaret ed", "harca", "uğra", "aç", "ara",
-	"ayır", "bul", "tadına bak",
+	"izle", "hazırla", "kaydol", "üye ol", "ziyaret et/ziyaret ed", "harca", "uğra", "aç", "ayır",
+	"bul", "tadına bak", "gez", "gir",
 }
 
 // actionForms holds every form of every stem, lower-cased the Turkish way.
@@ -87,37 +87,41 @@ func harmony(stem string) rune {
 	return 'i'
 }
 
+// Action is what ActionBeforeLink read in an SMS: the clause that leads to the link,
+// and the verb of the list it found there ("" for none).
+type Action struct {
+	Lead string
+	Verb string
+}
+
 // ActionBeforeLink reports whether sms asks for an action right before its first
-// {{campaign_url}}: a verb of the list in the sentence that leads to the link. When
-// that sentence ends just before the link ("Hemen al! {{campaign_url}}"), it is the
-// sentence before. It returns the words it read, for the report, and false when the
-// SMS has no link.
-func ActionBeforeLink(sms string) (bool, string) {
+// {{campaign_url}}: a verb of the list in the clause that leads to the link, after the
+// last sentence mark, comma or semicolon before it. When that sentence ends just before
+// the link ("Hemen al! {{campaign_url}}"), it is the sentence before. It returns what it
+// read, for the report, which lists the verbs it found as well as the misses, so a
+// noun the list mistakes for a verb shows up too; and false when the SMS has no link.
+func ActionBeforeLink(sms string) (bool, Action) {
 	at := strings.Index(sms, content.VarCampaignURL)
 	if at < 0 {
-		return false, ""
+		return false, Action{}
 	}
 	lead := strings.TrimRightFunc(sms[:at], func(r rune) bool {
 		return unicode.IsSpace(r) || strings.ContainsRune(":;,-–—>→", r)
 	})
 	lead = strings.TrimRight(lead, ".!?")
-	if i := strings.LastIndexAny(lead, ".!?\n"); i >= 0 {
+	if i := strings.LastIndexAny(lead, ".!?\n,;"); i >= 0 {
 		lead = lead[i+1:]
 	}
 	lead = strings.TrimSpace(strings.ReplaceAll(lead, content.VarFirstName, ""))
 	words := strings.FieldsFunc(strings.ToLowerSpecial(unicode.TurkishCase, lead), func(r rune) bool {
 		return !unicode.IsLetter(r)
 	})
-	for i, w := range words {
-		if actionForms[w] {
-			return true, lead
-		}
-		if i+1 < len(words) && actionForms[w+" "+words[i+1]] {
-			return true, lead
-		}
-		if i+2 < len(words) && actionForms[w+" "+words[i+1]+" "+words[i+2]] {
-			return true, lead
+	for i := range words {
+		for n := 3; n >= 1; n-- {
+			if i+n <= len(words) && actionForms[strings.Join(words[i:i+n], " ")] {
+				return true, Action{Lead: lead, Verb: strings.Join(words[i:i+n], " ")}
+			}
 		}
 	}
-	return false, lead
+	return false, Action{Lead: lead}
 }

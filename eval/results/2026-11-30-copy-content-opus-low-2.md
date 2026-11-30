@@ -16,7 +16,7 @@
 
 ## Content call: SMS parts and characters (first answers)
 
-One SMS is the share of first answers whose worst-case render goes out as one part, counted as FR-CNT-10 counts it. Name and link are the shares of SMS that address the reader with {{first_name}} and carry {{campaign_url}}: what a shorter SMS may give up. An SMS without the name fits one part more easily, so the column of one SMS with the name counts the answers that do both. Action before the link is the share of SMS with a link whose sentence leading to it has a verb in the imperative from a closed list ("Hemen al:"), measured only; the misses are listed below for a person to read. Rule A counts the answers with a character outside the SMS tables, or an email word with a circumflex the brief does not write (FR-CNT-17). Circumflex is the share with any â, î or û, per field.
+One SMS is the share of first answers whose SMS goes out as one part, counted as FR-CNT-10 counts it: with the seed's longest name, the render the screen counts on, and with no name, as a recipient without one gets it. Name and link are the shares of SMS that address the reader with {{first_name}} and carry {{campaign_url}}: what a shorter SMS may give up. An SMS without the name fits one part more easily, so the column of one SMS with the name counts the answers that do both. Action before the link is the share of SMS with a link whose clause leading to it has a verb in the imperative from a closed list ("Hemen al:"), measured only; the misses and the verbs found are listed below for a person to read. Rule A counts the answers with a character outside the SMS tables, or an email word with a circumflex the brief does not write (FR-CNT-17). Circumflex is the share with any â, î or û, per field.
 
 | Model | Effort | Prompt | Answers | One SMS, longest name | One SMS with the name, longest name | One SMS, no name | Parts with the longest name | SMS with the name | SMS with the link | Action before the link | Rule A, SMS | Rule A, email | Circumflex sms / subject / body |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -72,6 +72,10 @@ None.
 ### SMS links without an action verb before them (the sentence read) (0)
 
 None.
+
+### Action verbs found before SMS links, per config (to check the measure) (1)
+
+- content claude-opus-5-5 low one-part: al 3, bak 5, başla 1, dön 2, gel 1, gör 1, göz at 5, incele 2, kap 1, kullan 3, oku 1, tamamla 1
 
 ### Calls without a valid answer for another reason than the attempts running out (0)
 

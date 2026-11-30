@@ -86,7 +86,8 @@ disagree, fix one of them in the same change.
 | Frequency capping | Suggestion S-04 |
 | Multi-tenancy, UI localisation | Single tenant, Turkish UI |
 | Data retention and KVKK deletion flows | Not part of the case |
-| Bonuses B-1..B-3 | Start only after the core is done (§10) |
+| Bonuses B-1..B-4 | Start only after the core is done (§10) |
+| Turkish grammar and fluency of the copy | No rule checks them, and the eval measures only the rules: a case suffix the verb does not take passes every check. The marketer reads every message before approving it, and that is where it is caught (D-09, the user's decision 2026-12-01). An LLM judge for the eval is B-4 |
 
 ### 2.3 Unfinished work
 If an ID in §6-§9 is not done at delivery, the README "Not done" section names it and
@@ -902,7 +903,8 @@ attempts.**
   `TestRender_SignsEveryEmailWithTheSenderAboveTheLegalFooter`,
   `TestLimits_IncludeLegalFooter`, `TestConfig_DefaultFooterValuesAreObviousPlaceholders`,
   `TestConfig_RejectsSMSConfigLeavingUnder60RunesForCopy`,
-  `TestConfig_RejectsFooterWithControlCharactersOrBraces`
+  `TestConfig_RejectsFooterWithControlCharactersOrBraces`,
+  `TestConfig_RejectsSenderNameThatIsLongOrNotOneLine`
 - Code: `internal/content/footer.go`, `internal/config`
 
 **FR-CNT-15 The email unsubscribe link works.**
@@ -1050,7 +1052,8 @@ attempts.**
     the principles, which are style.
 - Tests: `TestPrompt_StatesTheCopyPrinciplesInGeneralWords`,
   `TestMockLLM_DemoCopyLeadsWithTheBenefitAndEndsWithAnAction`,
-  `TestEvalAction_FindsAnImperativeVerbRightBeforeTheLink`
+  `TestEvalAction_FindsAnImperativeVerbRightBeforeTheLink`,
+  `TestEvalAction_TheVerbListIsNotInThePrompt`
 - Code: `internal/llm/prompts/content.go`, `internal/llm/mock/content.go`,
   `internal/eval/action.go`
 
@@ -2195,14 +2198,15 @@ is verified.
       `{{first_name}}` and carry `{{campaign_url}}`: what a shorter SMS may give up
       (the user asked whether the copy gets worse when it is shortened).
   - The action before the link (the user's request, 2026-11-30, FR-CNT-18): the share
-    of first-answer SMS with a link whose sentence leading to the link holds a verb in
-    the imperative. A "sen" imperative is the bare stem ("al", "incele"), which no
+    of first-answer SMS with a link whose clause leading to the link (after the last
+    sentence mark, comma or semicolon) holds a verb in the imperative. A "sen" imperative is the bare stem ("al", "incele"), which no
     suffix rule tells from a noun, so the measure is a closed list of call-to-action
     verbs in the "sen" form and both "siz" forms ("alın", "alınız", "keşfedin"). A
     "you may" form, a verbless "Detaylı bilgi:", a warning not to miss the offer and an
     infinitive ("katılmak için") are not actions. It is measured only, the list is not
-    in the prompt, and the report lists every miss with the sentence it read, so a verb
-    the list lacks shows up.
+    in the prompt (a test checks it), and the report lists every miss with the clause it
+    read and the verbs it found per config, so a verb the list lacks and a noun it
+    mistakes for a verb both show up.
   - Turkish spelling (the user's request, 2026-11-30), per field on first attempts:
     the share of answers with at least one finding, and the findings by kind. It is
     measured only: the validator does not check it, and the prompt does not change for
@@ -2302,6 +2306,19 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
      message per person per channel, with an unchanged key. Dashboard per variant.
    - Tests: `TestVariant_AssignmentIsDeterministicAndBalanced`,
      `TestVariant_OneMessagePerUserPerChannel`
+4. **B-4 An LLM judge for the copy's Turkish (the user's request, 2026-12-01).**
+   - Why: no rule checks Turkish grammar or fluency. The eval measures the rules, and
+     a case suffix the verb does not take ("sepetine %30 indirim seni bekliyor") passed
+     every check; the marketer catches it at approval (D-09, §2.2).
+   - `make eval` gets a judge step: a second model rates each answer's SMS and subject
+     for grammar and fluency on a fixed scale with a short reason, and the report shows
+     the rate per config and lists every low score. It measures only; it never gates a
+     generation, since one model's output would judge another's (D-04).
+   - The judge prompt is fixed, holds the grading scale and no case's answer, and its
+     agreement with the user's own reading of a sample is recorded before it is used to
+     compare configs.
+   - Tests: `TestEvalJudge_ScoresAreRecordedAndListedButNeverGate`,
+     `TestEvalJudge_PromptHoldsNoCaseAnswer`
 
 ## 11. Assumptions (for approval)
 - **A-01 Database:** Postgres (current stable) is both the database and the queue.
