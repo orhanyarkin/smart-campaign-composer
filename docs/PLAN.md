@@ -357,6 +357,25 @@ order the work is done, what each slice closes, and when a slice counts as done.
   - Unsubscribe tokens and the unsubscribe endpoint.
   - `ApprovalPanel` and `ApprovalSummary`: a 409 shows the current content, and both
     counts are shown.
+  - The user's decisions at the start of `07-approval` (2026-11-30):
+    - 1A: a switch above the messages renders them for the longest name or for a
+      recipient without a name; the SMS cost line always counts the worst case.
+    - 2A: "Düzenle" turns a message box into its edit field in place; the SMS cost, its
+      cause and the characters behind it follow the typing below the field, and cost
+      never blocks a save.
+    - 3A: when the frozen snapshot's longest name makes the copy too long, nothing is
+      approved, and the screen opens the edit; only the selected channels are checked.
+    - 4A: the freeze is a third named SQL exception, `FreezeAudience` (D-13).
+    - 5A, narrowed by the user: the emoji joiner only inside an emoji sequence, so it
+      cannot dodge the link or the name checks; no zero-width non-joiner.
+    - The unsubscribe link asks first (a GET page, a POST unsubscribes) and every email
+      carries the RFC 8058 one-click headers, which Gmail and Yahoo ask of bulk
+      senders (D-08). The headers go into the payload in S5.
+    - What was approved cannot change: the approval row keeps the copy and the rule,
+      a database trigger guards the campaign row, and the screens show the frozen
+      counts (D-06).
+    - Waits show a skeleton in the final layout's shape, with a quiet pulse and no
+      shimmer, and buttons say what they are doing (a ui-taste rule).
 - **Closes:** FR-BRF-02, FR-AUD-05 (approval for a blocked campaign -> 409, the last
   part of its test), FR-AUD-10, FR-CNT-03, FR-CNT-06, FR-CNT-11, FR-CNT-16, FR-APR-01,
   FR-APR-03, FR-APR-05, NFR-SEC-05, NFR-TST-02.
@@ -366,7 +385,7 @@ order the work is done, what each slice closes, and when a slice counts as done.
   - 20 parallel approvals write one snapshot and all return the same approval.
   - A stale hash gets a 409, and the UI shows the current content.
   - `/r/{code}?url=https://evil.com` goes only to the stored link.
-  - The unsubscribe page revokes consent idempotently.
+  - The unsubscribe page asks, and its POST revokes consent idempotently.
   - The e2e test reaches "approved".
 - **Retires:** concurrency at the irreversible step.
 

@@ -161,7 +161,7 @@ it('ContentEditor fills the messages live as the recipient with the longest name
   // The name the app fills in is marked apart from the written text.
   expect(sms().get('.content-preview-added').text()).toBe('Değerli müşterimiz')
   expect(wrapper.get('.content-legend').text()).toContain(
-    'Örnek alıcı: adı kayıtlı olmayan bir kişi, "Değerli müşterimiz" diye hitap edilir.',
+    'Örnek alıcı: adı kayıtlı olmayan bir kişi. Ona "Değerli müşterimiz" diye hitap edilir.',
   )
   stream.send('delta', { field: 'sms.body', text: 'ign_url}}' })
   await flushPromises()
@@ -555,4 +555,137 @@ it('ContentPreview renders markup as literal text', () => {
   expect(wrapper.find('b').exists()).toBe(false)
   expect(wrapper.text()).toContain(hostile)
   wrapper.unmount()
+})
+
+// Covers: FR-CNT-13
+it('ContentEditor renders the messages for the fallback name when the marketer picks it', async () => {
+  const stream = sse()
+  serve(stream)
+  const wrapper = render()
+  await button(wrapper, 'Mesajları üret').trigger('click')
+  // A longest name (25 runes) longer than the fallback (18): the counts use it.
+  stream.send('attempt', {
+    ...attempt(1),
+    render_context: { ...renderContext, longest_name: 'Abdurrahman Muhammed Emin' },
+  })
+  stream.send('validated', { content: copy, content_hash: 'h', attempts: 1, campaign: {} })
+  await flushPromises()
+  const sms = () => wrapper.get('[aria-label="SMS"]')
+  const subject = () => wrapper.get('.content-preview-subject')
+  const parts = sms().get('[data-testid="sms-parts"]').text()
+  expect(sms().text()).toContain('Abdurrahman Muhammed Emin, sepetin')
+  expect(button(wrapper, 'En uzun isimle').attributes('aria-pressed')).toBe('true')
+
+  await button(wrapper, 'Adı kayıtlı olmayana').trigger('click')
+  expect(button(wrapper, 'Adı kayıtlı olmayana').attributes('aria-pressed')).toBe('true')
+  expect(sms().text()).toContain('Değerli müşterimiz, sepetin')
+  expect(subject().text()).toContain('Değerli müşterimiz, %30 indirim')
+  expect(wrapper.get('.content-legend').text()).toContain(
+    'Örnek alıcı: adı kayıtlı olmayan bir kişi. Ona "Değerli müşterimiz" diye hitap edilir.',
+  )
+  // The cost stays the worst case, and says for whom.
+  expect(sms().get('[data-testid="sms-parts"]').text()).toBe(parts)
+  expect(parts).toMatch(/^En uzun isimle \d+ SMS olarak gidecek\.$/)
+
+  await button(wrapper, 'En uzun isimle').trigger('click')
+  expect(sms().text()).toContain('Abdurrahman Muhammed Emin, sepetin')
+})
+
+// Covers: FR-CNT-11
+it('ContentEditor asks before regenerating edited messages', async () => {
+  const stream = sse()
+  const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+    if (url.endsWith('/content') && (init?.method ?? 'GET') === 'GET') {
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({ content: copy, content_hash: 'h1', render_context: renderContext }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+    }
+    init?.signal?.addEventListener('abort', () => stream.error(init.signal?.reason))
+    return Promise.resolve(
+      new Response(stream.body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }),
+    )
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  mounted = mount(ContentEditor, {
+    props: { campaignId: 'c1', stageSeconds: 180, hasContent: true, edited: true },
+  })
+  const wrapper = mounted
+  await flushPromises()
+  expect(wrapper.text()).toContain('Yapay zekâ ile hazırlandı, elle düzenlendi')
+  // Rule A binds generated copy only, so the checks list does not claim it.
+  expect(wrapper.text()).not.toContain('SMS sayısını artıran karakterler')
+
+  await button(wrapper, 'Yeniden üret').trigger('click')
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+  expect(wrapper.text()).toContain('Yeniden üretirseniz elle düzenlediğiniz mesajlar silinir.')
+  await button(wrapper, 'Vazgeç').trigger('click')
+  expect(hasButton(wrapper, 'Onaya geç')).toBe(true)
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+
+  await button(wrapper, 'Yeniden üret').trigger('click')
+  await button(wrapper, 'Yine de yeniden üret').trigger('click')
+  await flushPromises()
+  expect(fetchMock).toHaveBeenCalledTimes(2)
+  expect(fetchMock.mock.calls[1]![0]).toBe('/api/campaigns/c1/content/generate')
+})
+
+// Covers: FR-CNT-03
+it('ContentEditor opens the message edit the approval asks for, once', async () => {
+  const stream = sse()
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string, init?: RequestInit) => {
+      if (url.endsWith('/content') && (init?.method ?? 'GET') === 'GET') {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ content: copy, content_hash: 'h1', render_context: renderContext }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        )
+      }
+      init?.signal?.addEventListener('abort', () => stream.error(init.signal?.reason))
+      return Promise.resolve(
+        new Response(stream.body, {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        }),
+      )
+    }),
+  )
+  const notice =
+    'Onay anında kitlede daha uzun bir isim çıktı. Hiçbir şey onaylanmadı. SMS bu isimle 163 karakter oluyor; 3 karakter kısaltın.'
+  mounted = mount(ContentEditor, {
+    props: {
+      campaignId: 'c1',
+      stageSeconds: 180,
+      hasContent: true,
+      openEdit: { channel: 'sms', notice },
+      // The page that owns the edit drops it once it is spent.
+      onOpenSpent: () => mounted?.setProps({ openEdit: null }),
+    },
+    attachTo: document.body,
+  })
+  const wrapper = mounted
+  await flushPromises()
+  // The SMS edit is open and has the focus, and it says why.
+  const field = wrapper.get('[aria-label="SMS"] textarea')
+  expect(document.activeElement).toBe(field.element)
+  expect(wrapper.text()).toContain(notice)
+
+  // Once closed it is spent: a new generation does not open it again, and "İptal" is there.
+  await button(wrapper, 'Vazgeç').trigger('click')
+  expect(wrapper.find('textarea').exists()).toBe(false)
+  // Closing spends it at once, so a remount (the brief edit and back) does not reopen it.
+  expect(wrapper.emitted('openSpent')).toHaveLength(1)
+  await button(wrapper, 'Yeniden üret').trigger('click')
+  stream.send('attempt', attempt(1))
+  await flushPromises()
+  expect(hasButton(wrapper, 'İptal')).toBe(true)
+  stream.send('validated', { content: copy, content_hash: 'h2', attempts: 1, campaign: {} })
+  await flushPromises()
+  expect(wrapper.find('textarea').exists()).toBe(false)
+  expect(wrapper.text()).not.toContain(notice)
 })

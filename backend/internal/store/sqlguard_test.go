@@ -43,6 +43,10 @@ var allowedNonConstantSQL = map[string]bool{
 	// Runs a compiled audience rule: SQL from the segment compiler's constant fragments,
 	// every value bound (FR-AUD-03).
 	"internal/segment.CountAudience": true,
+	// Freezes a compiled audience rule into the deliveries at approval: the same
+	// fragments and channel filters inside a constant insert, every value bound
+	// (FR-APR-02, the user's decision 4A).
+	"internal/segment.FreezeAudience": true,
 }
 
 // sqlViolations returns one message for every pgx call in pkgs whose SQL text is not
@@ -705,7 +709,7 @@ func applyOne(ctx context.Context, tx pgx.Tx, sql string) {
 // Covers: NFR-SEC-06
 func TestSQLGuard_AllowsOnlyTheListedFunctions(t *testing.T) {
 	// The list is exactly these. A new entry changes this test, NFR-SEC-06 and D-13 together.
-	want := []string{"internal/segment.CountAudience", "internal/store/migrate.applyOne"}
+	want := []string{"internal/segment.CountAudience", "internal/segment.FreezeAudience", "internal/store/migrate.applyOne"}
 	if got := slices.Sorted(maps.Keys(allowedNonConstantSQL)); !slices.Equal(got, want) {
 		t.Errorf("allowed functions %q, want %q", got, want)
 	}

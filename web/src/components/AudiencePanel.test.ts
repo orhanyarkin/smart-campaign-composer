@@ -10,6 +10,7 @@ const campaign: Campaign = {
   brief: 'brief',
   status: 'audience_ready',
   brief_revision: 1,
+  content_edited: false,
   rule: {},
   requested_channels: [],
   content: null,

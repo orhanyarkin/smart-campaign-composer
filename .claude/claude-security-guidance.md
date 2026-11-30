@@ -23,11 +23,11 @@ return anything. Treat them as untrusted input everywhere.
   parameters.
 - Flag string concatenation or `fmt.Sprintf` into SQL, raw SQL text taken from the LLM
   or the client, and identifiers that are not looked up in the whitelist.
-- The SQL text handed to pgx is constant (NFR-SEC-06, D-13). Only two functions may pass
-  other SQL: the segment compiler's run function and the migration runner's `applyOne`
-  (embedded files). Only the test helper (`internal/store/pgtest`) may concatenate a
-  name Postgres cannot bind, its database name, quoted with a direct
-  `pgx.Identifier{...}.Sanitize()` call. Flag anything else.
+- The SQL text handed to pgx is constant (NFR-SEC-06, D-13). Only three functions may
+  pass other SQL: the segment compiler's `CountAudience` and `FreezeAudience` (compiled
+  rules) and the migration runner's `applyOne` (embedded files). Only the test helper
+  (`internal/store/pgtest`) may concatenate a name Postgres cannot bind, its database
+  name, quoted with a direct `pgx.Identifier{...}.Sanitize()` call. Flag anything else.
 
 ## Consent and audience boundaries
 - Channel consent and audience boundaries are enforced in backend code, never by the
@@ -48,6 +48,8 @@ return anything. Treat them as untrusted input everywhere.
   IDs instead.
 - Flag logging of whole user records, rendered messages (they contain names through
   `{{first_name}}`), and provider request bodies.
+- An unsubscribe token unsubscribes its holder: the api logs the route pattern, and
+  nginx logs `/api/unsubscribe/{token}` (FR-CNT-15). Flag a log line with the raw path.
 
 ## Secrets
 - A secret is a credential for anything reachable from outside the local compose
@@ -61,3 +63,10 @@ return anything. Treat them as untrusted input everywhere.
   deployment.
 - Flag secrets passed as build args, baked into images, returned by an API, sent to
   the frontend, or written to logs.
+
+## Supply chain
+- Every image compose runs is scanned by Trivy in CI; an exception goes only into
+  `.trivyignore.yaml` with a path, a reason and an expiry (NFR-SEC-07, D-15).
+- Dependabot proposes weekly updates for every module, package, action and base image
+  (NFR-SEC-08). Flag a new `go.mod`, `package.json` or Dockerfile directory without an
+  update entry, and a GitHub Action not pinned by SHA (DEL-07).

@@ -91,6 +91,9 @@ func newHandler(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, ms [
 			DB: pool, Clock: clk, Logger: logger, Client: streamer, Metrics: llmMetrics,
 			Call: cfg.LLM.Content, StageTimeout: cfg.LLM.StageTimeout, Settings: cfg.Content.Settings(),
 		},
+		Approvals: &campaign.Approvals{
+			DB: pool, Clock: clk, Settings: cfg.Content.Settings(), Zone: cfg.DisplayZone,
+		},
 	}
 	api.Register(mux)
 	obs.Register(mux, logger, m, store.ReadinessChecks(pool, ms)...)

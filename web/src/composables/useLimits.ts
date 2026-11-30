@@ -19,9 +19,16 @@ function render(text: string, name: string, link: string): string {
   return text.replaceAll('{{first_name}}', name).replaceAll('{{campaign_url}}', link)
 }
 
-/** A field's text as the recipient with the worst-case name gets it, footer included. */
-export function rendered(field: ContentField, text: string, rc: RenderContext): string {
-  const name = worstName(rc)
+/**
+ * A field's text as the recipient named `name` gets it, footer included; by default the
+ * worst-case name, which every count is made with.
+ */
+export function rendered(
+  field: ContentField,
+  text: string,
+  rc: RenderContext,
+  name = worstName(rc),
+): string {
   switch (field) {
     case 'sms.body':
       return render(text, name, rc.sms_link) + rc.sms_footer
@@ -56,6 +63,7 @@ export function segments(
   text: string,
   rc: RenderContext,
   partial = false,
+  name = worstName(rc),
 ): Segment[] {
   let source = text
   if (partial) {
@@ -68,7 +76,7 @@ export function segments(
   const out: Segment[] = []
   for (const piece of source.split(/(\{\{first_name\}\}|\{\{campaign_url\}\})/)) {
     if (piece === '{{first_name}}') {
-      out.push({ kind: 'name', text: worstName(rc) })
+      out.push({ kind: 'name', text: name })
     } else if (piece === '{{campaign_url}}') {
       out.push({ kind: 'link', text: link })
     } else if (piece !== '') {
@@ -152,4 +160,97 @@ export function countSMS(text: string): SMSParts {
     'ucs2',
     [...text].map((ch) => ch.length),
   )
+}
+
+// What an SMS costs and why (FR-CNT-10), said the same way for the checked copy and for
+// the marketer's edit. A marketer may write a circumflex, an emoji or a typographic
+// quote (FR-CNT-11); the screen names those characters, since they are the marketer's
+// own, and says what the SMS would cost without them.
+
+const graphemes = new Intl.Segmenter('tr', { granularity: 'grapheme' })
+
+/** The characters the marketer wrote that no SMS table holds, each once, as written. */
+export function outsideSMSTables(text: string): string[] {
+  const own = text.replaceAll('{{first_name}}', '').replaceAll('{{campaign_url}}', '')
+  const found: string[] = []
+  for (const { segment } of graphemes.segment(own)) {
+    if (!septets(segment, TURKISH_SHIFT) && !found.includes(segment)) {
+      found.push(segment)
+    }
+  }
+  return found
+}
+
+export interface SMSCost {
+  /** How many messages the worst-case render goes out as. */
+  parts: number
+  encoding: SMSEncoding
+  /** The worst-case length in runes, against the 160 limit. */
+  length: number
+  /** The marketer's characters outside the tables (outsideSMSTables). */
+  outside: string[]
+  /** How many messages it would be without them; parts when there are none. */
+  partsWithout: number
+}
+
+/** The cost of an SMS body for the recipient with the worst-case name. */
+export function smsCost(text: string, rc: RenderContext): SMSCost {
+  const p = countSMS(rendered('sms.body', text, rc))
+  const outside = outsideSMSTables(text)
+  let partsWithout = p.parts
+  if (outside.length > 0) {
+    let stripped = ''
+    for (const { segment } of graphemes.segment(text)) {
+      stripped += outside.includes(segment) ? '' : segment
+    }
+    partsWithout = countSMS(rendered('sms.body', stripped, rc)).parts
+  }
+  return {
+    parts: p.parts,
+    encoding: p.encoding,
+    length: worstLength('sms.body', text, rc),
+    outside,
+    partsWithout,
+  }
+}
+
+const smsNumber = new Intl.NumberFormat('tr-TR')
+
+/**
+ * Why an SMS goes out as more than one message, in the marketer's words, one sentence
+ * each; nothing when it is one. No encoding name, unit or part size (ui-taste).
+ */
+export function smsCostReasons(cost: SMSCost): string[] {
+  if (cost.parts <= 1) {
+    return []
+  }
+  switch (cost.encoding) {
+    case 'gsm7_turkish':
+      return [
+        "ç, ğ, ı ve ş gibi harfler SMS'te iki karakter yer tuttuğu için metin tek SMS'e sığmıyor.",
+      ]
+    case 'gsm7':
+      return [
+        "€ ve köşeli ayraç gibi bazı işaretler SMS'te iki karakter yer tuttuğu için metin tek SMS'e sığmıyor.",
+      ]
+    case 'ucs2': {
+      if (cost.outside.length === 0) {
+        return [
+          "Metinde her SMS'e daha az karakter sığdıran bir karakter olduğu için metin tek SMS'e sığmıyor.",
+        ]
+      }
+      // The consequence first: the characters arrive as written, they only make each SMS
+      // hold less (the reviewer's U10).
+      const list =
+        cost.outside.length === 1
+          ? cost.outside[0]
+          : `${cost.outside.slice(0, -1).join(', ')} ve ${cost.outside.at(-1)}`
+      const reasons = [`Metindeki ${list} yüzünden her SMS'e daha az karakter sığıyor.`]
+      if (cost.partsWithout < cost.parts) {
+        const without = cost.outside.length === 1 ? 'Bu karakter olmadan' : 'Bunlar olmadan'
+        reasons.push(`${without} ${smsNumber.format(cost.partsWithout)} SMS olarak giderdi.`)
+      }
+      return reasons
+    }
+  }
 }

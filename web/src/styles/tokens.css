@@ -91,10 +91,12 @@
   --control-height: 40px;
   --icon-size: 16px;
 
-  /* Motion: only to explain a change. Under reduced motion every duration is 0. */
+  /* Motion: only to explain a change. Under reduced motion every duration is 0. The
+     pulse is the one repeating motion: a skeleton breathing while its content loads. */
   --dur-fast: 120ms;
   --dur-base: 200ms;
   --dur-moderate: 300ms;
+  --dur-pulse: 1200ms;
   --ease-out: cubic-bezier(0, 0, 0.2, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
@@ -130,5 +132,6 @@
     --dur-fast: 0ms;
     --dur-base: 0ms;
     --dur-moderate: 0ms;
+    --dur-pulse: 0ms;
   }
 }

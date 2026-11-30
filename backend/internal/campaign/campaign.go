@@ -49,8 +49,13 @@ type Campaign struct {
 	// Content is the last validated copy, or nil; ContentHash names it (FR-CNT-11).
 	Content     *content.Content `json:"content"`
 	ContentHash string           `json:"content_hash,omitempty"`
-	CreatedAt   time.Time        `json:"created_at"`
-	UpdatedAt   time.Time        `json:"updated_at"`
+	// ContentEdited is copy the marketer edited after it was generated (FR-CNT-11).
+	ContentEdited bool `json:"content_edited"`
+	// ShortCode is the campaign's code, made at approval (A-13); empty before. The links
+	// that go out are built from it.
+	ShortCode string    `json:"-"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 	// AudienceStageSeconds is how long an audience run may take (LLM_STAGE_TIMEOUT), so
 	// the screen can show the elapsed time against it (FR-AUD-11). The API sets it; it is
 	// not stored.
@@ -92,12 +97,14 @@ func CleanBrief(brief string) (string, error) {
 // without a query.
 var uuidText = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
-const columns = "id::text, brief, status, brief_revision, audience_rule, requested_channels, content, coalesce(content_hash, ''), created_at, updated_at"
+const columns = "id::text, brief, status, brief_revision, audience_rule, requested_channels, content, coalesce(content_hash, ''), " +
+	"content_edited, coalesce(short_code, ''), created_at, updated_at"
 
 func scan(row pgx.Row) (Campaign, error) {
 	var c Campaign
 	var rule, copyJSON []byte
-	if err := row.Scan(&c.ID, &c.Brief, &c.Status, &c.BriefRevision, &rule, &c.RequestedChannels, &copyJSON, &c.ContentHash, &c.CreatedAt, &c.UpdatedAt); err != nil {
+	if err := row.Scan(&c.ID, &c.Brief, &c.Status, &c.BriefRevision, &rule, &c.RequestedChannels, &copyJSON, &c.ContentHash,
+		&c.ContentEdited, &c.ShortCode, &c.CreatedAt, &c.UpdatedAt); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Campaign{}, ErrNotFound
 		}
@@ -180,7 +187,7 @@ func UpdateBrief(ctx context.Context, db *pgxpool.Pool, id, brief string, now ti
 
 // clearContent drops the copy and stops a running content generation from saving: a
 // new brief or audience makes both outdated (A-26, A-36, FR-CNT-12).
-const clearContent = "content = NULL, content_hash = NULL, content_generation_id = NULL"
+const clearContent = "content = NULL, content_hash = NULL, content_generation_id = NULL, content_edited = false"
 
 const saveAudienceSQL = "UPDATE campaigns SET status = $3, audience_rule = $4, requested_channels = $5, " + clearContent + ", updated_at = $6 " +
 	"WHERE id = $1::uuid AND brief_revision = $2 AND status IN ('draft', 'audience_ready', 'content_ready') RETURNING " + columns

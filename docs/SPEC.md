@@ -76,6 +76,7 @@ disagree, fix one of them in the same change.
 | Real SMS/email providers | CASE requires a mock. The provider adapter interface is the seam |
 | Delivery reports (`delivered` status) | Only provider acceptance is known -> `accepted` |
 | İYS integration | The user-table consent fields stand in for İYS |
+| DKIM signing, SPF and DMARC | The sending provider signs, and RFC 8058 needs its signature to cover the unsubscribe headers (FR-CNT-15). The mock signs nothing |
 | Third-party SMS link shortener | Our own minimal `/r/{code}` redirect covers SMS (FR-CNT-16) |
 | Several sender instances | The limiter is in-process. Real: a distributed limiter |
 | Rule editing by hand, event-order operator, OR across fields | The rule only comes from the brief. See Suggestions |
@@ -130,12 +131,26 @@ gives the reason. trace-check enforces this, as described in §1.
    - On success the status reads "Kontrolden geçti", the SMS says how many messages it
      goes out as for the longest name ("En uzun isimle 2 SMS olarak gidecek."), and the
      campaign is `content_ready`.
-4. **Review:** a preview renders with the longest name and the fallback name. The
-   marketer may edit, and every save is validated again by the backend.
-5. **Approve:** channels are pre-selected from the brief. Approval writes the snapshot,
-   enqueues it and sets `approved`. If the frozen audience is larger than the preview for
-   any channel, the screen shows both counts and asks again. If it is smaller, both
-   counts are shown (FR-APR-05).
+4. **Review:** a preview renders with the longest name and the fallback name: a switch
+   above the messages ("En uzun isimle", "Adı kayıtlı olmayana") renders both messages
+   for the recipient picked, and the SMS cost line always counts the worst case (the
+   user's decision 1A, 2026-11-30). The marketer may edit: "Düzenle" turns a message
+   box into its edit field in place, with the raw text, and the SMS cost and its cause
+   follow the typing below the field (decision 2A). Every save is validated again by
+   the backend (FR-CNT-11).
+5. **Approve:** channels are pre-selected from the brief, with each channel's count made
+   again when the step opens. The messages that will go out are shown read-only.
+   Approval counts the audience again at that moment, writes the snapshot, enqueues it
+   and sets `approved`. If the frozen audience is larger than the count the marketer saw
+   for any channel, nothing is approved, and the screen shows both counts and asks
+   again. If it is smaller, approval passes and both counts are shown (FR-APR-05). From
+   then on the brief, the audience and the messages cannot change, and the screens show
+   the frozen counts (FR-APR-01). The counts are printed in one place, the channel rows:
+   a recount puts the new count there with the one the marketer saw beside it. Right
+   above "Onayla" one sentence says, with the numbers, that the messages are queued for
+   sending and nothing approved can change. Once approved, "Onay" is done and the page
+   is the "Gönderim" step: the frozen counts, the approved messages with their real
+   links, and that nothing has been sent yet.
 6. **Send:** the worker moves the campaign to `sending`, then `completed`.
 7. **Dashboard:** live status tiles per channel.
 
@@ -322,7 +337,8 @@ by one newline.
   `TestAudienceQuery_AlwaysAppliesChannelConsent`,
   `TestAudienceCount_ExcludesUsersWithoutChannelConsent` (integration)
 - Note (slice 1): the preview query is built and tested here; the freeze query of
-  slice 4 must use the same channel filters, and FR-APR-02 proves it there.
+  slice 4 uses the same channel filters, and
+  `TestFreezeQuery_RunsTheCountsConditionsWithEveryValueBound` proves it (FR-APR-02).
 - Code: `internal/segment/compile.go`
 
 **FR-AUD-05 Unsupported criteria block the flow.**
@@ -421,12 +437,32 @@ attempts.**
     what it is, and the zero-width spaces, the word joiner and the soft hyphen, which
     could hide a suffix after `{{first_name}}`, a link or a number from the other
     checks. A no-break space is a space and stays allowed.
+  - One exception, for emoji a marketer types (the user's decision 5A, 2026-11-30): the
+    zero-width joiner U+200D is accepted only inside an emoji sequence, between two
+    emoji (each optionally followed by its variation selector or skin tone), as in
+    👨‍👩‍👧. The variation selectors U+FE0E and U+FE0F and the skin tones are accepted only
+    right after an emoji, or in a keycap (`1️⃣`). Anywhere else each is a
+    `control_character` problem, so none can sit inside a word, a link or a number.
+    The zero-width non-joiner U+200C stays refused.
+  - An emoji is a code point in Unicode's "Symbol, other" category, or one of the twelve
+    with the Emoji property outside it (‼ ⁉ ℹ ↔ ◻ ◼ ◽ ◾ ⤴ ⤵ 〰 〽; Unicode emoji-data.txt
+    18.0.0, https://www.unicode.org/Public/UCD/latest/ucd/emoji/emoji-data.txt, checked
+    2026-11-30, compared with Go's category tables).
+  - The same check runs on generated copy, so a generated email may carry an emoji
+    sequence too; rule A still keeps emoji out of a generated SMS (FR-CNT-17).
+  - The link check reads the text with every combining mark, joiner and selector taken
+    out, so a mark inside "evil.com" cannot hide the domain (FR-CNT-06); the suffix
+    check already refuses a mark right after `{{first_name}}` (FR-CNT-04).
 - Tests: `TestContentDecode_RejectsUnknownField`, `TestContentValidate_RejectsEmptyField`,
   `TestContentDecode_RejectsDuplicateMissingOrRecasedKey`,
   `TestContentValidate_RejectsMultilineSubject`,
   `TestContentValidate_RejectsControlCharacters`,
-  `TestContentValidate_AcceptsWellFormedContent`
-- Code: `internal/content/schema.go`
+  `TestContentValidate_AcceptsWellFormedContent`,
+  `TestContentValidate_AcceptsJoinerAndSelectorsInsideEmojiSequences`,
+  `TestContentValidate_RejectsJoinerOrSelectorOutsideEmojiSequences`,
+  `TestContentValidate_RejectsMarksThatSplitALink`
+- Code: `internal/content/schema.go`, `internal/content/links.go` (the link check reads
+  past marks)
 
 **FR-CNT-02 Variable whitelist and strict placeholder syntax.**
 - Accept:
@@ -465,6 +501,13 @@ attempts.**
       (`campaign.AppContentForm`, D-09).
   - The check runs at preview, again on the frozen snapshot at approval, and per message
     at send (FR-SND-05).
+  - At approval it counts with the longest name of the frozen snapshot (or the fallback,
+    whichever is longer), for the selected channels' fields only: the email's fields
+    when email is selected, the SMS when SMS is. A name that entered the audience after
+    the preview can make the copy too long: then the answer is 422 `content_too_long`
+    with the field problems and the new worst-case length, the transaction rolls back
+    and nothing is approved (the user's decision 3A, 2026-11-30). The screen names the
+    length and opens the field's edit.
 - Tests: `TestSMS_RejectsBodyOver160RunesAfterRender`,
   `TestSMS_AcceptsExactly160RunesAfterRender`,
   `TestEmailSubject_RejectsOver80RunesAfterRender`,
@@ -476,9 +519,13 @@ attempts.**
   `TestLimits_SinglePartBudgetCountsWorstCaseRenderInUnits`,
   `TestPrompt_OnePartFormGivesSinglePartBudget`,
   `TestGeneration_RejectsTooSmallSMSBudgetBeforeCallingLLM`,
-  `TestApprove_RevalidatesLimitsOnFrozenSnapshot` (integration)
+  `TestApprove_RevalidatesLimitsOnFrozenSnapshot`,
+  `TestApprove_RevalidatesOnlyTheSelectedChannels` (integration), vitest
+  `ApprovalPanel opens the message edit when the frozen audience makes it too long`,
+  vitest `ContentEditor opens the message edit the approval asks for, once`
 - Code: `internal/content/limits.go`, `internal/segment/compile.go` (the longest name),
-  `internal/llm/prompts/content.go` (the two prompt forms)
+  `internal/llm/prompts/content.go` (the two prompt forms), `internal/campaign/approve.go`
+  (the check on the frozen snapshot)
 
 **FR-CNT-04 No suffix after `{{first_name}}`.**
 - Accept:
@@ -497,7 +544,8 @@ attempts.**
   - Names are title-cased with Turkish rules: ayşe->Ayşe, ışıl->Işıl, ismail->İsmail,
     AYŞE NUR->Ayşe Nur, IŞIL->Işıl.
   - The longest name of an audience is found in SQL by `char_length(btrim(first_name))`
-    inside the count query (so NFR-SEC-06 keeps its two functions), then normalised in
+    inside the count query (so it stays inside NFR-SEC-06's listed functions), then
+    normalised in
     Go. Normalising can only shorten a name, except for the few letters whose title case
     is longer (such as ß -> Ss); a longer name that only such a letter makes the longest
     is not found (assumption: no such name in a Turkish audience).
@@ -678,7 +726,14 @@ attempts.**
       and body lengths against their limits;
     - the encoding names, units and parts per message are never shown;
     - the count is shown for the checked copy only, since it changes with every word
-      while Claude writes.
+      while Claude writes;
+    - in the edit field the count follows the marketer's typing (the user's decision
+      2A, 2026-11-30): right under the field, not inside "SMS ayrıntıları", the SMS
+      says how many messages it goes out as, why when it is more than one, which
+      characters cause it when a character outside the tables does (a circumflex, an
+      emoji, a typographic quote: they are the marketer's own, so the screen may quote
+      them), and how many it would go out as without them. Cost never blocks a save; the
+      160-rune limit does (FR-CNT-03).
   - The counts are of the worst-case render, the text the recipient with the longest
     name gets (the newline and the footer included). The first encoding that holds
     every character wins (S-09, accepted 2026-11-29):
@@ -706,9 +761,11 @@ attempts.**
   `TestSMSSegments_MatchSharedLimitVectors`,
   `TestSMSSegments_CountTheWorstCaseRenderLikeTheScreen`,
   vitest `counter matches shared limit vectors`,
-  vitest `ContentEditor shows the SMS parts the shared vectors expect`
-- Code: `internal/content/sms.go`, `web/src/composables/useLimits.ts`,
-  `web/src/components/ContentEditor.vue`, `web/src/testdata/limits_vectors.json`
+  vitest `ContentEditor shows the SMS parts the shared vectors expect`,
+  vitest `MessageEdit shows the SMS cost and the characters that cause it while the marketer types`
+- Code: `internal/content/sms.go`, `web/src/composables/useLimits.ts` (`smsCost`,
+  `smsCostReasons`), `web/src/components/ContentMessages.vue`,
+  `web/src/components/MessageEdit.vue`, `web/src/testdata/limits_vectors.json`
 
 **FR-CNT-11 Manual edits use the same validator.**
 - Accept:
@@ -716,14 +773,26 @@ attempts.**
     rule A (FR-CNT-17), which binds generated copy only (the user's decision,
     2026-11-29): a marketer may write "hâlâ" or a typographic quote, and the SMS part
     line shows what it costs.
-  - Invalid -> 422 with field errors, and nothing is saved. Valid -> a new hash.
-  - A stale base hash -> 409 with the current content. After approval -> 409.
+  - Invalid -> 422 `invalid_content` with the field problems (`details.errors`, each
+    `{field, code}`), and nothing is saved. Valid -> a new hash.
+  - A stale base hash -> 409 `content_changed` with the current content. After approval
+    -> 409 `campaign_approved`. A campaign with no copy -> 409 `content_required`.
+  - A saved edit marks the copy as edited, until a new generation replaces it:
+    - the label reads "Yapay zekâ ile hazırlandı, elle düzenlendi";
+    - "Neler kontrol edildi?" leaves out rule A, which an edit does not run;
+    - "Yeniden üret" asks first, since it deletes the edit (A-26).
+  - The screen words each problem from its code, in the present tense and to the
+    marketer ("SMS 160 karakteri aşıyor."), under its field (D-21).
 - Tests: `TestEditContent_RunsSameValidatorAsGeneration`,
   `TestEditContent_AcceptsValidEditWithNewHash`, `TestEditContent_RejectsInvalidEditWithoutSaving`,
   `TestEditContent_StaleBaseHashReturns409`,
   `TestEditContent_ParallelEditsWithSameBaseHashOnlyOneWins` (integration),
-  `TestEditContent_RejectedAfterApproval`
-- Code: `internal/campaign`, `internal/content`
+  `TestEditContent_RejectedAfterApproval`, `TestEditContent_MarksCopyEditedUntilRegenerated`,
+  `TestEditContent_RejectsCampaignWithoutCopy`,
+  vitest `MessageEdit shows each problem under its field in the marketer's words`,
+  vitest `ContentEditor asks before regenerating edited messages`
+- Code: `internal/campaign/edit.go`, `internal/content`, `web/src/components/MessageEdit.vue`,
+  `web/src/api/problems.ts` (`EDIT_PROBLEM_SENTENCES`), `web/src/components/ContentEditor.vue`
 
 **FR-CNT-12 A new generation supersedes the running one.**
 - Accept:
@@ -747,14 +816,20 @@ attempts.**
     to, and the screen says so) and the sample link, the legal footer appended. What
     the app adds is marked (the name and link dotted-underlined, the footer muted), and
     the email's subject stands apart from its body. The raw template with
-    `{{first_name}}` is not shown before the edit field of slice 4. While Claude
-    writes, a placeholder cut in the middle ("{{first_na") is held back until complete.
+    `{{first_name}}` shows only in the edit field (slice 4), which replaces the box
+    while it is open, so the template and its preview are never on screen together.
+    While Claude writes, a placeholder cut in the middle ("{{first_na") is held back
+    until complete.
+  - A switch above the messages renders them for the longest name or for a recipient
+    without a name (the fallback), so the marketer can read both (§4.1 step 4).
 - Tests: vitest `ContentPreview renders markup as literal text`, vitest
   `copy renders without ligatures so the screen shows the characters sent`, vitest
-  `ContentEditor fills the messages live as the recipient with the longest name gets them`.
+  `ContentEditor fills the messages live as the recipient with the longest name gets them`,
+  vitest `ContentEditor renders the messages for the fallback name when the marketer picks it`.
   Proof: `web/eslint.config.js#vue/no-v-html`
-- Code: `web/src/components/ContentPreview.vue`, `web/src/composables/useLimits.ts`
-  (`segments`), `web/src/styles/base.css`
+- Code: `web/src/components/ContentPreview.vue`, `web/src/components/ContentMessages.vue`
+  (the recipient switch), `web/src/composables/useLimits.ts` (`segments`),
+  `web/src/styles/base.css`
 
 **FR-CNT-14 Legal footer on every commercial message.**
 - Why:
@@ -780,18 +855,45 @@ attempts.**
 - Code: `internal/content/footer.go`, `internal/config`
 
 **FR-CNT-15 The email unsubscribe link works.**
+- Why GET only asks (the user's decision, 2026-11-30): mail software and link scanners
+  fetch links on their own, and a GET that revoked consent would unsubscribe people
+  who never clicked; RFC 8058 was written for exactly that ("mail software sometimes
+  fetches URLs in mail header fields, and thereby accidentally triggers
+  unsubscriptions"). Gmail and Yahoo ask bulk senders of marketing mail for its
+  one-click form, the two headers below (§13).
 - Accept:
   - At approval, each email delivery gets a random fixed-length token, so the link
     length is constant.
-  - `GET /api/unsubscribe/{token}` revokes that user's email consent, is idempotent, and
-    returns a plain confirmation page.
-  - An unknown token -> 404 with no information leak.
+  - `GET /api/unsubscribe/{token}` changes nothing: it returns a plain Turkish page that
+    says which list the person leaves and has one button, "Listeden çık", a form that
+    POSTs to the same URL.
+  - `POST /api/unsubscribe/{token}` revokes that user's email consent, is idempotent,
+    and answers 200 with a plain confirmation page, never a redirect. It takes the
+    page's form and the RFC 8058 one-click request alike (a body of
+    `List-Unsubscribe=One-Click`, as `multipart/form-data` or
+    `application/x-www-form-urlencoded`), and needs no cookie, session or other context.
+  - An unknown token -> 404 on both, with no information leak.
+  - The pages have the app's look (`web/src/styles/recipient.css`, served as
+    `/assets/recipient.css`), name the sender first, and show the address masked
+    ("u***@example.com"); the page for an unknown link gives the one next step.
+  - Every email names the link twice: in the body's footer (FR-CNT-14), and in the
+    headers `List-Unsubscribe: <{link}>` and `List-Unsubscribe-Post:
+    List-Unsubscribe=One-Click` (RFC 8058 §3.1), which S5 puts in the provider payload
+    (FR-SND-03).
+  - RFC 8058 needs an HTTPS link: with `APP_ENV=production`, a `PUBLIC_BASE_URL` that
+    is not https fails startup. The local default stays `http://localhost:8080`.
+  - The DKIM signature that must cover both headers (RFC 8058 §4) is the sending
+    provider's work; the mock provider signs nothing (§2.2).
   - A revocation during a send makes the user's remaining email deliveries
     `skipped_no_consent` (FR-SND-04).
-- Tests: `TestUnsubscribe_RevokesEmailConsentIdempotently`,
-  `TestUnsubscribe_UnknownTokenReturns404`,
+- Tests: `TestUnsubscribe_GetShowsConfirmationWithoutRevoking`,
+  `TestUnsubscribe_PostRevokesEmailConsentIdempotently`,
+  `TestUnsubscribe_OneClickPostRevokesWithoutRedirect`,
+  `TestUnsubscribe_UnknownTokenReturns404`, `TestUnsubscribeHeaders_FollowRFC8058`,
+  `TestConfig_RejectsPlainHTTPPublicBaseURLInProduction`,
   `TestSend_UnsubscribeDuringSendSkipsRemainingEmail` (integration)
-- Code: `internal/campaign/unsubscribe.go`, `internal/httpapi`
+- Code: `internal/campaign/unsubscribe.go`, `internal/content/links.go` (the headers),
+  `internal/httpapi`
 
 **FR-CNT-16 Short SMS link with a server-side redirect.**
 - Why: the full UTM URL is 143 runes with a UUID, which does not fit (§4.5). This is a
@@ -813,7 +915,8 @@ attempts.**
   `TestShortLink_IgnoresTargetInQueryOrHeaders` (`/r/{code}?url=https://evil.com`,
   `?next=`, `Referer`), `TestShortLink_TargetHostIsAlwaysCampaignBaseURL`,
   `TestConfig_RejectsInvalidCampaignBaseURL`
-- Code: `internal/campaign/shortlink.go`, `internal/httpapi`
+- Code: `internal/campaign/shortlink.go`, `internal/campaign/approve.go` (`claimCode`
+  builds the stored target), `internal/httpapi`
 
 **FR-CNT-17 Generated copy keeps to cheap, plain characters (rule A, D-19).**
 - Why: one â, typographic quote or ₺ turns a whole SMS into UCS-2 (FR-CNT-10): a
@@ -857,12 +960,24 @@ attempts.**
 - Accept:
   - Approval requires `content_ready`, a `content_hash` and a non-empty channel subset.
   - It stores the content hash, rule hash, `approved_at`, channels, preview counts and
-    frozen counts.
-  - A frozen total of 0 -> 422.
+    frozen counts, and the approved copy and rule themselves, read inside the approval
+    transaction. The sender renders from this record (S5), so what goes out is what was
+    approved, whatever happens to the campaign row.
+  - What was approved cannot change (the user's rule, 2026-11-30): the API answers 409
+    to an edit of the brief or the copy and to a new audience or generation, and a
+    database trigger refuses a change to the brief, the rule or the copy of an approved
+    campaign, so a bug in a later slice cannot either.
+  - After approval the audience and content views show the frozen counts and count the
+    worst case with the longest name among the frozen recipients, read now as the send
+    reads it (FR-SND-05); the audience is never counted live again.
+  - A frozen total of 0 -> 422 `empty_audience`.
 - Tests: `TestApprove_RecordsHashesTimeChannelsAndCounts`,
   `TestApprove_RejectsWithoutValidatedContent`, `TestApprove_RejectsEmptyChannelSelection`,
-  `TestApprove_RejectsEmptyFrozenAudience`
-- Code: `internal/approval`
+  `TestApprove_RejectsEmptyFrozenAudience`,
+  `TestApprove_DatabaseRefusesChangesToAnApprovedCampaign`,
+  `TestApprove_ViewsShowTheFrozenAudienceAfterApproval` (integration)
+- Code: `internal/campaign/approve.go`, `internal/store/migrate/sql/0005_approval.sql`
+  (the record and the guard triggers), `0006_approval_delete_guard.sql` (no delete)
 
 **FR-APR-02 The audience is frozen at approval, in one transaction.**
 - Accept:
@@ -873,8 +988,10 @@ attempts.**
   - A user who matches the rule only after approval is never added.
 - Tests: `TestApprove_FreezesAudienceAtApprovalTime`,
   `TestApprove_SnapshotAndQueueAreAtomic`,
+  `TestFreezeQuery_RunsTheCountsConditionsWithEveryValueBound`,
   `TestSend_UserMatchingAfterApprovalIsNotAdded` (integration)
-- Code: `internal/approval`, `internal/queue`
+- Code: `internal/campaign/approve.go`, `internal/segment/compile.go` (`FreezeAudience`),
+  `internal/queue` (slice 5)
 
 **FR-APR-03 Approval is idempotent and reports conflicts.**
 - Accept:
@@ -885,8 +1002,9 @@ attempts.**
 - Tests: `TestApprove_ParallelRequestsWriteSnapshotOnceAndReturnSameApproval`,
   `TestApprove_RepeatWithSameHashReturnsSameApproval`,
   `TestApprove_StaleHashReturns409WithCurrentContent` (integration), vitest
-  `ApprovalPanel shows current content on 409`
-- Code: `internal/approval`, `web/src/components/ApprovalPanel.vue`
+  `ApprovalPanel shows current content on 409`, vitest
+  `ApprovalPanel reloads when the campaign is no longer waiting for approval`
+- Code: `internal/campaign/approve.go`, `web/src/components/ApprovalPanel.vue`
 
 **FR-APR-04 Nothing is sent without approval.**
 - Accept:
@@ -895,7 +1013,8 @@ attempts.**
   - The worker only claims deliveries whose campaign has an approval row.
 - Tests: `TestWorker_IgnoresDeliveriesWithoutApproval`,
   `TestRoutes_NoEndpointEnqueuesWithoutApproval`
-- Code: `internal/queue`, `internal/httpapi/routes.go`
+- Code: `internal/queue` (slice 5), `internal/campaign/http.go` (the routes; the test reads
+  them from there)
 
 **FR-APR-05 The approved audience can narrow but not widen.**
 - Accept:
@@ -908,8 +1027,10 @@ attempts.**
   - Exact equality is not required, because the rolling window moves continuously.
 - Tests: `TestApprove_LargerFrozenCountReturns409AndEnqueuesNothing`,
   `TestApprove_SmallerOrEqualFrozenCountPassesAndStoresBoth`, vitest
-  `ApprovalSummary asks again on audience_changed and shows both counts`
-- Code: `internal/approval`, `web/src/components/ApprovalSummary.vue`
+  `ApprovalSummary asks again on audience_changed and shows both counts`, vitest
+  `ApprovalPanel asks again with both counts when the audience grew`
+- Code: `internal/campaign/approve.go`, `web/src/components/ApprovalSummary.vue`,
+  `web/src/components/ApprovalPanel.vue`
 
 ### 6.5 Sending (FR-SND)
 **FR-SND-01 Postgres queue with SKIP LOCKED and leases, behind a `Queue` interface.**
@@ -945,9 +1066,11 @@ attempts.**
   - The payload marks its language as `tr` (`"language": "tr"`, the plain-text
     counterpart of an HTML `lang`; the user's choice in slice 2, since email stays plain
     text, §2.2).
+  - An email payload carries the one-click unsubscribe headers of its delivery's token,
+    `List-Unsubscribe` and `List-Unsubscribe-Post` (FR-CNT-15).
 - Tests: `TestIdempotencyKey_StableForSameCampaignUserChannel`,
   `TestSend_RetryReusesKeyAndPayload`, `TestSend_AcceptThenDropDoesNotDeliverTwice`,
-  `TestProviderPayload_MarksLanguageTr`
+  `TestProviderPayload_MarksLanguageTr`, `TestProviderPayload_EmailCarriesOneClickUnsubscribeHeaders`
 - Code: `internal/sender`, `internal/provider`
 
 **FR-SND-04 Consent is checked again on every attempt.**
@@ -1372,7 +1495,7 @@ attempts.**
   - No URL from the brief, the LLM or the request is ever fetched or redirected to.
 - Tests: `TestShortLink_IgnoresTargetInQueryOrHeaders`,
   `TestShortLink_TargetHostIsAlwaysCampaignBaseURL`
-- Code: `internal/campaign/shortlink.go`
+- Code: `internal/campaign/shortlink.go`, `internal/campaign/approve.go` (`claimCode`)
 
 **NFR-SEC-06 The SQL text handed to pgx is a constant (D-13).**
 - Why: gosec G201/G202 do not see pgx calls, so lint does not catch SQL built by
@@ -1388,11 +1511,16 @@ attempts.**
       Postgres cannot take as a bound parameter. In every other package the same form
       is rejected, so product code never builds SQL from an identifier, quoted or not,
       without a change to this requirement and D-13.
-  - Exactly two functions may pass non-constant SQL. Each is listed by name in the test
-    and in D-13, and adding another needs a change to this requirement and to D-13 in
-    the same commit:
+  - Exactly three functions may pass non-constant SQL. Each is listed by name in the
+    test and in D-13, and adding another needs a change to this requirement and to D-13
+    in the same commit:
     - `CountAudience` in `internal/segment`, which runs a compiled rule. Its SQL comes
       only from the compiler's constant fragments, with every value bound (FR-AUD-03);
+    - `FreezeAudience` in `internal/segment` (slice 4, the user's decision 4A,
+      2026-11-30), which writes the compiled rule's audience into the snapshot inside
+      the approval transaction (FR-APR-02). Its SQL is the same fragments and the same
+      channel filters (`SMSFilter`, `EmailFilter`) as the count, around a constant
+      insert, with every value bound;
     - `applyOne` in `internal/store/migrate`, which runs one migration file. Its SQL
       comes only from the `.sql` files embedded in the binary, whose checksums the
       runner records (NFR-REL-04), and never from a request, the brief or the LLM.
@@ -1405,7 +1533,8 @@ attempts.**
   `TestSQLGuard_RejectsSprintfSQL`, `TestSQLGuard_RejectsSQLFromAVariable`,
   `TestSQLGuard_AcceptsConstantSQL`, `TestSQLGuard_AcceptsQuotedIdentifiersOnlyInPgtest`,
   `TestSQLGuard_AllowsOnlyTheListedFunctions`
-- Code: `internal/store/sqlguard_test.go`. Its list holds `CountAudience` and `applyOne`.
+- Code: `internal/store/sqlguard_test.go`. Its list holds `CountAudience`,
+  `FreezeAudience` and `applyOne`.
 
 **NFR-SEC-07 The container images are scanned for known vulnerabilities (D-15).**
 - Accept:
@@ -2109,7 +2238,8 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
   must return the exact names; there is no case folding at query time.
 - **A-11 Email body and characters:** the email body is plain text, at most 2000 runes
   after render (CASE sets no limit). The subject is a single line. Control characters
-  other than `\n` are rejected.
+  other than `\n` are rejected; the emoji joiner and selectors only inside an emoji
+  sequence (FR-CNT-01).
 - **A-12 Variables:** exactly `{{first_name}}` and `{{campaign_url}}`.
   `{{campaign_url}}` is allowed only in bodies.
 - **A-13 Campaign URL:**
@@ -2226,8 +2356,9 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
       is an assumption.
   - Config: `LEGAL_SMS_FOOTER` and `LEGAL_EMAIL_FOOTER`.
 - **A-40 Unsubscribe token:** random, 128-bit, base64url (22 characters), stored on the
-  email delivery at approval. The link is `{PUBLIC_BASE_URL}/api/unsubscribe/{token}`.
-  No signing secret is needed.
+  email delivery at approval. The link is `{PUBLIC_BASE_URL}/api/unsubscribe/{token}`:
+  a GET shows the page that asks, a POST unsubscribes (FR-CNT-15). No signing secret is
+  needed: the token is the hard-to-forge part RFC 8058 asks for.
 - **A-41 Model selection rule (EVAL-03):** for each call, separately. The user set it
   from the samples, before phase 1 (2026-11-30, D-09); the first version's thresholds
   were my proposal.
@@ -2343,6 +2474,34 @@ Most send APIs have no idempotency key, which is why the adapter owns the strate
   (https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/res/res/values-mcc286/config.xml).
 - Netgsm's `TURKISH` encoding keeps the letters and counts çğışĞİŞ as 2; `DEFAULT`
   transliterates them (https://api-docs.netgsm.com.tr/sms/sending/send-sms.md).
+
+**One-click unsubscribe (FR-CNT-15; checked 2026-11-30 in `07-approval`)**
+- RFC 8058 (https://www.rfc-editor.org/rfc/rfc8058):
+  - §3.1: "The List-Unsubscribe header field MUST contain one HTTPS URI"; the
+    `List-Unsubscribe-Post` header "MUST contain the single key/value pair
+    "List-Unsubscribe=One-Click""; the URI "SHOULD include an opaque identifier or
+    another hard-to-forge component"; the POST "MUST NOT include cookies, HTTP
+    authorization, or any other context information", and the sender "MUST NOT return
+    an HTTPS redirect".
+  - §3.2: the receiver POSTs that pair as the body, "SHOULD" as `multipart/form-data`,
+    "MAY" as `application/x-www-form-urlencoded`, and "MUST NOT perform a POST on the
+    HTTPS URI without user consent".
+  - §1 and the abstract give the reason: "mail software sometimes fetches URLs in mail
+    header fields, and thereby accidentally triggers unsubscriptions".
+  - §4: the message needs a valid DKIM signature that covers both headers.
+- Google, "Email sender guidelines" (https://support.google.com/a/answer/81126): for
+  senders of 5,000 or more messages a day, "Marketing messages and subscribed messages
+  must support one-click unsubscribe, and include a clearly visible unsubscribe link in
+  the message body", with both headers. Its FAQ
+  (https://support.google.com/a/answer/14229414): a bulk sender sends "close to 5,000
+  messages or more to personal Gmail accounts within a 24-hour period"; mailto links
+  "don't meet our one-click unsubscribe requirement"; requests should be fulfilled
+  within 48 hours.
+- Yahoo Sender Hub (https://senders.yahooinc.com/best-practices/): bulk senders
+  "Implement a functioning list-unsubscribe header, which supports one-click
+  unsubscribe for marketing and subscribed messages"; "The Post ([RFC 8058]) method is
+  highly recommended"; the body link "may direct to a preference page"; honour
+  unsubscribes "within 2 days".
 
 **Turkish spelling (FR-CNT-17, D-19)**
 - TDK, "Düzeltme İşareti" (https://tdk.gov.tr/icerik/yazim-kurallari/duzeltme-isareti/,

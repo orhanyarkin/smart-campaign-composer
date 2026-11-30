@@ -59,6 +59,25 @@ func TestConfig_RejectsInvalidCampaignBaseURL(t *testing.T) {
 	}
 }
 
+// Covers: FR-CNT-15
+// RFC 8058 §3.1 asks for an HTTPS link in the List-Unsubscribe header; local and test
+// runs keep http://localhost.
+func TestConfig_RejectsPlainHTTPPublicBaseURLInProduction(t *testing.T) {
+	prod := with(minimalEnv(), "APP_ENV", "production")
+	_, err := Load(envMap(with(prod, "PUBLIC_BASE_URL", "http://kampanya.example.com")))
+	if err == nil || !strings.Contains(err.Error(), "PUBLIC_BASE_URL") || !strings.Contains(err.Error(), "RFC 8058") {
+		t.Fatalf("plain http in production: %v", err)
+	}
+	if _, err := Load(envMap(with(prod, "PUBLIC_BASE_URL", "https://kampanya.example.com"))); err != nil {
+		t.Errorf("https in production: %v", err)
+	}
+	for _, env := range []string{"local", "test"} {
+		if _, err := Load(envMap(with(minimalEnv(), "APP_ENV", env, "PUBLIC_BASE_URL", "http://localhost:8080"))); err != nil {
+			t.Errorf("http in %s: %v", env, err)
+		}
+	}
+}
+
 // Covers: FR-CNT-17
 func TestConfig_RejectsSMSFooterOrFallbackNameOutsideSMSTables(t *testing.T) {
 	for _, kv := range [][]string{

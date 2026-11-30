@@ -83,6 +83,24 @@ brief, ran out of time, could not be reached, or the connection broke; "İptal" 
 at once. An audience whose
 longest name leaves too little room in the SMS is stopped before any call to Claude.
 
+Then the marketer reviews and approves. A switch above the checked messages renders
+them for the audience's longest name or for someone without a name (the fallback,
+"Değerli müşterimiz"). "Düzenle" turns a message into its edit field in place; while
+the marketer types, the SMS says how many messages it goes out as and why, and names the
+characters that cost more (an emoji, a circumflex), with what it would cost without
+them. An edit may hold those characters: the plain-character rule binds only what Claude
+writes (D-19), and every save is checked again with the other rules over the copy it was
+based on, so a save from a stale tab gets the current copy instead (FR-CNT-11).
+"Onaya geç" opens the approval: the channels come selected from the brief, each with
+its count made again, and the messages that will go out are shown. "Onayla" counts the
+audience once more and freezes it into the send queue in one transaction (D-06, D-07).
+If it grew, nothing is approved and the screen shows both counts and asks again; if it
+shrank, it passes and both counts stay on screen; if a longer name made a message too
+long, the message's edit opens and says by how much. After approval the brief, the
+audience and the messages cannot change (the API answers 409, and a database trigger
+refuses it too), and the screens show the frozen counts. Nothing is sent yet: the
+worker that sends comes in slice 5.
+
 **Demo mode.** With no API key the app uses a demo LLM. It reads the brief with keyword
 rules over a small Turkish vocabulary: city names, "son N gün/hafta/ay", sepet,
 alışveriş or satın alma, ürün görüntüleme, ages ("25-40 yaş", "30 yaş üstü"), "en az N
@@ -270,6 +288,21 @@ checked 2026-11-29); this file does not turn them on. They are on for this repos
 its Alpine packages upgraded. A real deployment uses a managed Postgres service, so
 neither its `gosu` nor the local password reaches production.
 
+**Links in the messages** (FR-CNT-15, FR-CNT-16, NFR-SEC-05). The SMS short link
+`/r/{code}` redirects only to the campaign URL stored at approval; no query parameter,
+header or text from the brief or the LLM can change where it goes. The email unsubscribe
+link `/api/unsubscribe/{token}` shows a page that asks, and only its POST unsubscribes,
+so a mail scanner that opens the link changes nothing. The same POST takes the one-click
+request of RFC 8058, and every email will name the link in the `List-Unsubscribe` and
+`List-Unsubscribe-Post` headers (the provider payload carries them from slice 5), which
+Gmail asks of senders of 5,000 or more messages
+a day and Yahoo of bulk senders (https://www.rfc-editor.org/rfc/rfc8058,
+https://support.google.com/a/answer/81126,
+https://senders.yahooinc.com/best-practices/, checked 2026-11-30; the quotes are in
+SPEC §13). The RFC needs an HTTPS link, so `APP_ENV=production` refuses a plain-http
+`PUBLIC_BASE_URL`; the DKIM signature that must cover the headers is the sending
+provider's, and the mock signs nothing.
+
 **Hardening.** The backend runs on distroless as a non-root user, with a read-only root
 filesystem and no capabilities. Every port is published to 127.0.0.1 only, and
 Postgres is not published at all. nginx sends a strict Content-Security-Policy with no
@@ -305,18 +338,6 @@ Every requirement that is still open, with the slice planned to close it
 (`docs/PLAN.md`). `scripts/trace-check` fails when an open requirement is missing from
 this list, and each slice removes its own IDs when it closes them.
 
-- FR-APR-01 (planned: S4)
-- FR-APR-03 (planned: S4)
-- FR-APR-05 (planned: S4)
-- FR-AUD-05 (planned: S4)
-- FR-AUD-10 (planned: S4)
-- FR-BRF-02 (planned: S4)
-- FR-CNT-03 (planned: S4)
-- FR-CNT-06 (planned: S4)
-- FR-CNT-11 (planned: S4)
-- FR-CNT-16 (planned: S4)
-- NFR-SEC-05 (planned: S4)
-- NFR-TST-02 (planned: S4)
 - FR-APR-02 (planned: S5)
 - FR-APR-04 (planned: S5)
 - FR-CNT-15 (planned: S5)

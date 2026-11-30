@@ -53,8 +53,52 @@ export const PROBLEM_SENTENCES: Record<string, (f: string, field: string) => str
   sms_typographic_mark: () =>
     "SMS'te kıvrık tırnak ya da üç nokta gibi bir işaret vardı; bu, SMS sayısını artırır.",
   sms_outside_tables: () =>
-    "SMS'te emoji ya da SMS'in desteklemediği bir karakter vardı; bu, SMS sayısını artırır.",
+    "SMS'te emoji ya da her SMS'e daha az karakter sığdıran bir karakter vardı; bu, SMS sayısını artırır.",
   email_circumflex_word: (f) => `${f} brief'te geçmeyen, şapkalı harfli bir kelime içeriyordu.`,
+}
+
+/**
+ * The same problems in the marketer's own edit (FR-CNT-11): in the present tense, about
+ * the text in the field, and with what to do. The edit field shows {{first_name}} and
+ * {{campaign_url}}, so these sentences may name them. Rule A does not bind an edit
+ * (FR-CNT-17), so its codes never come back for one; they keep a sentence all the same.
+ */
+export const EDIT_PROBLEM_SENTENCES: Record<string, (f: string, field: string) => string> = {
+  shape: () => 'Metin beklenen biçimde değil. Sayfayı yenileyip yeniden deneyin.',
+  empty: (f) => `${f} boş olamaz.`,
+  multiline_subject: () => 'E-posta konusu tek satır olmalı.',
+  control_character: (f) =>
+    `${f} görünmeyen bir karakter içeriyor. Başka bir yerden yapıştırdıysanız o kısmı yeniden yazın.`,
+  placeholder: (f) =>
+    `${f} tanınmayan bir kişiselleştirme alanı içeriyor. Yalnızca {{first_name}} ve {{campaign_url}} kullanılabilir.`,
+  link_in_subject: () =>
+    'E-posta konusuna bağlantı konamaz. {{campaign_url}} yalnızca metinde kullanılabilir.',
+  name_suffix: (f) =>
+    `${f} isme ek getiriyor. İsimden sonra virgül ya da boşluk gelmeli: "{{first_name}}," gibi.`,
+  raw_link: (f) =>
+    `${f} bir bağlantı ya da adres içeriyor. Bağlantı için {{campaign_url}} yazın; uygulama kampanya bağlantısını ekler.`,
+  other_digit: (f) => `${f} başka bir alfabenin rakamlarını içeriyor.`,
+  percent_not_in_brief: (f) => `${f} brief'te olmayan bir indirim oranı içeriyor.`,
+  amount_not_in_brief: (f) => `${f} brief'te olmayan bir tutar içeriyor.`,
+  date_not_in_brief: (f) => `${f} brief'te olmayan bir tarih içeriyor.`,
+  too_long: (f, field) =>
+    field in LIMITS
+      ? `${f} en uzun isimle ${number.format(LIMITS[field as ContentField])} karakteri aşıyor.`
+      : `${f} karakter sınırını aşıyor.`,
+  sms_circumflex: () => "SMS'te şapkalı bir harf (â, î, û) var; bu, SMS sayısını artırır.",
+  sms_typographic_mark: () =>
+    "SMS'te kıvrık tırnak ya da üç nokta gibi bir işaret var; bu, SMS sayısını artırır.",
+  sms_outside_tables: () =>
+    "SMS'te emoji ya da her SMS'e daha az karakter sığdıran bir karakter var; bu, SMS sayısını artırır.",
+  email_circumflex_word: (f) => `${f} brief'te geçmeyen, şapkalı harfli bir kelime içeriyor.`,
+}
+
+/** The sentence for one problem of an edit; an unknown code gets a general one. */
+export function editProblemSentence(p: FieldProblem): string {
+  const sentence = EDIT_PROBLEM_SENTENCES[p.code]
+  return sentence
+    ? sentence(fieldName(p.field), p.field)
+    : `${fieldName(p.field)} bir kurala uymuyor.`
 }
 
 /** The sentence for one problem; a code the screen does not know gets a general one. */

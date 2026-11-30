@@ -60,10 +60,15 @@ const (
 const countPrefix = "SELECT count(*) FILTER (WHERE " + SMSFilter + "), count(*) FILTER (WHERE " + EmailFilter + "), " +
 	longestSMSName + ", " + longestEmailName + " FROM users u WHERE "
 
+// byNameLength ranks first names for the worst-case render (FR-CNT-03): the longest
+// trimmed name first, ties by the name, so the answer is stable. The count and the
+// freeze share it; the campaign package's frozen-audience query writes the same rule.
+const byNameLength = "ORDER BY char_length(btrim(u.first_name)) DESC, u.first_name"
+
 const (
 	// NULL for an empty audience; the scan makes that "".
-	longestSMSName   = "(array_agg(u.first_name ORDER BY char_length(btrim(u.first_name)) DESC, u.first_name) FILTER (WHERE " + SMSFilter + "))[1]"
-	longestEmailName = "(array_agg(u.first_name ORDER BY char_length(btrim(u.first_name)) DESC, u.first_name) FILTER (WHERE " + EmailFilter + "))[1]"
+	longestSMSName   = "(array_agg(u.first_name " + byNameLength + ") FILTER (WHERE " + SMSFilter + "))[1]"
+	longestEmailName = "(array_agg(u.first_name " + byNameLength + ") FILTER (WHERE " + EmailFilter + "))[1]"
 )
 
 // Query is a compiled rule: SQL text from the fragments above and its bound arguments.
@@ -79,16 +84,60 @@ var ErrNotCompilable = errors.New("the rule cannot be compiled")
 
 // CountQuery compiles the preview count of r at now: one count per channel.
 func CountQuery(r Rule, now time.Time) (Query, error) {
-	where, args, err := compile(r, now)
+	where, args, err := compile(r, now, 0)
 	if err != nil {
 		return Query{}, err
 	}
 	return Query{SQL: countPrefix + where, Args: args}, nil
 }
 
-// compile returns the rule's conditions joined with AND, numbered from $1, and their
-// arguments.
-func compile(r Rule, now time.Time) (string, []any, error) {
+// The freeze (FR-APR-02, D-07) writes the rule's audience for the selected channels into
+// the deliveries, and answers like the count: how many per channel, and each channel's
+// longest first name, now of the frozen rows (FR-CNT-03). $1 is the campaign id, $2 the
+// approval time, $3 the channels; the rule's conditions follow from $4. The users and
+// the channel filters are the count's, so the freeze cannot reach anyone the count
+// would not (FR-AUD-04). The key is sha256(campaign_id|user_id|channel) (D-05), and
+// each email gets 128 random bits as its unsubscribe token, base64url (A-40).
+const (
+	freezePrefix = "WITH frozen AS (INSERT INTO deliveries " +
+		"(campaign_id, user_id, channel, idempotency_key, unsubscribe_token, next_attempt_at, created_at) " +
+		"SELECT $1::uuid, u.id, ch.channel, " +
+		"encode(sha256(convert_to($1::uuid::text || '|' || u.id::text || '|' || ch.channel, 'UTF8')), 'hex'), " +
+		"CASE WHEN ch.channel = 'email' THEN rtrim(translate(encode(gen_random_bytes(16), 'base64'), '+/', '-_'), '=') END, " +
+		"$2, $2 FROM users u CROSS JOIN unnest($3::text[]) AS ch (channel) " +
+		"WHERE ((ch.channel = 'sms' AND " + SMSFilter + ") OR (ch.channel = 'email' AND " + EmailFilter + ")) AND "
+	freezeSuffix = " RETURNING user_id, channel) " +
+		"SELECT count(*) FILTER (WHERE f.channel = 'sms'), count(*) FILTER (WHERE f.channel = 'email'), " +
+		"(array_agg(u.first_name " + byNameLength + ") FILTER (WHERE f.channel = 'sms'))[1], " +
+		"(array_agg(u.first_name " + byNameLength + ") FILTER (WHERE f.channel = 'email'))[1] " +
+		"FROM frozen f JOIN users u ON u.id = f.user_id"
+	// freezeArgs is how many arguments come before the rule's.
+	freezeArgs = 3
+)
+
+// FreezeQuery compiles the freeze of r at now for campaign id and channels.
+func FreezeQuery(r Rule, campaignID string, channels []Channel, now time.Time) (Query, error) {
+	where, args, err := compile(r, now, freezeArgs)
+	if err != nil {
+		return Query{}, err
+	}
+	names := make([]string, 0, len(channels))
+	for _, ch := range channels {
+		if ch != ChannelSMS && ch != ChannelEmail {
+			return Query{}, fmt.Errorf("%w: unknown channel %q", ErrNotCompilable, ch)
+		}
+		names = append(names, string(ch))
+	}
+	if len(names) == 0 {
+		return Query{}, fmt.Errorf("%w: no channel", ErrNotCompilable)
+	}
+	now = now.UTC().Truncate(time.Microsecond)
+	return Query{SQL: freezePrefix + where + freezeSuffix, Args: append([]any{campaignID, now, names}, args...)}, nil
+}
+
+// compile returns the rule's conditions joined with AND, numbered from $lead+1, and
+// their arguments.
+func compile(r Rule, now time.Time, lead int) (string, []any, error) {
 	if len(r.Conditions) == 0 {
 		return "", nil, fmt.Errorf("%w: it has no condition", ErrNotCompilable)
 	}
@@ -120,7 +169,7 @@ func compile(r Rule, now time.Time) (string, []any, error) {
 			}
 			args = append(args, values[0])
 			values = values[1:]
-			sql.WriteString("$" + strconv.Itoa(len(args)))
+			sql.WriteString("$" + strconv.Itoa(lead+len(args)))
 		}
 		if len(values) != 0 {
 			return "", nil, fmt.Errorf("%w: %s %s has too many arguments", ErrNotCompilable, c.Field, c.Op)
@@ -199,9 +248,9 @@ type Querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// CountAudience counts r's audience per channel at now. It is the one function in the
-// application that hands pgx SQL which is not a constant: the compiled rule, built only
-// from the fragments in this file, with every value bound (NFR-SEC-06, D-13).
+// CountAudience counts r's audience per channel at now. It is one of the three
+// functions that may hand pgx SQL which is not a constant (NFR-SEC-06, D-13): the
+// compiled rule, built only from the fragments in this file, with every value bound.
 func CountAudience(ctx context.Context, db Querier, r Rule, now time.Time) (Counts, error) {
 	q, err := CountQuery(r, now)
 	if err != nil {
@@ -211,6 +260,31 @@ func CountAudience(ctx context.Context, db Querier, r Rule, now time.Time) (Coun
 	var sms, email *string
 	if err := db.QueryRow(ctx, q.SQL, q.Args...).Scan(&c.SMS, &c.Email, &sms, &email); err != nil {
 		return Counts{}, fmt.Errorf("counting the audience: %w", err)
+	}
+	if sms != nil {
+		c.Longest.SMS = *sms
+	}
+	if email != nil {
+		c.Longest.Email = *email
+	}
+	return c, nil
+}
+
+// FreezeAudience writes r's audience at now, for channels, into the deliveries of
+// campaign id, and returns the frozen counts per channel with each channel's longest
+// first name among the frozen rows (FR-APR-02, FR-CNT-03). It runs inside the approval
+// transaction tx, so a failure later in the approval leaves no delivery behind. Like
+// CountAudience it hands pgx SQL which is not a constant (NFR-SEC-06, D-13): the
+// compiled rule inside a constant insert, every value bound.
+func FreezeAudience(ctx context.Context, tx Querier, campaignID string, r Rule, channels []Channel, now time.Time) (Counts, error) {
+	q, err := FreezeQuery(r, campaignID, channels, now)
+	if err != nil {
+		return Counts{}, err
+	}
+	var c Counts
+	var sms, email *string
+	if err := tx.QueryRow(ctx, q.SQL, q.Args...).Scan(&c.SMS, &c.Email, &sms, &email); err != nil {
+		return Counts{}, fmt.Errorf("freezing the audience: %w", err)
 	}
 	if sms != nil {
 		c.Longest.SMS = *sms

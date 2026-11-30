@@ -89,6 +89,48 @@ func TestCompileRule_UsesOnlyWhitelistedIdentifiers(t *testing.T) {
 	}
 }
 
+var placeholder = regexp.MustCompile(`\$(\d+)`)
+
+// Covers: FR-APR-02, FR-AUD-03, FR-AUD-04
+// The freeze runs exactly the count's conditions, numbered after its own three
+// arguments, with every value bound, and code adds both channel filters.
+func TestFreezeQuery_RunsTheCountsConditionsWithEveryValueBound(t *testing.T) {
+	const id = "00000000-0000-4000-8000-000000000001"
+	both := []segment.Channel{segment.ChannelSMS, segment.ChannelEmail}
+	hostile := "İstanbul'; DROP TABLE users; --"
+	for _, c := range append(everyPair(), cityIn(hostile)) {
+		count := countQuery(t, rule(c))
+		freeze, err := segment.FreezeQuery(rule(c), id, both, compileNow)
+		if err != nil {
+			t.Fatalf("FreezeQuery(%s %s): %v", c.Field, c.Op, err)
+		}
+		where := count.SQL[strings.Index(count.SQL, " FROM users u WHERE ")+len(" FROM users u WHERE "):]
+		shifted := placeholder.ReplaceAllStringFunc(where, func(p string) string {
+			n, _ := strconv.Atoi(p[1:])
+			return "$" + strconv.Itoa(n+3)
+		})
+		if !strings.Contains(freeze.SQL, ") AND "+shifted+" RETURNING ") {
+			t.Errorf("%s %s: the freeze does not run the count's conditions %q: %s", c.Field, c.Op, shifted, freeze.SQL)
+		}
+		if len(freeze.Args) != len(count.Args)+3 || freeze.Args[0] != id {
+			t.Errorf("%s %s: %d arguments, want the count's %d after 3", c.Field, c.Op, len(freeze.Args), len(count.Args))
+		}
+		for _, f := range []string{segment.SMSFilter, segment.EmailFilter} {
+			if !strings.Contains(freeze.SQL, f) {
+				t.Errorf("%s %s: the freeze lacks the channel filter %q", c.Field, c.Op, f)
+			}
+		}
+		if strings.Contains(freeze.SQL, "DROP") {
+			t.Errorf("a value reached the SQL text: %s", freeze.SQL)
+		}
+	}
+	for _, channels := range [][]segment.Channel{nil, {"push"}} {
+		if _, err := segment.FreezeQuery(rule(cityIn("İstanbul")), id, channels, compileNow); !errors.Is(err, segment.ErrNotCompilable) {
+			t.Errorf("channels %v: %v, want ErrNotCompilable", channels, err)
+		}
+	}
+}
+
 // Covers: FR-AUD-03
 func TestCompileRule_SQLTextIndependentOfValues(t *testing.T) {
 	a := rule(

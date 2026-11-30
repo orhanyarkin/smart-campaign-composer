@@ -8,6 +8,10 @@
 //   link and the legal footer, and what the app adds marked (FR-CNT-13);
 // - the SMS says how many messages it goes out as; the character counts, and why it
 //   takes that many, are in "SMS ayrıntıları" (FR-CNT-10);
+// - once checked, the messages render for the longest name or for a recipient without a
+//   name, and each can be edited in place (ContentMessages, FR-CNT-11). An edit is saved
+//   over the copy it was based on; a new generation then deletes it, so "Yeniden üret"
+//   asks first (A-26);
 // - the status says this moment, with no subject: writing, rewriting a rejected answer,
 //   checked. The attempt and the elapsed time against the limit stay on screen as a
 //   muted line next to it, in words (FR-CNT-09).
@@ -28,8 +32,9 @@ import {
   CONTENT_FIELDS,
   fieldText,
   getContent,
-  runeCount,
   type Campaign,
+  type Channel,
+  type ContentCopy,
   type ContentField,
   type ContentView,
   type RenderContext,
@@ -37,34 +42,35 @@ import {
 import { problemSentences } from '../api/problems'
 import { useContentStream, type FailureCode } from '../composables/useContentStream'
 import { formatElapsed, formatLimit } from '../composables/useElapsed'
-import {
-  countSMS,
-  LIMITS,
-  rendered,
-  segments,
-  worstLength,
-  worstName,
-} from '../composables/useLimits'
-import ContentPreview from './ContentPreview.vue'
+import ContentMessages from './ContentMessages.vue'
 import UiBanner from './ui/UiBanner.vue'
 import UiButton from './ui/UiButton.vue'
 import UiDetails from './ui/UiDetails.vue'
+import UiSkeleton from './ui/UiSkeleton.vue'
 import UiStatus from './ui/UiStatus.vue'
 
 const {
   campaignId,
   stageSeconds,
   hasContent = false,
+  edited = false,
+  openEdit = null,
 } = defineProps<{
   campaignId: string
   stageSeconds: number
   hasContent?: boolean
+  /** The stored copy was edited by the marketer (FR-CNT-11). */
+  edited?: boolean
+  /** A message to open for editing at once, with why (an approval it no longer fits). */
+  openEdit?: { channel: Channel; notice: string } | null
 }>()
 const emit = defineEmits<{
   updated: [campaign: Campaign]
   editBrief: []
   approve: []
   reload: []
+  /** The edit the approval asked for was used; the page drops it. */
+  openSpent: []
 }>()
 
 const LABELS: Record<ContentField, string> = {
@@ -73,7 +79,7 @@ const LABELS: Record<ContentField, string> = {
   'email.body': 'E-posta metni',
 }
 
-const { state, elapsed, start, cancel } = useContentStream(() => campaignId)
+const { state, elapsed, start, cancel, reset } = useContentStream(() => campaignId)
 // The stored copy, for a page that opens on a campaign that already has it.
 const stored = shallowRef<ContentView | null>(null)
 const loading = shallowRef(hasContent)
@@ -93,6 +99,12 @@ if (hasContent) {
 }
 
 async function generate() {
+  if (openEdit) {
+    emit('openSpent')
+  }
+  confirming.value = false
+  justEdited.value = false
+  conflict.value = ''
   stored.value = null
   const campaign = await start()
   if (campaign) {
@@ -143,8 +155,6 @@ const validated = computed(
 const running = computed(() => state.value.kind === 'running')
 /** A rejected answer that is about to be rewritten. */
 const rejected = computed(() => state.value.kind === 'running' && state.value.problems.length > 0)
-
-const number = new Intl.NumberFormat('tr-TR')
 
 // The status line: what is happening now, then the attempt and the time as a muted note.
 const statusLabel = computed(() => {
@@ -312,77 +322,89 @@ function act(action: Action) {
   }
 }
 
-// The messages as the customer gets them, with the longest name of the audience.
-const preview = computed(() => {
-  const t = texts.value
-  const rc = renderContext.value
-  if (!t || !rc) {
-    return null
+// The copy on screen and the hash it is saved under, for an edit.
+const current = computed<{ content: ContentCopy; hash: string } | null>(() => {
+  const s = state.value
+  if (s.kind === 'validated') {
+    return { content: s.content, hash: s.hash }
   }
-  const partial = running.value
-  return {
-    sms: segments('sms.body', t['sms.body'], rc, partial),
-    subject: segments('email.subject', t['email.subject'], rc, partial),
-    email: segments('email.body', t['email.body'], rc, partial),
+  if ((s.kind === 'idle' || s.kind === 'superseded') && stored.value?.content) {
+    return { content: stored.value.content, hash: stored.value.content_hash ?? '' }
   }
+  return null
 })
 
-// Whose name the messages show: the longest one in the audience, which every count on
-// the screen is made with, or the greeting for those without a name when it is longer.
-const recipient = computed(() => {
-  const rc = renderContext.value
-  if (!rc) {
-    return ''
-  }
-  const name = worstName(rc)
-  return runeCount(rc.longest_name) >= runeCount(rc.fallback)
-    ? `Örnek alıcı: ${name}, kitledeki en uzun isim.`
-    : `Örnek alıcı: adı kayıtlı olmayan bir kişi, "${name}" diye hitap edilir.`
-})
+// While a message is being edited, its own buttons save or drop it; the step's actions
+// wait.
+const editingMessage = shallowRef(false)
+// The marketer's edit was saved in this visit.
+const justEdited = shallowRef(false)
+// "Yeniden üret" asked first, since it deletes the edit (A-26).
+const confirming = shallowRef(false)
+// The copy changed elsewhere while the marketer edited it.
+const conflict = shallowRef('')
 
-// How the SMS goes out and why, from the copy that passed the checks (FR-CNT-10). While
-// Claude writes, the count would change with every word, so it waits for the result.
-const sms = computed(() => {
-  const t = texts.value
-  const rc = renderContext.value
-  if (!t || !rc || !validated.value) {
-    return null
-  }
-  const p = countSMS(rendered('sms.body', t['sms.body'], rc))
-  const length = worstLength('sms.body', t['sms.body'], rc)
-  const why =
-    p.parts <= 1
-      ? ''
-      : p.encoding === 'gsm7_turkish'
-        ? "ç, ğ, ı ve ş gibi harfler SMS'te iki karakter yer tuttuğu için metin tek SMS'e sığmıyor."
-        : p.encoding === 'gsm7'
-          ? "€ ve köşeli ayraç gibi bazı işaretler SMS'te iki karakter yer tuttuğu için metin tek SMS'e sığmıyor."
-          : "Metinde SMS'in desteklemediği bir karakter olduğu için her SMS'e en fazla 70 karakter sığıyor."
-  return {
-    parts: p.parts,
-    sentence: `En uzun isimle ${number.format(p.parts)} SMS olarak gidecek.`,
-    length: `En uzun isimle ${number.format(length)} karakter, sınır ${number.format(LIMITS['sms.body'])}.`,
-    why,
-  }
-})
+const isEdited = computed(() => justEdited.value || (edited && !(state.value.kind === 'validated')))
 
-const email = computed(() => {
-  const t = texts.value
+/** Shows the campaign's copy as it is now: after a saved edit, or another tab's. */
+function showCopy(campaign: Campaign, note: string) {
   const rc = renderContext.value
-  if (!t || !rc || !validated.value) {
-    return null
+  if (campaign.content && rc) {
+    stored.value = {
+      content: campaign.content,
+      content_hash: campaign.content_hash,
+      render_context: rc,
+    }
   }
-  const subject = worstLength('email.subject', t['email.subject'], rc)
-  const body = worstLength('email.body', t['email.body'], rc)
-  return {
-    subject: `Konu en uzun isimle ${number.format(subject)} karakter, sınır ${number.format(LIMITS['email.subject'])}.`,
-    body: `Metin, bağlantı ve yasal metinle ${number.format(body)} karakter, sınır ${number.format(LIMITS['email.body'])}.`,
+  reset()
+  justEdited.value = campaign.content_edited
+  conflict.value = note
+  emit('updated', campaign)
+}
+
+function onSaved(campaign: Campaign) {
+  showCopy(campaign, '')
+}
+
+function onConflict(campaign: Campaign, code: string) {
+  if (code === 'campaign_approved') {
+    emit('reload')
+    return
   }
-})
+  showCopy(
+    campaign,
+    'Mesajlar bu sırada başka bir yerde değişti. Değişikliğiniz kaydedilmedi; güncel hali gösteriliyor.',
+  )
+}
+
+// The edit the approval asked for opens once (the slice review's M1): when it closes, or
+// a new generation starts, it is spent, and the page that owns it drops it, so no
+// later mount of the messages opens it again with an old notice.
+function onEditing(open: boolean) {
+  editingMessage.value = open
+  if (!open && openEdit) {
+    emit('openSpent')
+  }
+}
+
+function regenerate() {
+  if (isEdited.value && !confirming.value) {
+    confirming.value = true
+    return
+  }
+  void generate()
+}
+
+const mode = computed<'running' | 'rejected' | 'checked'>(() =>
+  running.value ? (rejected.value ? 'rejected' : 'running') : 'checked',
+)
 
 const attemptsNote = computed(() => {
   const s = state.value
-  return s.kind === 'validated' ? `${s.attempts}. denemede geçti ve kaydedildi.` : 'Kaydedildi.'
+  if (s.kind === 'validated') {
+    return `${s.attempts}. denemede geçti ve kaydedildi.`
+  }
+  return justEdited.value ? 'Değişikliğiniz kaydedildi.' : 'Kaydedildi.'
 })
 </script>
 
@@ -394,7 +416,7 @@ const attemptsNote = computed(() => {
          grow below it; as a link it adds no height, so the line is the same while
          the messages are written and once they are checked (ui-taste "Hierarchy, spacing and
          alignment"). -->
-    <div v-if="running || validated" class="content-status-block">
+    <div v-if="(running || validated) && !editingMessage" class="content-status-block">
       <div class="content-status">
         <template v-if="running">
           <UiStatus tone="info">{{ statusLabel }}</UiStatus>
@@ -411,13 +433,24 @@ const attemptsNote = computed(() => {
           <li>Karakter sınırları, en uzun isim, bağlantı ve yasal metin dahil.</li>
           <li>Brief'te olmayan bir oran, tutar ya da tarih yazılmadığı.</li>
           <li>Kendi yazdığı bir bağlantı ya da adres olmadığı; bağlantıyı uygulama ekler.</li>
-          <li>SMS sayısını artıran karakterler (emoji, şapkalı harf) olmadığı.</li>
+          <li v-if="!isEdited">SMS sayısını artıran karakterler (emoji, şapkalı harf) olmadığı.</li>
           <li>İsmin yalnızca hitap olarak kullanıldığı.</li>
         </ul>
       </UiDetails>
     </div>
 
-    <p v-if="loading" class="t-sm t-muted">Kayıtlı mesajlar yükleniyor…</p>
+    <!-- Loading keeps the final layout: the headings are known, the messages wait. -->
+    <div v-if="loading" class="content-loading">
+      <UiSkeleton label="Kayıtlı mesajlar yükleniyor" :lines="2" />
+      <section class="content-loading-message" aria-label="SMS">
+        <h2 class="t-h2">SMS</h2>
+        <UiSkeleton box :lines="3" />
+      </section>
+      <section class="content-loading-message" aria-label="E-posta">
+        <h2 class="t-h2">E-posta</h2>
+        <UiSkeleton box :lines="9" />
+      </section>
+    </div>
     <p v-else-if="state.kind === 'idle' && !texts" class="t-body t-muted content-intro">
       Brief'e ve kitleye göre bir SMS ve bir e-posta yazılır. Mesajlar kurallara uygunluk için
       kontrol edilir; kontrolden geçmeden onaya geçilemez. Bu en fazla
@@ -436,6 +469,7 @@ const attemptsNote = computed(() => {
         Yeniden üretebilir ya da brief'i sadeleştirip yeniden deneyebilirsiniz.
       </p>
     </UiBanner>
+    <UiBanner v-if="conflict" tone="info" :title="conflict" />
     <UiBanner
       v-if="state.kind === 'superseded'"
       tone="info"
@@ -449,59 +483,32 @@ const attemptsNote = computed(() => {
       </p>
     </UiBanner>
 
-    <template v-if="preview">
-      <!-- Once per section, plainly: the messages are written by AI. No model or
-           assistant name: the model comes from the configuration, and the marketer does
-           not need it (ui-taste "Writing for the marketer"). -->
-      <div class="content-about">
-        <p class="t-label t-muted content-origin">Yapay zekâ ile hazırlandı</p>
-        <!-- The legend explains the marks of usable copy; a rejected draft says what it is
-             in words instead, so muted text keeps one meaning (added by the app). -->
-        <p v-if="!rejected" class="t-sm t-muted content-legend">
-          {{ recipient }} Altı çizili yerler kişiye göre değişir, gri metin otomatik eklenir.
-        </p>
-      </div>
+    <ContentMessages
+      v-if="texts && renderContext"
+      :texts="texts"
+      :render-context="renderContext"
+      :mode="mode"
+      :edited="isEdited"
+      :edit="
+        validated && current
+          ? { campaignId, copy: current.content, contentHash: current.hash }
+          : null
+      "
+      :open="openEdit"
+      @saved="onSaved"
+      @conflict="onConflict"
+      @editing="onEditing"
+    />
 
-      <section class="content-message" aria-label="SMS">
-        <div class="content-message-head">
-          <h2 class="t-h2">SMS</h2>
-          <p v-if="rejected" class="t-sm t-muted">Bu taslak kullanılmayacak.</p>
-          <p
-            v-else-if="sms"
-            class="t-sm t-num"
-            :class="sms.parts > 1 ? 'content-cost' : 't-muted'"
-            data-testid="sms-parts"
-          >
-            {{ sms.sentence }}
-          </p>
-        </div>
-        <ContentPreview :body="preview.sms" :dimmed="rejected" />
-        <UiDetails v-if="sms" summary="SMS ayrıntıları">
-          <p class="t-num">{{ sms.length }}</p>
-          <p v-if="sms.why">{{ sms.why }} Daha kısa isimli kişilere daha az SMS gidebilir.</p>
-          <p>Bağlantı ve yasal metin otomatik eklenir ve sayıma dahildir.</p>
-        </UiDetails>
-      </section>
-
-      <section class="content-message" aria-label="E-posta">
-        <div class="content-message-head">
-          <h2 class="t-h2">E-posta</h2>
-          <p v-if="rejected" class="t-sm t-muted">Bu taslak kullanılmayacak.</p>
-        </div>
-        <ContentPreview
-          :subject="preview.subject"
-          :body="preview.email"
-          :dimmed="rejected"
-          :reserve="running"
-        />
-        <UiDetails v-if="email" summary="E-posta ayrıntıları">
-          <p class="t-num">{{ email.subject }}</p>
-          <p class="t-num">{{ email.body }}</p>
-        </UiDetails>
-      </section>
-    </template>
-
-    <div v-if="!running" class="content-actions-block">
+    <div v-if="!running && !editingMessage" class="content-actions-block">
+      <!-- A new run clears the saved copy at once (A-26), so a failed one leaves none. -->
+      <UiBanner
+        v-if="validated && confirming"
+        tone="warning"
+        title="Yeniden üretirseniz elle düzenlediğiniz mesajlar silinir."
+      >
+        <p>Yeni mesajlar yazılır; kontrolden geçmezlerse kayıtlı mesaj kalmaz.</p>
+      </UiBanner>
       <div class="content-actions">
         <template v-if="fail">
           <UiButton variant="primary" @click="act(fail.primary)">{{
@@ -511,17 +518,24 @@ const attemptsNote = computed(() => {
             ACTION_LABELS[fail.secondary]
           }}</UiButton>
         </template>
+        <template v-else-if="validated && confirming">
+          <UiButton variant="primary" @click="regenerate">Yine de yeniden üret</UiButton>
+          <UiButton @click="confirming = false">Vazgeç</UiButton>
+        </template>
         <template v-else-if="validated">
           <UiButton variant="primary" @click="emit('approve')">Onaya geç</UiButton>
-          <UiButton icon="refresh-cw" @click="generate">Yeniden üret</UiButton>
+          <UiButton icon="refresh-cw" @click="regenerate">Yeniden üret</UiButton>
         </template>
         <UiButton v-else-if="!loading" variant="primary" @click="generate">{{
           state.kind === 'idle' ? 'Mesajları üret' : 'Yeniden üret'
         }}</UiButton>
       </div>
-      <!-- A new run clears the saved copy at once (A-26), so a failed one leaves none. -->
-      <p v-if="validated" class="t-sm t-muted content-warning">
-        Yeniden üretirseniz kayıtlı mesajlar silinir; yenileri kontrolden geçmezse mesaj kalmaz.
+      <p v-if="validated && !confirming" class="t-sm t-muted content-warning">
+        {{
+          isEdited
+            ? 'Yeniden üretirseniz elle düzenlediğiniz mesajlar silinir; önce sorulur.'
+            : 'Yeniden üretirseniz kayıtlı mesajlar silinir; yenileri kontrolden geçmezse mesaj kalmaz.'
+        }}
       </p>
     </div>
   </div>
@@ -533,9 +547,19 @@ const attemptsNote = computed(() => {
   gap: var(--space-8);
 }
 
-.content-about,
 .content-status-block,
 .content-actions-block {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* The skeleton keeps the messages' rhythm: the intro, then the two boxes. */
+.content-loading {
+  display: grid;
+  gap: var(--space-8);
+}
+
+.content-loading-message {
   display: grid;
   gap: var(--space-2);
 }
@@ -548,28 +572,8 @@ const attemptsNote = computed(() => {
 }
 
 .content-intro,
-.content-legend,
 .content-warning {
   max-width: var(--measure);
-}
-
-.content-message {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.content-message-head {
-  align-items: baseline;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
-  justify-content: space-between;
-  max-width: var(--measure);
-}
-
-.content-cost {
-  color: var(--text);
-  font-weight: var(--font-weight-medium);
 }
 
 .content-checks {

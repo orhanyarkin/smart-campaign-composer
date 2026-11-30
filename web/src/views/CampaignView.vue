@@ -10,18 +10,25 @@
 // The brief stays at body size: the marketer checks the numbers in the copy against it;
 // on a phone it is compact, the brief in two lines, so the work starts on the first
 // screen (ui-taste "Hierarchy, spacing and alignment").
+//
+// From approval on nothing approved can change (FR-APR-01): the page opens on the
+// approval step, and the links that would edit the brief or go back to the audience are
+// gone.
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   ApiError,
   createCampaign,
   getCampaign,
+  isApproved,
   MAX_BRIEF_RUNES,
   newIdempotencyKey,
   runeCount,
   updateBrief,
   type Campaign,
+  type Channel,
 } from '../api/campaigns'
+import ApprovalPanel from '../components/ApprovalPanel.vue'
 import AudiencePanel from '../components/AudiencePanel.vue'
 import AudienceSummary from '../components/AudienceSummary.vue'
 import ContentEditor from '../components/ContentEditor.vue'
@@ -29,15 +36,27 @@ import UiBanner from '../components/ui/UiBanner.vue'
 import UiButton from '../components/ui/UiButton.vue'
 import UiField from '../components/ui/UiField.vue'
 import UiSection from '../components/ui/UiSection.vue'
+import UiSkeleton from '../components/ui/UiSkeleton.vue'
 import UiSteps, { type Step } from '../components/ui/UiSteps.vue'
 
 const { id } = defineProps<{ id?: string }>()
 const router = useRouter()
 
 const campaign = shallowRef<Campaign | null>(null)
-// The step on the right: the audience until it is ready, then the messages; the
-// reference column's "Düzenle" goes back to the audience. Approval comes in slice 4.
+// The step on the right: the audience until it is ready, then the messages, then the
+// approval; the reference column's "Kitleye dön" goes back to the audience.
 const step = shallowRef<'audience' | 'content' | 'approval'>('audience')
+// A message whose edit the content step opens at once: the approval found that it no
+// longer fits the frozen audience (decision 3A).
+const openEdit = shallowRef<{ channel: Channel; notice: string } | null>(null)
+
+/** The step a campaign opens on, as it is now. */
+function stepFor(c: Campaign): typeof step.value {
+  if (c.status === 'draft') {
+    return 'audience'
+  }
+  return isApproved(c) ? 'approval' : 'content'
+}
 // Bumped by every audience run, so the content step starts over for a new audience.
 const audienceRun = shallowRef(0)
 const loadError = shallowRef('')
@@ -73,7 +92,7 @@ watch(
     loading = request
     try {
       campaign.value = await getCampaign(next, request.signal)
-      step.value = campaign.value.status === 'draft' ? 'audience' : 'content'
+      step.value = stepFor(campaign.value)
     } catch (error) {
       if (!request.signal.aborted) {
         loadError.value = error instanceof ApiError ? error.message : 'Kampanya yüklenemedi.'
@@ -129,7 +148,8 @@ async function reload() {
   }
   try {
     campaign.value = await getCampaign(campaign.value.id)
-    step.value = campaign.value.status === 'draft' ? 'audience' : 'content'
+    openEdit.value = null
+    step.value = stepFor(campaign.value)
   } catch (error) {
     loadError.value = error instanceof ApiError ? error.message : 'Kampanya yüklenemedi.'
   }
@@ -144,7 +164,12 @@ const title = computed(() => {
   if (editing.value) {
     return 'Brief'
   }
-  return campaign.value ? STEP_TITLES[step.value] : 'Kampanya'
+  if (!campaign.value) {
+    return 'Kampanya'
+  }
+  // Once approved the approval is done and the send is next (the reviewer's U8); the
+  // page shows the queued campaign under that step.
+  return isApproved(campaign.value) ? 'Gönderim' : STEP_TITLES[step.value]
 })
 
 // What saving an edited brief deletes, said before the button (ui-taste "Writing for
@@ -170,7 +195,7 @@ const steps = computed<Step[]>(() => {
   const c = campaign.value
   const open = c !== null && !editing.value
   const audienceDone = c !== null && c.status !== 'draft'
-  const contentDone = c?.status === 'content_ready'
+  const contentDone = c !== null && (c.status === 'content_ready' || isApproved(c))
   const at = (s: typeof step.value) => open && step.value === s
   return [
     { name: 'Brief', state: open ? 'done' : 'current' },
@@ -186,10 +211,26 @@ const steps = computed<Step[]>(() => {
           ? 'done'
           : 'upcoming',
     },
-    { name: 'Onay', state: at('approval') ? 'current' : 'upcoming' },
-    { name: 'Gönderim', state: 'upcoming' },
+    {
+      name: 'Onay',
+      state: c !== null && isApproved(c) ? 'done' : at('approval') ? 'current' : 'upcoming',
+    },
+    { name: 'Gönderim', state: c !== null && isApproved(c) && open ? 'current' : 'upcoming' },
   ]
 })
+
+const approved = computed(() => campaign.value !== null && isApproved(campaign.value))
+
+function goTo(next: typeof step.value) {
+  openEdit.value = null
+  step.value = next
+}
+
+// The approval found a message too long for the frozen audience: its edit opens.
+function editMessage(open: { channel: Channel; notice: string }) {
+  openEdit.value = open
+  step.value = 'content'
+}
 
 // The brief is long enough to need "Tamamını göster" in two lines on a phone.
 const longBrief = computed(() => runeCount(campaign.value?.brief ?? '') > 90)
@@ -229,7 +270,7 @@ const longBrief = computed(() => runeCount(campaign.value?.brief ?? '') > 90)
     <div v-else-if="campaign" class="campaign-layout">
       <aside class="campaign-reference" aria-label="Brief ve kitle">
         <UiSection title="Brief" quiet>
-          <template #actions>
+          <template v-if="!approved" #actions>
             <UiButton variant="link" @click="startEditing">Düzenle</UiButton>
           </template>
           <!-- v-text, not an interpolation on its own line: the paragraph keeps the
@@ -249,12 +290,15 @@ const longBrief = computed(() => runeCount(campaign.value?.brief ?? '') > 90)
           >
         </UiSection>
         <UiSection v-if="step !== 'audience' && campaign.status !== 'draft'" title="Kitle" quiet>
-          <template #actions>
-            <UiButton variant="link" @click="step = 'audience'">Kitleye dön</UiButton>
+          <template v-if="!approved" #actions>
+            <UiButton variant="link" @click="goTo('audience')">Kitleye dön</UiButton>
           </template>
+          <!-- From the approval step on, the counts are in the work column only, so the
+               page never shows two of them (the reviewer's U1). -->
           <AudienceSummary
-            :key="`${campaign.brief_revision}-${audienceRun}`"
+            :key="`${campaign.brief_revision}-${audienceRun}-${campaign.status}`"
             :campaign-id="campaign.id"
+            :with-counts="step !== 'approval'"
           />
         </UiSection>
       </aside>
@@ -277,24 +321,27 @@ const longBrief = computed(() => runeCount(campaign.value?.brief ?? '') > 90)
           :campaign-id="campaign.id"
           :stage-seconds="campaign.audience_stage_seconds"
           :has-content="campaign.content !== null"
+          :edited="campaign.content_edited"
+          :open-edit="openEdit"
           @updated="campaign = $event"
           @edit-brief="startEditing"
           @reload="reload"
-          @approve="step = 'approval'"
+          @approve="goTo('approval')"
+          @open-spent="openEdit = null"
         />
-        <template v-else>
-          <p class="t-body campaign-note">
-            Mesajlar kontrolden geçti ve kaydedildi. Onay adımı henüz hazır değil; hiçbir şey
-            onaylanmadı ve gönderilmedi.
-          </p>
-          <div class="campaign-actions">
-            <UiButton @click="step = 'content'">Mesajlara dön</UiButton>
-          </div>
-        </template>
+        <ApprovalPanel
+          v-else
+          :key="campaign.content_hash"
+          :campaign="campaign"
+          @approved="campaign = $event.campaign"
+          @edit-message="editMessage"
+          @back="goTo('content')"
+          @reload="reload"
+        />
       </div>
     </div>
 
-    <p v-else class="t-sm t-muted" aria-live="polite">Kampanya yükleniyor…</p>
+    <UiSkeleton v-else label="Kampanya yükleniyor" :lines="4" />
   </div>
 </template>
 
@@ -313,10 +360,6 @@ const longBrief = computed(() => runeCount(campaign.value?.brief ?? '') > 90)
 .campaign-brief {
   max-width: var(--measure);
   white-space: pre-wrap;
-}
-
-.campaign-note {
-  max-width: var(--measure);
 }
 
 /* One third for the reference, two for the work (D-11). The reference stays in view

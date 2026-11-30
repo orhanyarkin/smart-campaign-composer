@@ -503,7 +503,6 @@ func TestGeneration_ParallelStartsLeaveExactlyOneCurrentContent(t *testing.T) {
 }
 
 // Covers: FR-AUD-05
-// Slice 4 adds the approval half of this test.
 func TestAudience_UnsupportedCriteriaBlocksContentAndApproval(t *testing.T) {
 	blocked := strings.Replace(sampleRule, `"unsupported_criteria":[]`, `"unsupported_criteria":["gelir düzeyi"]`, 1)
 	h := newHarness(t, options{}, llmtest.Answer(blocked))
@@ -514,6 +513,10 @@ func TestAudience_UnsupportedCriteriaBlocksContentAndApproval(t *testing.T) {
 	wantError(t, h.generate(t.Context(), c.ID), http.StatusConflict, "audience_blocked")
 	if len(h.llm.Calls()) != 1 {
 		t.Fatal("a blocked campaign reached the LLM for content")
+	}
+	wantError(t, h.approve(c.ID, approveBody("x", n(1), n(1))), http.StatusConflict, "audience_blocked")
+	if n := h.count("SELECT count(*) FROM deliveries") + h.count("SELECT count(*) FROM approvals"); n != 0 {
+		t.Fatalf("a blocked campaign wrote %d approval rows", n)
 	}
 	other := h.create("Henüz kitlesi yok")
 	wantError(t, h.generate(t.Context(), other.ID), http.StatusConflict, "audience_required")

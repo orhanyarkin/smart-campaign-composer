@@ -1,0 +1,161 @@
+package campaign
+
+import (
+	"errors"
+	"html/template"
+	"io"
+	"net/http"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// The pages a customer opens from a link in a message: the unsubscribe question and its
+// answer (FR-CNT-15), and a link that does not exist (FR-CNT-16). They are plain HTML
+// with the app's look: /assets/recipient.css is built from the app's tokens (web), and
+// /theme-init.js picks the light or dark theme as the app does; the site's policy allows
+// neither inline. The sender comes first, so the customer knows whose list it is.
+// html/template escapes every value: the sender line comes from config, the address
+// from the user table.
+var pages = template.Must(template.New("page").Parse(`<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<title>{{.Title}}</title>
+<link rel="stylesheet" href="/assets/recipient.css">
+<script src="/theme-init.js"></script>
+</head>
+<body>
+<main class="recipient">
+<p class="recipient-sender t-label t-muted">{{.Sender}}</p>
+<h1 class="t-h1">{{.Title}}</h1>
+<p class="t-body">{{.Text}}</p>
+{{if .Ask}}<form class="recipient-form" method="post"><button class="recipient-button" type="submit">Listeden çık</button></form>{{end}}
+{{if .Note}}<p class="t-sm t-muted">{{.Note}}</p>{{end}}
+</main>
+</body>
+</html>
+`))
+
+type page struct {
+	Title, Text, Note, Sender string
+	Ask                       bool
+}
+
+func writePage(w http.ResponseWriter, status int, p page) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// A token page is never cached: the next visit must see the current answer.
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = pages.Execute(w, p)
+}
+
+// notFoundPage answers a link that does not exist, saying no more than that, and the
+// one thing the customer can do (FR-CNT-15, FR-CNT-16).
+func (a *API) notFoundPage(w http.ResponseWriter, next string) {
+	writePage(w, http.StatusNotFound, page{
+		Title:  "Bu bağlantı geçerli değil.",
+		Text:   "Bağlantı eksik kopyalanmış ya da artık kullanılmıyor olabilir.",
+		Note:   next,
+		Sender: a.sender(),
+	})
+}
+
+// The next step on a page for a link that does not exist.
+const (
+	nextUnsubscribe = "Listeden çıkmak için aldığınız e-postadaki bağlantıyı yeniden açın."
+	nextShortLink   = "SMS'teki bağlantıyı yeniden açmayı deneyin."
+)
+
+// tokenText is the form of an unsubscribe token (A-40); anything else is not found,
+// without a query.
+var tokenText = regexp.MustCompile(`^[A-Za-z0-9_-]{22}$`)
+
+const (
+	unsubscribeStateSQL = "SELECT u.email_consent, coalesce(u.email, '') FROM deliveries d JOIN users u ON u.id = d.user_id " +
+		"WHERE d.unsubscribe_token = $1"
+	unsubscribeSQL = "UPDATE users u SET email_consent = false FROM deliveries d " +
+		"WHERE d.unsubscribe_token = $1 AND u.id = d.user_id RETURNING coalesce(u.email, '')"
+)
+
+// sender is the line that says whose list the customer leaves: the email footer's sender
+// identity (FR-CNT-14).
+func (a *API) sender() string { return "Gönderen: " + a.Content.Settings.Footer.Email }
+
+// maskEmail shows enough of an address for its owner to know it, and little to anyone
+// else: the first character of the local part and the domain ("u***@example.com").
+func maskEmail(email string) string {
+	at := strings.LastIndexByte(email, '@')
+	if at < 1 {
+		return ""
+	}
+	first, _ := utf8.DecodeRuneInString(email)
+	return string(first) + "***" + email[at:]
+}
+
+// unsubscribePage is GET /api/unsubscribe/{token}. It changes nothing: mail software and
+// link scanners open links on their own, so the page asks, and only its POST
+// unsubscribes (FR-CNT-15, RFC 8058 §1).
+func (a *API) unsubscribePage(w http.ResponseWriter, r *http.Request) {
+	token := r.PathValue("token")
+	if !tokenText.MatchString(token) {
+		a.notFoundPage(w, nextUnsubscribe)
+		return
+	}
+	var consent bool
+	var email string
+	err := a.DB.QueryRow(r.Context(), unsubscribeStateSQL, token).Scan(&consent, &email)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		a.notFoundPage(w, nextUnsubscribe)
+	case err != nil:
+		a.fail(w, r, err)
+	case !consent:
+		writePage(w, http.StatusOK, a.unsubscribedPage(email))
+	default:
+		writePage(w, http.StatusOK, page{
+			Title:  "E-posta listesinden çıkmak istiyor musunuz?",
+			Text:   maskEmail(email) + " adresine bu gönderenden kampanya e-postası gönderilmez.",
+			Sender: a.sender(),
+			Ask:    true,
+		})
+	}
+}
+
+func (a *API) unsubscribedPage(email string) page {
+	return page{
+		Title:  "E-posta listesinden çıktınız.",
+		Text:   maskEmail(email) + " adresine bundan sonra kampanya e-postası gönderilmeyecek.",
+		Sender: a.sender(),
+	}
+}
+
+// unsubscribe is POST /api/unsubscribe/{token}: it revokes the holder's email consent,
+// again and again with the same answer (FR-CNT-15). It takes the page's form and the
+// one-click request a mailbox sends from the List-Unsubscribe header alike: the body,
+// "List-Unsubscribe=One-Click" as multipart or urlencoded, is read and not needed,
+// since the token names the recipient. RFC 8058 §3.1: no cookie or session is needed,
+// and the answer is a page, never a redirect.
+func (a *API) unsubscribe(w http.ResponseWriter, r *http.Request) {
+	_, _ = io.Copy(io.Discard, http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	token := r.PathValue("token")
+	if !tokenText.MatchString(token) {
+		a.notFoundPage(w, nextUnsubscribe)
+		return
+	}
+	var email string
+	err := a.DB.QueryRow(r.Context(), unsubscribeSQL, token).Scan(&email)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		a.notFoundPage(w, nextUnsubscribe)
+	case err != nil:
+		a.fail(w, r, err)
+	default:
+		writePage(w, http.StatusOK, a.unsubscribedPage(email))
+	}
+}

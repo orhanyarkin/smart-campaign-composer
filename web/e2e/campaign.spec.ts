@@ -21,8 +21,8 @@ async function expectSampleAudience(page: Page) {
   await expect(attempt).toBeHidden()
 }
 
-// The happy path, extended slice by slice (PLAN §2 item 5). Slice 2 ends at the validated
-// copy; approval, sending and the completed dashboard follow in later slices.
+// The happy path, extended slice by slice (PLAN §2 item 5). Slice 4 ends at the approved
+// campaign; sending and the completed dashboard follow in later slices.
 // Covers: NFR-OPS-04
 test('marketer runs sample brief to completed dashboard', async ({ page }) => {
   await page.goto('/')
@@ -55,6 +55,46 @@ test('marketer runs sample brief to completed dashboard', async ({ page }) => {
   await expectSampleContent(page)
   await expect(page.getByText('Kaydedildi.', { exact: true })).toBeVisible()
   await expect(reference).toContainText('SMS 246 kişi')
+
+  // Review and edit (slice 4): the box becomes the edit field, the cost follows the
+  // typing, and the backend checks the save again.
+  const sms = page.getByRole('region', { name: 'SMS', exact: true })
+  await page.getByRole('button', { name: 'Adı kayıtlı olmayana' }).click()
+  await expect(sms).toContainText('Değerli müşterimiz, ')
+  await sms.getByRole('button', { name: 'Düzenle' }).click()
+  const field = sms.getByLabel('Metin')
+  await expect(field).toBeFocused()
+  await field.fill('{{first_name}}, sepetin seni bekliyor: %30 indirim! {{campaign_url}}')
+  await expect(page.getByTestId('sms-cost')).toContainText('En uzun isimle 1 SMS olarak gidecek.')
+  await page.getByRole('button', { name: 'Kaydet', exact: true }).click()
+  await expect(page.getByText('Yapay zekâ ile hazırlandı, elle düzenlendi')).toBeVisible()
+  await expect(sms.getByTestId('sms-parts')).toHaveText('En uzun isimle 1 SMS olarak gidecek.')
+
+  // Approval (slice 4): the channels with their counts made again, the messages that go
+  // out, and the approval, which freezes the audience.
+  await page.getByRole('button', { name: 'Onaya geç' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Onay')
+  await expect(page.getByRole('checkbox', { name: /^SMS/ })).toBeChecked()
+  await expect(page.getByRole('checkbox', { name: /^E-posta/ })).toBeChecked()
+  await expect(sms).toContainText('sepetin seni bekliyor: %30 indirim!')
+  // What the approval does is said beside the button, with the numbers.
+  await expect(page.getByText('Onaylarsanız 246 kişiye SMS', { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: 'Onayla', exact: true }).click()
+  // The approval is done; the send is the step now.
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gönderim')
+  await expect(page.getByText('Onaylandı', { exact: true })).toBeVisible()
+  await expect(page.getByText('hiçbir şey gönderilmedi', { exact: false })).toBeVisible()
+  // The SMS now carries the campaign's own short link.
+  await expect(sms).toContainText(/\/r\/[0-9A-Za-z]{8}/)
+
+  // After a reload the approval is what the page opens on, and nothing can be edited.
+  await page.reload()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gönderim')
+  await expect(page.getByText('Onaylandı', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Düzenle' })).toHaveCount(0)
+  // The counts are in one place: the reference column keeps only the rule.
+  await expect(reference).toContainText(SAMPLE_SENTENCE)
+  await expect(reference).not.toContainText('kişi')
 })
 
 // The copy the demo LLM writes for the sample brief, validated: approval opens. The SMS

@@ -1,0 +1,54 @@
+/*
+ * The pages a customer opens from a link in a message (FR-CNT-15, FR-CNT-16): the
+ * unsubscribe question, its answer, and a link that does not exist. The API serves them
+ * as plain HTML with no script of their own; this stylesheet gives them the app's type,
+ * colours and spacing from the same tokens. Vite builds it under a stable name,
+ * /assets/recipient.css (vite.config.ts), so the API can link it.
+ */
+@import '@fontsource-variable/geist/wght.css';
+@import './tokens.css';
+@import './base.css';
+
+.recipient {
+  display: grid;
+  gap: var(--space-6);
+  max-width: var(--measure);
+  margin: 0 auto;
+  padding: var(--space-16) var(--space-6);
+}
+
+.recipient-sender {
+  margin: 0;
+  padding-bottom: var(--space-4);
+  border-bottom: var(--border-width) solid var(--border);
+}
+
+.recipient h1,
+.recipient p {
+  margin: 0;
+}
+
+.recipient-form {
+  margin: 0;
+}
+
+/* The app's primary button (UiButton), the one action of the page. */
+.recipient-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height);
+  padding: 0 var(--space-6);
+  border: var(--border-width) solid var(--primary);
+  border-radius: var(--radius-md);
+  background: var(--primary);
+  color: var(--primary-fg);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.recipient-button:hover {
+  background: var(--primary-hover);
+}
