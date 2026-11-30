@@ -317,8 +317,9 @@ by one newline.
 - Accept:
   - A non-empty `unsupported_criteria` keeps the campaign in `draft`.
   - The response lists the criteria and the supported-field catalog. The catalog's
-    descriptions are written for the marketer, each with an example ("Örnek: son 30
-    günde alışveriş yapmayanlar."), ranges as "1 ile 100 arası" (ui-taste).
+    descriptions are written for the marketer: an example first ("Örnek: son 30 günde
+    hiç alışveriş yapmayanlar."), then the bounds in a short sentence, ranges as "1 ile
+    100 arası" (ui-taste).
   - Content generation and approval -> 409.
 - Tests: `TestAudience_UnsupportedCriteriaBlocksContentAndApproval`,
   `TestAudienceAPI_ReturnsSupportedFieldCatalogWhenBlocked`, vitest
@@ -574,10 +575,15 @@ attempts.**
   - Honest failure (the user's requirement, slice 2, changed by the user after it). The
     user is never left with an empty panel or half-written copy that looks usable, and
     is never shown an error they cannot act on:
-    - At `invalid`, the streamed text stays, dimmed, and the status reads "Metin
-      kurallara uymadı, Claude yeniden yazıyor" in the info tone. Nothing is red and the
-      problems are not listed: Claude repairs them on the next attempt, and the
-      marketer cannot. When the next `attempt` starts, the fields are cleared.
+    - At `invalid`, the streamed text stays, dimmed, and the status reads "Mesajlar
+      kurallara uymadı, Claude yeniden yazıyor" in the info tone. Each box says "Bu
+      taslak kullanılmayacak.", and the legend that explains the marks of usable copy
+      (muted text = added by the app) is hidden. Nothing is red and the problems are
+      not listed: Claude repairs them on the next attempt, and the marketer cannot. When
+      the next `attempt` starts, the fields are cleared.
+    - "Yeniden üret" next to checked copy says, under the buttons, that it clears the
+      saved messages (A-26: a new run clears them at once, so a failed run leaves
+      none).
     - On `failed`, on "İptal", and when the stream ends without `validated` or `failed`
       (the connection broke), the partial text is cleared. The panel says what happened,
       that nothing was saved, and the next action, primary first: "Yeniden üret" (with

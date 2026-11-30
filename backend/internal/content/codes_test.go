@@ -58,13 +58,15 @@ func TestProblems_EveryCheckCarriesAKnownCode(t *testing.T) {
 		if len(problems) == 0 {
 			t.Errorf("%s: the case gives no problem", want)
 		}
+		gave := false
 		for _, p := range problems {
 			if !slices.Contains(Codes, p.Code) {
 				t.Errorf("%s: problem %q has the unknown code %q", want, p.Message, p.Code)
 			}
 			seen[p.Code] = true
+			gave = gave || p.Code == want
 		}
-		if !seen[want] {
+		if !gave {
 			t.Errorf("%s: the case did not give its code", want)
 		}
 	}

@@ -7,7 +7,7 @@
 // - each message shows as the customer gets it, with the audience's longest name, the
 //   link and the legal footer, and what the app adds marked (FR-CNT-13);
 // - the SMS says how many messages it goes out as; the character counts, and why it
-//   takes that many, are in its "Ayrıntılar" (FR-CNT-10);
+//   takes that many, are in "SMS ayrıntıları" (FR-CNT-10);
 // - the status says this moment: Claude writing, Claude rewriting a rejected answer,
 //   checked. The attempt and the elapsed time against the limit stay on screen as a
 //   muted line next to it, in words (FR-CNT-09).
@@ -392,13 +392,15 @@ const attemptsNote = computed(() => {
     <p class="visually-hidden" aria-live="polite">{{ announcement }}</p>
 
     <!-- "İptal" sits on the status line, where it does not move while the messages
-         grow below it (ui-taste "Hierarchy, spacing and alignment"). -->
+         grow below it; as a link it adds no height, so the line is the same while
+         Claude writes and once the copy is checked (ui-taste "Hierarchy, spacing and
+         alignment"). -->
     <div v-if="running || validated" class="content-status-block">
       <div class="content-status">
         <template v-if="running">
           <UiStatus tone="info">{{ statusLabel }}</UiStatus>
           <span class="t-sm t-num t-muted">{{ progress }}</span>
-          <UiButton class="content-cancel" @click="cancel">İptal</UiButton>
+          <UiButton variant="link" class="t-sm" @click="cancel">İptal</UiButton>
         </template>
         <template v-else>
           <UiStatus tone="success">Kontrolden geçti</UiStatus>

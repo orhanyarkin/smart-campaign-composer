@@ -164,11 +164,12 @@ function capitalize(text: string) {
 
       <p v-else-if="state.kind === 'loading'" class="t-sm t-muted">Kayıtlı kitle yükleniyor…</p>
 
-      <!-- "İptal" sits on the status line, where it does not move. -->
+      <!-- "İptal" sits on the status line, where it does not move; as a link it adds no
+           height, so the line is the same in every state. -->
       <div v-else-if="state.kind === 'running'" class="audience-running">
         <UiStatus tone="info">Claude kitleyi çıkarıyor</UiStatus>
         <span class="t-sm t-num t-muted">{{ progress }}</span>
-        <UiButton @click="cancel">İptal</UiButton>
+        <UiButton variant="link" class="t-sm" @click="cancel">İptal</UiButton>
       </div>
 
       <template
