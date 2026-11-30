@@ -285,8 +285,9 @@ order the work is done, what each slice closes, and when a slice counts as done.
   problem, so the screen says it in the marketer's words while the model keeps its
   repair note (D-21); and the `ux-reviewer` agent (D-20), whose first run on the old screens
   found most of the user's points without seeing them.
-- **Closes:** TOOL-11. Changes FR-AUD-05 and FR-AUD-11, FR-CNT-09, FR-CNT-10 and
-  FR-CNT-13 (what the screen shows, not what is checked), and D-11 (the phone layout).
+- **Closes:** TOOL-11. Changes FR-AUD-05, FR-AUD-11, FR-CNT-09, FR-CNT-10, FR-CNT-13
+  and FR-UI-01 (what the screen shows, not what is checked), and D-11 (the phone
+  layout).
 - **Done when:** the after screens, in both widths and themes, are next to the before
   screens in an artifact, the `ux-reviewer` has reviewed the after screens, and the
   user has merged the pull request.

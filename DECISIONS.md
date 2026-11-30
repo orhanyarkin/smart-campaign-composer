@@ -229,8 +229,9 @@ work after slice 2 in `ai-sessions/05c-marketer-ux`, which also changed D-11.
   - A bad output can cost up to 3× the tokens and latency.
   - The stage cap can stop a third attempt that might have passed. The marketer then
     retries by hand.
-  - The marketer sees unvalidated text while it streams. The UI marks it "Doğrulanıyor"
-    and keeps approval locked.
+  - The marketer sees unvalidated text while it streams. The UI says Claude is writing
+    ("Claude mesajları yazıyor"; it said "Doğrulanıyor" until the work after slice 2)
+    and offers approval only after validation.
   - A refusal ends the generation with no automatic recovery.
 - **Spec:** FR-AUD-01, FR-AUD-11, FR-CNT-01, FR-CNT-08, FR-CNT-09, FR-CNT-11, FR-CNT-12,
   FR-LLM-01, FR-LLM-03, NFR-SEC-01, A-05, S-11.
@@ -785,6 +786,14 @@ work after slice 2 in `ai-sessions/05c-marketer-ux`, which also changed D-11.
     audience summary; the wide column on the right holds the current step's work. The
     content step stacks SMS above email, the order they stream in. Below 64rem (1024 px)
     the columns stack, brief first.
+    - Changed after slice 2 (`05c-marketer-ux`, the user's choice of option A): on a
+      phone (below 40rem) the reference is compact, the brief in two lines with
+      "Tamamını göster" and the audience sentence in two, because the full reference
+      filled the first screen and pushed the work and its primary action below it (the
+      ux-reviewer's finding, D-20). Option B, the work first and the reference after,
+      would have changed "brief first"; it was not chosen. The page title names the
+      step above both columns, and the reference column recedes (small muted labels,
+      small text), so the two columns no longer weigh the same.
     - How it was lost once: direction B was drawn with the brief left and the audience
       right, in a throwaway preview that was deleted before the commit. This entry, the
       ui-taste skill and the session notes recorded every other trait of B but not the

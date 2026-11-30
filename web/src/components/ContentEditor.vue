@@ -1,46 +1,54 @@
 <script setup lang="ts">
 // The content step (SPEC §4.1 step 3, FR-CNT-09). "Mesajları üret" opens the stream and
-// the three fields fill as Claude writes them, SMS first, each with its worst-case
-// counter. A "Doğrulanıyor" status stays until the backend has checked the answer, and
-// "Onaya geç" stays disabled until then. The attempt number and the elapsed time against
-// the stage limit are always on screen while Claude works, with "İptal".
+// the SMS and the email fill as Claude writes them, SMS first. Approval opens only once
+// the backend has checked the answer.
 //
-// Honest failure (the user's rule): a rejected answer stays with its problems in red
-// until the next attempt clears it; a run that ends without copy (failed, canceled, a
-// broken connection) clears the partial text and says what happened, that nothing was
-// saved, and what to do next. The model's own words are never shown.
+// Written for the marketer (ui-taste "Writing for the marketer"):
+// - each message shows as the customer gets it, with the audience's longest name, the
+//   link and the legal footer, and what the app adds marked (FR-CNT-13);
+// - the SMS says how many messages it goes out as; the character counts, and why it
+//   takes that many, are in its "Ayrıntılar" (FR-CNT-10);
+// - the status says this moment: Claude writing, Claude rewriting a rejected answer,
+//   checked. The attempt and the elapsed time against the limit stay on screen as a
+//   muted line next to it, in words (FR-CNT-09).
+//
+// Honest failure (the user's rule, slice 2, changed after it): a rejected answer that
+// Claude will rewrite is not an error for the marketer, who cannot act on it. Its text
+// stays, dimmed, with "Claude yeniden yazıyor", until the next attempt clears it; it is
+// never red and its problems are not listed. A run that ends without copy (failed,
+// canceled, a broken connection) clears the partial text and says what happened, that
+// nothing was saved, and what to do next. After the last attempt, the problems are
+// listed in the marketer's words from their codes; the repair notes written for the
+// model, and the model's own words, never reach the screen (D-21).
 //
 // Screen readers hear state changes from a polite live region: an attempt starting, a
-// field complete, a rejected answer, the validated copy. Never the deltas or the timer.
+// field complete, a rejected answer, the checked copy. Never the deltas or the timer.
 import { computed, shallowRef } from 'vue'
 import {
   CONTENT_FIELDS,
   fieldText,
   getContent,
+  runeCount,
   type Campaign,
   type ContentField,
   type ContentView,
   type RenderContext,
 } from '../api/campaigns'
-import {
-  useContentStream,
-  type FailureCode,
-  type FieldProblem,
-} from '../composables/useContentStream'
-import { formatDuration } from '../composables/useElapsed'
+import { problemSentences } from '../api/problems'
+import { useContentStream, type FailureCode } from '../composables/useContentStream'
+import { formatElapsed, formatLimit } from '../composables/useElapsed'
 import {
   countSMS,
   LIMITS,
   rendered,
-  SMS_PART_UNITS,
+  segments,
   worstLength,
   worstName,
-  type SMSEncoding,
 } from '../composables/useLimits'
 import ContentPreview from './ContentPreview.vue'
 import UiBanner from './ui/UiBanner.vue'
 import UiButton from './ui/UiButton.vue'
-import UiCounter from './ui/UiCounter.vue'
+import UiDetails from './ui/UiDetails.vue'
 import UiStatus from './ui/UiStatus.vue'
 
 const {
@@ -126,37 +134,28 @@ const renderContext = computed<RenderContext | null>(() => {
   return stored.value?.render_context ?? null
 })
 
-const ENCODINGS: Record<SMSEncoding, string> = {
-  gsm7: 'GSM-7',
-  gsm7_turkish: 'Türkçe GSM-7',
-  ucs2: 'Unicode',
-}
-const number = new Intl.NumberFormat('tr-TR')
-
-// How the worst-case SMS goes out, the same text the counter counts (FR-CNT-10). It is
-// information: the 160-character limit is the check.
-const smsParts = computed(() => {
-  if (!texts.value || !renderContext.value) {
-    return ''
-  }
-  const p = countSMS(rendered('sms.body', texts.value['sms.body'], renderContext.value))
-  const single = number.format(SMS_PART_UNITS[p.encoding].single)
-  return `${p.parts} SMS parçası: ${ENCODINGS[p.encoding]} ile ${number.format(p.units)} birim; tek parça ${single} birim.`
-})
-
 const validated = computed(
   () =>
     state.value.kind === 'validated' ||
     ((state.value.kind === 'idle' || state.value.kind === 'superseded') && !!stored.value?.content),
 )
 
-const problemsByField = computed(() => {
+const running = computed(() => state.value.kind === 'running')
+/** A rejected answer that Claude is about to rewrite. */
+const rejected = computed(() => state.value.kind === 'running' && state.value.problems.length > 0)
+
+const number = new Intl.NumberFormat('tr-TR')
+
+// The status line: what is happening now, then the attempt and the time as a muted note.
+const statusLabel = computed(() => {
   const s = state.value
-  const out: Record<string, FieldProblem[]> = {}
-  for (const p of s.kind === 'running' ? s.problems : []) {
-    ;(out[p.field] ??= []).push(p)
+  if (s.kind !== 'running') {
+    return ''
   }
-  return out
+  if (s.problems.length > 0) {
+    return 'Metin kurallara uymadı, Claude yeniden yazıyor'
+  }
+  return s.attempt > 1 ? 'Claude mesajları yeniden yazıyor' : 'Claude mesajları yazıyor'
 })
 
 const progress = computed(() => {
@@ -165,9 +164,8 @@ const progress = computed(() => {
     return ''
   }
   const limit = s.stageSeconds || stageSeconds
-  // A second or third attempt says so on screen too, not only to screen readers.
-  const retry = s.attempt > 1 ? 'Yeniden deneniyor · ' : ''
-  return `${retry}Deneme ${s.attempt}/${s.of} · ${formatDuration(elapsed.seconds.value)} / ${formatDuration(limit)}`
+  const attempt = s.attempt > 1 ? `${s.attempt}. deneme · ` : ''
+  return `${attempt}${formatElapsed(elapsed.seconds.value)} · en fazla ${formatLimit(limit)}`
 })
 
 // The fields before the one being written are complete.
@@ -185,33 +183,30 @@ const announcement = computed(() => {
   switch (s.kind) {
     case 'running': {
       if (s.problems.length > 0) {
-        return `Metin kurallara uymadı: ${s.problems.length} sorun. ${s.attempt < s.of ? 'Yeniden denenecek.' : ''}`
+        return 'Metin kurallara uymadı, Claude yeniden yazıyor.'
       }
       const start =
-        s.attempt > 1
-          ? `Yeniden deneniyor, deneme ${s.attempt}/${s.of}.`
-          : `Claude mesajları yazıyor, deneme ${s.attempt}/${s.of}.`
+        s.attempt > 1 ? 'Claude mesajları yeniden yazıyor.' : 'Claude mesajları yazıyor.'
       const done = completed.value.map((f) => LABELS[f]).join(', ')
       return done ? `${start} ${done} tamamlandı.` : start
     }
     case 'validated':
-      return 'Mesajlar doğrulandı. Onaya geçebilirsiniz.'
+      return 'Mesajlar kontrolden geçti. Onaya geçebilirsiniz.'
     case 'failed':
-      return s.code === 'canceled' ? 'Üretim durduruldu. Kaydedilen içerik yok.' : ''
+      return s.code === 'canceled' ? 'Durduruldu. Hiçbir şey kaydedilmedi.' : ''
     default:
       return ''
   }
 })
 
+type Action = 'retry' | 'editBrief' | 'reload'
+
 interface Failure {
   title: string
   body: string
-  /** The action that fixes it: generate again, or edit the brief first. */
-  editBrief: boolean
-  /** Generating again cannot help: the same audience gives the same answer. */
-  noRetry?: boolean
-  /** The campaign changed elsewhere: load it as it is now, which opens the right step. */
-  reload?: boolean
+  /** The action that fixes it, and one more where it helps. */
+  primary: Action
+  secondary?: Action
 }
 
 function failure(code: FailureCode, message: string): Failure {
@@ -219,80 +214,78 @@ function failure(code: FailureCode, message: string): Failure {
   switch (code) {
     case 'generation_failed':
       return {
-        title: 'Claude 3 denemede kurallara uyan bir metin yazamadı',
-        body: `${nothingSaved} Son denemede kalan sorunlar:`,
-        editBrief: false,
+        title: 'Claude 3 denemede kurallara uyan bir metin yazamadı.',
+        body: `${nothingSaved} Son denemede şunlar kurallara uymuyordu:`,
+        primary: 'retry',
+        secondary: 'editBrief',
       }
     case 'llm_refused':
       return {
-        title: 'Claude bu brief için mesaj yazmayı reddetti',
+        title: 'Claude bu brief için mesaj yazmayı reddetti.',
         body: `${nothingSaved} Brief'i değiştirip yeniden deneyin.`,
-        editBrief: true,
+        primary: 'editBrief',
+        secondary: 'retry',
       }
     case 'llm_timeout':
       return {
-        title: 'Claude süresi içinde bitiremedi',
-        body: `Üretim süre sınırında durdu. ${nothingSaved} Yeniden deneyebilirsiniz.`,
-        editBrief: false,
+        title: 'Claude süresi içinde yanıt vermedi.',
+        body: `${nothingSaved} Yeniden deneyebilirsiniz.`,
+        primary: 'retry',
       }
     case 'llm_unavailable':
       return {
-        title: "Claude'a ulaşılamadı ya da yanıtı yarıda kesildi",
+        title: "Claude'a ulaşılamadı ya da yanıtı yarıda kesildi.",
         body: `${nothingSaved} Biraz sonra yeniden deneyin.`,
-        editBrief: false,
+        primary: 'retry',
       }
     case 'broken':
       return {
-        title: 'Bağlantı koptu',
-        body: `Üretim durduruldu. ${nothingSaved} Yeniden üretebilirsiniz.`,
-        editBrief: false,
+        title: 'Bağlantı koptu.',
+        body: `Mesajlar yarıda kaldı. ${nothingSaved} Yeniden üretebilirsiniz.`,
+        primary: 'retry',
       }
     case 'sms_budget_too_small':
       return {
-        title: "SMS'te metne yer kalmıyor",
+        title: "SMS'te metne yer kalmıyor.",
         body: `${message} En uzun isim, bağlantı ve yasal metin 160 karakterin çoğunu kullanıyor. Claude'a istek gönderilmedi.`,
-        editBrief: true,
-        noRetry: true,
+        primary: 'editBrief',
       }
     case 'brief_changed':
       return {
-        title: 'Brief bu sırada değişti',
+        title: 'Brief bu sırada değişti.',
         body: `${nothingSaved} Yeni brief'in kitlesi henüz çıkarılmadı; güncel durumu yükleyin.`,
-        editBrief: false,
-        reload: true,
+        primary: 'reload',
       }
     case 'audience_blocked':
       return {
-        title: 'Önce kullanılabilir bir kitle gerekli',
+        title: 'Önce kullanılabilir bir kitle gerekli.',
         body: message,
-        editBrief: true,
-        noRetry: true,
+        primary: 'editBrief',
       }
     case 'audience_required':
       // The audience was cleared elsewhere: the campaign as it is now leads to that step.
       return {
-        title: 'Önce kitleyi çıkarın',
+        title: 'Önce kitleyi çıkarın.',
         body: 'Kampanyanın kullanılabilir bir kitlesi yok. Güncel durumu yükleyip kitle adımına geçin.',
-        editBrief: false,
-        reload: true,
+        primary: 'reload',
       }
     case 'campaign_approved':
       return {
-        title: 'Kampanya onaylanmış',
+        title: 'Kampanya onaylanmış.',
         body: 'Onaylanmış bir kampanyanın mesajları değiştirilemez.',
-        editBrief: false,
+        primary: 'reload',
       }
     case 'network':
       return {
-        title: 'Sunucuya ulaşılamadı',
+        title: 'Sunucuya ulaşılamadı.',
         body: `${nothingSaved} Bağlantıyı kontrol edip yeniden deneyin.`,
-        editBrief: false,
+        primary: 'retry',
       }
     default:
       return {
-        title: 'Beklenmeyen bir hata oluştu',
+        title: 'Beklenmeyen bir hata oluştu.',
         body: `${nothingSaved} Yeniden deneyebilirsiniz.`,
-        editBrief: false,
+        primary: 'retry',
       }
   }
 }
@@ -300,25 +293,97 @@ function failure(code: FailureCode, message: string): Failure {
 const fail = computed(() => {
   const s = state.value
   return s.kind === 'failed' && s.code !== 'canceled'
-    ? { ...failure(s.code, s.message), problems: s.problems }
+    ? { ...failure(s.code, s.message), problems: problemSentences(s.problems) }
     : null
 })
 
-function problemLabel(p: FieldProblem): string {
-  return p.field in LABELS ? `${LABELS[p.field as ContentField]}: ${p.message}` : p.message
+const ACTION_LABELS: Record<Action, string> = {
+  retry: 'Yeniden üret',
+  editBrief: "Brief'i düzenle",
+  reload: 'Güncel durumu yükle',
 }
 
-const previews = computed(() => {
+function act(action: Action) {
+  if (action === 'retry') {
+    void generate()
+  } else if (action === 'editBrief') {
+    emit('editBrief')
+  } else {
+    emit('reload')
+  }
+}
+
+// The messages as the customer gets them, with the longest name of the audience.
+const preview = computed(() => {
+  const t = texts.value
+  const rc = renderContext.value
+  if (!t || !rc) {
+    return null
+  }
+  const partial = running.value
+  return {
+    sms: segments('sms.body', t['sms.body'], rc, partial),
+    subject: segments('email.subject', t['email.subject'], rc, partial),
+    email: segments('email.body', t['email.body'], rc, partial),
+  }
+})
+
+// Whose name the messages show: the longest one in the audience, which every count on
+// the screen is made with, or the greeting for those without a name when it is longer.
+const recipient = computed(() => {
+  const rc = renderContext.value
+  if (!rc) {
+    return ''
+  }
+  const name = worstName(rc)
+  return runeCount(rc.longest_name) >= runeCount(rc.fallback)
+    ? `Örnek alıcı: ${name}, kitledeki en uzun isim.`
+    : `Örnek alıcı: adı kayıtlı olmayan bir kişi, "${name}" diye hitap edilir.`
+})
+
+// How the SMS goes out and why, from the copy that passed the checks (FR-CNT-10). While
+// Claude writes, the count would change with every word, so it waits for the result.
+const sms = computed(() => {
   const t = texts.value
   const rc = renderContext.value
   if (!t || !rc || !validated.value) {
     return null
   }
+  const p = countSMS(rendered('sms.body', t['sms.body'], rc))
+  const length = worstLength('sms.body', t['sms.body'], rc)
+  const why =
+    p.parts <= 1
+      ? ''
+      : p.encoding === 'gsm7_turkish'
+        ? "ç, ğ, ı ve ş gibi harfler SMS'te iki karakter yer tuttuğu için metin tek SMS'e sığmıyor."
+        : p.encoding === 'gsm7'
+          ? "€ ve köşeli ayraç gibi bazı işaretler SMS'te iki karakter yer tuttuğu için metin tek SMS'e sığmıyor."
+          : "Metinde SMS'in desteklemediği bir karakter olduğu için her SMS'e en fazla 70 karakter sığıyor."
   return {
-    name: worstName(rc),
-    sms: rendered('sms.body', t['sms.body'], rc),
-    email: `${rendered('email.subject', t['email.subject'], rc)}\n\n${rendered('email.body', t['email.body'], rc)}`,
+    parts: p.parts,
+    sentence: `${number.format(p.parts)} SMS olarak gidecek.`,
+    length: `En uzun isimle ${number.format(length)} karakter, sınır ${number.format(LIMITS['sms.body'])}.`,
+    why,
   }
+})
+
+const email = computed(() => {
+  const t = texts.value
+  const rc = renderContext.value
+  if (!t || !rc || !validated.value) {
+    return null
+  }
+  const subject = worstLength('email.subject', t['email.subject'], rc)
+  const body = worstLength('email.body', t['email.body'], rc)
+  return {
+    subject: `Konu en uzun isimle ${number.format(subject)} karakter, sınır ${number.format(LIMITS['email.subject'])}.`,
+    body: `Metin, bağlantı ve yasal metinle ${number.format(body)} karakter, sınır ${number.format(LIMITS['email.body'])}.`,
+  }
+})
+
+const attemptsNote = computed(() => {
+  const s = state.value
+  return s.kind === 'validated' ? `${s.attempts}. denemede, kaydedildi.` : 'Kaydedildi.'
 })
 </script>
 
@@ -326,37 +391,40 @@ const previews = computed(() => {
   <div class="content-editor">
     <p class="visually-hidden" aria-live="polite">{{ announcement }}</p>
 
-    <div v-if="state.kind === 'running'" class="content-status">
-      <UiStatus tone="info">Doğrulanıyor</UiStatus>
-      <span class="t-sm t-num t-muted">{{ progress }}</span>
-    </div>
-    <div v-else-if="validated" class="content-status">
-      <UiStatus tone="success">Doğrulandı</UiStatus>
-      <span v-if="state.kind === 'validated'" class="t-sm t-muted"
-        >{{ state.attempts }}. denemede doğrulandı.</span
-      >
-      <span v-else class="t-sm t-muted">Kayıtlı mesajlar.</span>
+    <div v-if="running || validated" class="content-status">
+      <template v-if="running">
+        <UiStatus tone="info">{{ statusLabel }}</UiStatus>
+        <span class="t-sm t-num t-muted">{{ progress }}</span>
+      </template>
+      <template v-else>
+        <UiStatus tone="success">Kontrolden geçti</UiStatus>
+        <span class="t-sm t-muted">{{ attemptsNote }}</span>
+      </template>
     </div>
 
     <p v-if="loading" class="t-sm t-muted">Kayıtlı mesajlar yükleniyor…</p>
     <p v-else-if="state.kind === 'idle' && !texts" class="t-body t-muted content-intro">
-      Claude brief'e ve kitleye göre bir SMS ve bir e-posta yazar. Metinler alan alan akar; backend
-      doğrulamadan onaya geçilemez.
+      Claude brief'e ve kitleye göre bir SMS ve bir e-posta yazar. Mesajlar kurallara uygunluk için
+      kontrol edilir; kontrolden geçmeden onaya geçilemez. Bu en fazla
+      {{ formatLimit(stageSeconds) }} sürer.
     </p>
     <p v-if="state.kind === 'failed' && state.code === 'canceled'" class="t-sm t-muted">
-      Üretim durduruldu. Kaydedilen içerik yok.
+      Durduruldu. Hiçbir şey kaydedilmedi.
     </p>
 
     <UiBanner v-if="fail" tone="danger" :title="fail.title">
       <p>{{ fail.body }}</p>
-      <ul v-if="fail.problems.length > 0" class="content-problems">
-        <li v-for="(p, i) in fail.problems" :key="i">{{ problemLabel(p) }}</li>
+      <ul v-if="fail.problems.length > 0">
+        <li v-for="(p, i) in fail.problems" :key="i">{{ p }}</li>
       </ul>
+      <p v-if="fail.problems.length > 0">
+        Yeniden üretebilir ya da brief'i sadeleştirip yeniden deneyebilirsiniz.
+      </p>
     </UiBanner>
     <UiBanner
       v-if="state.kind === 'superseded'"
       tone="info"
-      title="Bu üretimin yerini daha yeni bir üretim aldı"
+      title="Mesajlar başka bir yerde yeniden üretildi."
     >
       <p v-if="loading">Kampanyanın güncel durumu yükleniyor.</p>
       <p v-else-if="stored?.content">Kampanyanın kayıtlı mesajları gösteriliyor.</p>
@@ -366,67 +434,75 @@ const previews = computed(() => {
       </p>
     </UiBanner>
 
-    <div v-if="texts" class="content-fields">
-      <section
-        v-for="field in CONTENT_FIELDS"
-        :key="field"
-        class="content-field"
-        :aria-label="LABELS[field]"
-      >
-        <div class="content-field-head">
-          <h3 class="t-label">{{ LABELS[field] }}</h3>
-          <UiCounter
-            v-if="renderContext"
-            :value="worstLength(field, texts[field], renderContext)"
-            :limit="LIMITS[field]"
-          />
-        </div>
-        <p
-          class="content-field-text t-body"
-          :class="{ 'content-field-text--invalid': problemsByField[field] }"
-        >
-          {{ texts[field] }}
-        </p>
-        <p
-          v-if="field === 'sms.body' && smsParts"
-          class="content-field-note t-sm t-muted t-num"
-          data-testid="sms-parts"
-        >
-          {{ smsParts }}
-        </p>
-        <ul v-if="problemsByField[field]" class="content-field-problems t-sm">
-          <li v-for="(p, i) in problemsByField[field]" :key="i">{{ p.message }}</li>
-        </ul>
-      </section>
-      <ul v-if="problemsByField['']" class="content-field-problems t-sm">
-        <li v-for="(p, i) in problemsByField['']" :key="i">{{ p.message }}</li>
-      </ul>
-      <p v-if="renderContext" class="t-sm t-muted">
-        Sayaçlar en uzun isimle ({{ worstName(renderContext) }}), bağlantı ve yasal metinle sayar.
+    <template v-if="preview">
+      <p class="t-sm t-muted content-legend">
+        {{ recipient }} Altı çizili yerler kişiye göre değişir, gri metin otomatik eklenir.
       </p>
-    </div>
 
-    <div v-if="previews" class="content-previews">
-      <ContentPreview :label="`SMS, ${previews.name} adına`" :text="previews.sms" />
-      <ContentPreview :label="`E-posta, ${previews.name} adına`" :text="previews.email" />
-    </div>
+      <section class="content-message" aria-label="SMS">
+        <div class="content-message-head">
+          <h2 class="t-h2">SMS</h2>
+          <p
+            v-if="sms"
+            class="t-sm t-num"
+            :class="sms.parts > 1 ? 'content-cost' : 't-muted'"
+            data-testid="sms-parts"
+          >
+            {{ sms.sentence }}
+          </p>
+        </div>
+        <ContentPreview :body="preview.sms" :dimmed="rejected" />
+        <UiDetails v-if="sms">
+          <p class="t-num">{{ sms.length }}</p>
+          <p v-if="sms.why">{{ sms.why }} Daha kısa isimli kişilere daha az SMS gidebilir.</p>
+          <p>Bağlantı ve yasal metin otomatik eklenir ve sayıma dahildir.</p>
+        </UiDetails>
+      </section>
+
+      <section class="content-message" aria-label="E-posta">
+        <div class="content-message-head">
+          <h2 class="t-h2">E-posta</h2>
+        </div>
+        <ContentPreview
+          :subject="preview.subject"
+          :body="preview.email"
+          :dimmed="rejected"
+          :reserve="running"
+        />
+        <UiDetails v-if="email">
+          <p class="t-num">{{ email.subject }}</p>
+          <p class="t-num">{{ email.body }}</p>
+        </UiDetails>
+      </section>
+
+      <UiDetails v-if="validated" summary="Neler kontrol edildi?">
+        <ul class="content-checks">
+          <li>Karakter sınırları, en uzun isim, bağlantı ve yasal metin dahil.</li>
+          <li>Brief'te olmayan bir oran, tutar ya da tarih yazılmadığı.</li>
+          <li>Kendi yazdığı bir bağlantı ya da adres olmadığı; bağlantıyı uygulama ekler.</li>
+          <li>SMS sayısını artıran karakterler (emoji, şapkalı harf) olmadığı.</li>
+          <li>İsmin yalnızca hitap olarak kullanıldığı.</li>
+        </ul>
+      </UiDetails>
+    </template>
 
     <div class="content-actions">
-      <UiButton v-if="state.kind === 'running'" variant="ghost" @click="cancel">İptal</UiButton>
-      <template v-else-if="fail?.editBrief">
-        <UiButton variant="primary" @click="emit('editBrief')">Brief'i düzenle</UiButton>
-        <UiButton v-if="!fail.noRetry" icon="refresh-cw" @click="generate">Yeniden üret</UiButton>
+      <UiButton v-if="running" @click="cancel">İptal</UiButton>
+      <template v-else-if="fail">
+        <UiButton variant="primary" @click="act(fail.primary)">{{
+          ACTION_LABELS[fail.primary]
+        }}</UiButton>
+        <UiButton v-if="fail.secondary" @click="act(fail.secondary)">{{
+          ACTION_LABELS[fail.secondary]
+        }}</UiButton>
       </template>
-      <UiButton v-else-if="fail?.reload" variant="primary" @click="emit('reload')"
-        >Güncel durumu yükle</UiButton
-      >
-      <UiButton v-else-if="!validated && !loading" variant="primary" @click="generate">{{
+      <template v-else-if="validated">
+        <UiButton variant="primary" @click="emit('approve')">Onaya geç</UiButton>
+        <UiButton icon="refresh-cw" @click="generate">Yeniden üret</UiButton>
+      </template>
+      <UiButton v-else-if="!loading" variant="primary" @click="generate">{{
         state.kind === 'idle' ? 'Mesajları üret' : 'Yeniden üret'
       }}</UiButton>
-      <UiButton v-else-if="validated" icon="refresh-cw" @click="generate">Yeniden üret</UiButton>
-      <UiButton variant="primary" :disabled="!validated" @click="emit('approve')"
-        >Onaya geç</UiButton
-      >
     </div>
   </div>
 </template>
@@ -434,80 +510,45 @@ const previews = computed(() => {
 <style scoped>
 .content-editor {
   display: grid;
-  gap: var(--space-6);
+  gap: var(--space-8);
 }
 
 .content-status {
   align-items: baseline;
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3);
+  gap: var(--space-1) var(--space-3);
 }
 
-.content-intro {
+.content-intro,
+.content-legend {
   max-width: var(--measure);
 }
 
-.content-fields {
-  display: grid;
-  gap: var(--space-6);
-}
-
-.content-field {
+.content-message {
   display: grid;
   gap: var(--space-2);
 }
 
-.content-field-head {
+.content-message-head {
   align-items: baseline;
   display: flex;
-  gap: var(--space-4);
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
   justify-content: space-between;
   max-width: var(--measure);
 }
 
-.content-field-head h3 {
-  margin: 0;
+.content-cost {
+  color: var(--text);
+  font-weight: var(--font-weight-medium);
 }
 
-.content-field-text {
-  background: var(--surface);
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-md);
-  margin: 0;
-  max-width: var(--measure);
-  min-height: var(--control-height);
-  overflow-wrap: anywhere;
-  padding: var(--space-3);
-  white-space: pre-wrap;
-}
-
-.content-field-text--invalid {
-  border-color: var(--danger);
-}
-
-.content-field-note {
-  margin: 0;
-  max-width: var(--measure);
-}
-
-.content-field-problems,
-.content-problems {
-  color: var(--danger);
+.content-checks {
   display: grid;
   gap: var(--space-1);
   margin: 0;
-  max-width: var(--measure);
   padding-left: var(--space-6);
-}
-
-.content-problems {
-  color: inherit;
-}
-
-.content-previews {
-  display: grid;
-  gap: var(--space-6);
 }
 
 .content-actions {

@@ -70,8 +70,8 @@ it('AudiencePanel shows unsupported criteria and supported fields', async () => 
   await flushPromises()
 
   const banner = wrapper.get('[role="alert"]')
-  expect(banner.text()).toContain("Brief'in bir kısmı kitle kuralına çevrilemedi")
-  expect(banner.findAll('li').map((li) => li.text())).toEqual(['gelir düzeyi', 'cinsiyet'])
+  expect(banner.text()).toContain("Brief'in bir kısmı kitleye çevrilemedi.")
+  expect(banner.findAll('li').map((li) => li.text())).toEqual(['Gelir düzeyi', 'Cinsiyet'])
   const fields = wrapper.findAll('.audience-catalog dt').map((dt) => dt.text())
   expect(fields).toEqual(['Şehir', 'Yaş'])
   expect(wrapper.text()).toContain('Bir şehir ya da en fazla 20 şehirden biri')
@@ -101,29 +101,29 @@ it('AudiencePanel shows elapsed time and cancels the request', async () => {
     '/api/campaigns/c1/audience',
     expect.objectContaining({ method: 'POST' }),
   )
-  expect(wrapper.text()).toContain('Claude kuralı çıkarıyor')
-  expect(wrapper.text()).toContain('0:00 / 3:00')
+  expect(wrapper.text()).toContain('Claude kitleyi çıkarıyor')
+  // The elapsed time and the limit in words, not as a clock (ui-taste).
+  expect(wrapper.get('.audience-running').text()).toContain('0 sn · en fazla 3 dakika')
 
   await vi.advanceTimersByTimeAsync(72_000)
-  expect(wrapper.text()).toContain('1:12 / 3:00')
   // The live region says the state once; the timer, which changes every second, stays
   // out of it, so a screen reader does not read the time every second.
   const live = wrapper.get('[aria-live="polite"]')
-  expect(live.text()).toBe('Claude kuralı çıkarıyor.')
-  expect(live.text()).not.toContain('/ 3:00')
-  expect(wrapper.get('.audience-running').text()).toContain('1:12 / 3:00')
+  expect(live.text()).toBe('Claude kitleyi çıkarıyor.')
+  expect(live.text()).not.toContain('sn')
+  expect(wrapper.get('.audience-running').text()).toContain('1 dk 12 sn · en fazla 3 dakika')
 
   await button(wrapper, 'İptal').trigger('click')
   await flushPromises()
   expect(signal?.aborted).toBe(true)
-  expect(wrapper.text()).toContain('İptal edildi. Kampanya olduğu gibi kaldı.')
-  expect(live.text()).toBe('İptal edildi. Kampanya olduğu gibi kaldı.')
+  expect(wrapper.text()).toContain('Durduruldu. Kampanya olduğu gibi kaldı.')
+  expect(live.text()).toBe('Durduruldu. Kampanya olduğu gibi kaldı.')
   expect(button(wrapper, 'Kitleyi çıkar').exists()).toBe(true)
   expect(mounted?.emitted('updated')).toBeUndefined()
 })
 
 // Covers: FR-AUD-11
-it('AudiencePanel shows the attempt count as a note', async () => {
+it('AudiencePanel shows the attempt count under its details', async () => {
   const preview: Preview = {
     campaign,
     attempts: 2,
@@ -151,7 +151,12 @@ it('AudiencePanel shows the attempt count as a note', async () => {
   await button(wrapper, 'Kitleyi çıkar').trigger('click')
   await flushPromises()
 
-  expect(wrapper.text()).toContain('2. denemede doğrulandı.')
+  // The attempt and the time window are kept, as secondary information (ui-taste).
+  const details = wrapper.get('details')
+  expect(details.attributes('open')).toBeUndefined()
+  expect(details.get('summary').text()).toBe('Ayrıntılar')
+  expect(details.text()).toContain("Claude'un kuralı 2. denemede kontrolden geçti.")
+  expect(details.text()).toContain('Son 30 gün: 30 Ekim 2026 12:00 ile 29 Kasım 2026 12:00 arası.')
   // The sentence leads, then the conditions, then the counts in tr-TR with their condition.
   expect(wrapper.get('.t-lead').text()).toBe(preview.description?.sentence)
   expect(wrapper.findAll('.audience-conditions li').map((li) => li.text())).toEqual(
@@ -162,9 +167,18 @@ it('AudiencePanel shows the attempt count as a note', async () => {
   expect(figures[0]).toContain('1.246')
   expect(figures[0]).toContain('izinli, telefonu kayıtlı')
   expect(figures[1]).toContain('286')
-  expect(wrapper.text()).toContain('Onayda yeniden sayılır.')
-  expect(wrapper.text()).toContain('(Europe/Istanbul)')
-  expect(button(wrapper, 'Kitleyi yeniden çıkar').exists()).toBe(true)
+  expect(wrapper.text()).toContain(
+    '29 Kasım 2026 12:00 itibarıyla sayıldı. Onayda yeniden sayılır.',
+  )
+  // A time zone id is ours, not the marketer's.
+  expect(wrapper.text()).not.toContain('Europe/Istanbul')
+  // The primary action first, in one row with the secondary.
+  expect(wrapper.findAll('.audience-actions button').map((b) => b.text())).toEqual([
+    'Mesajlara geç',
+    'Kitleyi yeniden çıkar',
+  ])
+  await button(wrapper, 'Mesajlara geç').trigger('click')
+  expect(mounted?.emitted('next')).toHaveLength(1)
 })
 
 // Covers: FR-AUD-11
@@ -176,7 +190,7 @@ it('AudiencePanel shows a controlled API error and keeps the campaign draft', as
         jsonResponse(
           {
             code: 'generation_failed',
-            message: 'Claude 3 denemede geçerli bir kural üretemedi.',
+            message: 'Claude 3 denemede kurallara uyan bir kitle çıkaramadı.',
             details: { attempts: 3 },
           },
           422,
@@ -188,7 +202,7 @@ it('AudiencePanel shows a controlled API error and keeps the campaign draft', as
   await button(wrapper, 'Kitleyi çıkar').trigger('click')
   await flushPromises()
   expect(wrapper.get('[role="alert"]').text()).toContain(
-    'Claude 3 denemede geçerli bir kural üretemedi.',
+    'Claude 3 denemede kurallara uyan bir kitle çıkaramadı.',
   )
   expect(button(wrapper, 'Kitleyi yeniden çıkar').exists()).toBe(true)
 })
@@ -219,6 +233,6 @@ it('AudiencePanel shows the stored rule after a reload', async () => {
   expect(mounted.get('.t-lead').text()).toBe("İstanbul'daki kullanıcılar.")
   expect(mounted.text()).toContain('246')
   expect(mounted.text()).toContain('Kayıtlı kural, şimdi yeniden sayıldı.')
-  expect(mounted.text()).not.toContain('denemede doğrulandı')
+  expect(mounted.text()).not.toContain('denemede kontrolden geçti')
   expect(button(mounted, 'Kitleyi yeniden çıkar').exists()).toBe(true)
 })

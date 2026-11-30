@@ -26,7 +26,7 @@ function time(iso: string, zone: string) {
 <template>
   <div class="audience-summary">
     <template v-if="preview?.description && preview.counts">
-      <p class="t-body">{{ preview.description.sentence }}</p>
+      <p class="t-sm audience-summary-sentence">{{ preview.description.sentence }}</p>
       <p class="t-sm t-muted t-num">
         İzinli ve iletişim bilgisi kayıtlı: SMS {{ counts.format(preview.counts.sms) }} kişi,
         e-posta {{ counts.format(preview.counts.email) }} kişi<template v-if="preview.as_of"
@@ -47,5 +47,17 @@ function time(iso: string, zone: string) {
 
 .audience-summary p {
   margin: 0;
+}
+
+/* On a phone the summary stays short, so the work starts on the first screen (D-11);
+   the whole sentence is in the audience step, one "Düzenle" away. */
+@media (max-width: 40rem) {
+  .audience-summary-sentence {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
 }
 </style>

@@ -4,6 +4,11 @@
 // audience summary, in a narrow reference column on the left, so the marketer can check
 // the copy against them; the current step's work on the right. The steps on top are
 // progress, not tabs (Tezgah): what is done is checked, what comes later is closed.
+//
+// The page title names the step, above both columns. The reference column recedes
+// (small muted labels, text at the small size), so the work column carries the page;
+// on a phone it is compact, the brief in two lines, so the work starts on the first
+// screen (ui-taste "Hierarchy, spacing and alignment").
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
@@ -29,8 +34,8 @@ const { id } = defineProps<{ id?: string }>()
 const router = useRouter()
 
 const campaign = shallowRef<Campaign | null>(null)
-// The step on the right: the audience until it is ready, then the content; the reference
-// column's "Değiştir" goes back to the audience. Approval comes in slice 4.
+// The step on the right: the audience until it is ready, then the messages; the
+// reference column's "Düzenle" goes back to the audience. Approval comes in slice 4.
 const step = shallowRef<'audience' | 'content' | 'approval'>('audience')
 // Bumped by every audience run, so the content step starts over for a new audience.
 const audienceRun = shallowRef(0)
@@ -39,12 +44,16 @@ const editing = shallowRef(false)
 const draft = shallowRef('')
 const saveError = shallowRef('')
 const saving = shallowRef(false)
+// On a phone the brief shows two lines until the marketer opens it.
+const briefOpen = shallowRef(false)
 // One key per form, so a double submit or a retry makes one campaign (A-37).
 let idempotencyKey = newIdempotencyKey()
 // Another text is another submission: a new key, so an answer lost after a create can
-// never pin later, edited briefs to idempotency_key_reused.
+// never pin later, edited briefs to idempotency_key_reused. An error about the old text
+// goes with it, so a corrected brief never sits under a stale message.
 watch(draft, () => {
   idempotencyKey = newIdempotencyKey()
+  saveError.value = ''
 })
 
 let loading: AbortController | undefined
@@ -74,13 +83,17 @@ watch(
 )
 onScopeDispose(() => loading?.abort())
 
+const number = new Intl.NumberFormat('tr-TR')
 const runes = computed(() => runeCount(draft.value.trim()))
-const briefInvalid = computed(() => runes.value === 0 || runes.value > MAX_BRIEF_RUNES)
 
 async function save() {
   saveError.value = ''
-  if (briefInvalid.value) {
-    saveError.value = `Brief 1 ile ${MAX_BRIEF_RUNES} karakter arasında olmalı.`
+  if (runes.value === 0) {
+    saveError.value = "Brief'i yazın."
+    return
+  }
+  if (runes.value > MAX_BRIEF_RUNES) {
+    saveError.value = `Brief en fazla ${number.format(MAX_BRIEF_RUNES)} karakter olabilir.`
     return
   }
   saving.value = true
@@ -121,6 +134,29 @@ async function reload() {
   }
 }
 
+const STEP_TITLES = { audience: 'Kitle', content: 'Mesajlar', approval: 'Onay' } as const
+
+const title = computed(() => {
+  if (!id) {
+    return 'Yeni kampanya'
+  }
+  if (editing.value) {
+    return 'Brief'
+  }
+  return campaign.value ? STEP_TITLES[step.value] : 'Kampanya'
+})
+
+// What saving an edited brief deletes, said before the button (ui-taste "Writing for
+// the marketer"): nothing for a draft, the audience, and from the content step on the
+// messages too.
+const editLoss = computed(() => {
+  const c = campaign.value
+  if (!c || c.status === 'draft') {
+    return ''
+  }
+  return c.content ? 'Kaydederseniz kitle ve mesajlar silinir.' : 'Kaydederseniz kitle silinir.'
+})
+
 const steps = computed<Step[]>(() => {
   const c = campaign.value
   const open = c !== null && !editing.value
@@ -129,21 +165,27 @@ const steps = computed<Step[]>(() => {
   const at = (s: typeof step.value) => open && step.value === s
   return [
     { name: 'Brief', state: open ? 'done' : 'current' },
-    { name: 'Kitle', state: at('audience') ? 'current' : audienceDone ? 'done' : 'upcoming' },
     {
-      name: 'İçerik',
+      name: 'Kitle',
+      state: at('audience') ? 'current' : audienceDone && !editing.value ? 'done' : 'upcoming',
+    },
+    {
+      name: 'Mesajlar',
       state: at('content') ? 'current' : contentDone && at('approval') ? 'done' : 'upcoming',
     },
     { name: 'Onay', state: at('approval') ? 'current' : 'upcoming' },
     { name: 'Gönderim', state: 'upcoming' },
   ]
 })
+
+// The brief is long enough to need "Tamamını göster" in two lines on a phone.
+const longBrief = computed(() => runeCount(campaign.value?.brief ?? '') > 90)
 </script>
 
 <template>
   <div class="campaign-view">
     <UiSteps :steps="steps" />
-    <h1 class="t-h1">{{ id ? 'Kampanya' : 'Yeni kampanya' }}</h1>
+    <h1 class="t-h1">{{ title }}</h1>
 
     <UiBanner v-if="loadError" tone="danger" :title="loadError">
       <p><RouterLink to="/">Yeni bir kampanya başlatın.</RouterLink></p>
@@ -153,16 +195,16 @@ const steps = computed<Step[]>(() => {
       <UiField
         v-model="draft"
         label="Kampanya brief'i"
-        hint="Kimlere, hangi kanaldan, ne söylemek istediğinizi yazın. Kitleyi bir sonraki adımda Claude çıkarır."
+        hint="Kimlere, hangi kanaldan, ne söylemek istediğinizi yazın. Örnek: Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder."
         :error="saveError"
         multiline
         :rows="6"
       >
-        <template #meta>{{ runes }} / {{ MAX_BRIEF_RUNES }}</template>
+        <template #meta>{{ number.format(runes) }} / {{ number.format(MAX_BRIEF_RUNES) }}</template>
       </UiField>
-      <p v-if="campaign" class="t-sm t-muted">
-        Brief değişince kitle kuralı ve mesajlar silinir, kampanya taslağa döner.
-      </p>
+      <UiBanner v-if="editLoss" tone="warning" :title="editLoss">
+        <p>Kampanya taslağa döner; kitleyi ve mesajları yeniden çıkarmanız gerekir.</p>
+      </UiBanner>
       <div class="campaign-actions">
         <UiButton type="submit" variant="primary" :disabled="saving">
           {{ campaign ? "Brief'i kaydet" : 'Kaydet ve kitleye geç' }}
@@ -173,15 +215,29 @@ const steps = computed<Step[]>(() => {
 
     <div v-else-if="campaign" class="campaign-layout">
       <aside class="campaign-reference" aria-label="Brief ve kitle">
-        <UiSection title="Brief">
+        <UiSection title="Brief" quiet>
           <template #actions>
-            <UiButton variant="ghost" @click="startEditing">Düzenle</UiButton>
+            <UiButton variant="link" @click="startEditing">Düzenle</UiButton>
           </template>
-          <p class="t-body campaign-brief">{{ campaign.brief }}</p>
+          <!-- v-text, not an interpolation on its own line: the paragraph keeps the
+               brief's line breaks, and would keep the template's indentation too. -->
+          <p
+            class="t-sm campaign-brief"
+            :class="{ 'campaign-brief--clamped': longBrief && !briefOpen }"
+            v-text="campaign.brief"
+          />
+          <UiButton
+            v-if="longBrief"
+            variant="link"
+            class="campaign-brief-toggle t-sm"
+            :aria-expanded="briefOpen ? 'true' : 'false'"
+            @click="briefOpen = !briefOpen"
+            >{{ briefOpen ? 'Daha az göster' : 'Tamamını göster' }}</UiButton
+          >
         </UiSection>
-        <UiSection v-if="step !== 'audience' && campaign.status !== 'draft'" title="Kitle">
+        <UiSection v-if="step !== 'audience' && campaign.status !== 'draft'" title="Kitle" quiet>
           <template #actions>
-            <UiButton variant="ghost" @click="step = 'audience'">Değiştir</UiButton>
+            <UiButton variant="link" @click="step = 'audience'">Düzenle</UiButton>
           </template>
           <AudienceSummary
             :key="`${campaign.brief_revision}-${audienceRun}`"
@@ -191,39 +247,35 @@ const steps = computed<Step[]>(() => {
       </aside>
 
       <div class="campaign-work">
-        <UiSection v-if="step === 'audience'" title="Kitle">
-          <AudiencePanel
-            :key="campaign.brief_revision"
-            :campaign-id="campaign.id"
-            :stage-seconds="campaign.audience_stage_seconds"
-            :has-rule="campaign.rule !== null"
-            @updated="(c) => ((campaign = c), audienceRun++)"
-            @edit-brief="startEditing"
-          />
-          <div v-if="campaign.status !== 'draft'" class="campaign-actions">
-            <UiButton variant="primary" @click="step = 'content'">Mesajlara geç</UiButton>
-          </div>
-        </UiSection>
-        <UiSection v-else-if="step === 'content'" title="Mesajlar">
-          <ContentEditor
-            :key="`${campaign.brief_revision}-${audienceRun}`"
-            :campaign-id="campaign.id"
-            :stage-seconds="campaign.audience_stage_seconds"
-            :has-content="campaign.content !== null"
-            @updated="campaign = $event"
-            @edit-brief="startEditing"
-            @reload="reload"
-            @approve="step = 'approval'"
-          />
-        </UiSection>
-        <UiSection v-else title="Onay">
-          <p class="t-body campaign-brief">
-            Mesajlar doğrulandı ve kaydedildi. Onay adımı bir sonraki sürümde eklenecek.
+        <AudiencePanel
+          v-if="step === 'audience'"
+          :key="campaign.brief_revision"
+          :campaign-id="campaign.id"
+          :stage-seconds="campaign.audience_stage_seconds"
+          :has-rule="campaign.rule !== null"
+          @updated="(c) => ((campaign = c), audienceRun++)"
+          @edit-brief="startEditing"
+          @next="step = 'content'"
+        />
+        <ContentEditor
+          v-else-if="step === 'content'"
+          :key="`${campaign.brief_revision}-${audienceRun}`"
+          :campaign-id="campaign.id"
+          :stage-seconds="campaign.audience_stage_seconds"
+          :has-content="campaign.content !== null"
+          @updated="campaign = $event"
+          @edit-brief="startEditing"
+          @reload="reload"
+          @approve="step = 'approval'"
+        />
+        <template v-else>
+          <p class="t-body campaign-note">
+            Mesajlar kontrolden geçti ve kaydedildi. Onay adımı henüz hazır değil.
           </p>
           <div class="campaign-actions">
             <UiButton @click="step = 'content'">Mesajlara dön</UiButton>
           </div>
-        </UiSection>
+        </template>
       </div>
     </div>
 
@@ -239,13 +291,17 @@ const steps = computed<Step[]>(() => {
 
 .campaign-brief-form {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--space-6);
   max-width: var(--measure);
 }
 
 .campaign-brief {
   max-width: var(--measure);
   white-space: pre-wrap;
+}
+
+.campaign-note {
+  max-width: var(--measure);
 }
 
 /* One third for the reference, two for the work (D-11). The reference stays in view
@@ -272,6 +328,11 @@ const steps = computed<Step[]>(() => {
   min-width: 0;
 }
 
+.campaign-brief-toggle {
+  display: none;
+  justify-self: start;
+}
+
 @media (max-width: 64rem) {
   .campaign-layout {
     gap: var(--space-8);
@@ -279,12 +340,30 @@ const steps = computed<Step[]>(() => {
   }
 
   .campaign-reference {
+    gap: var(--space-6);
+    max-height: none;
     position: static;
+  }
+}
+
+/* On a phone the reference is compact: the brief in two lines until it is opened. */
+@media (max-width: 40rem) {
+  .campaign-brief--clamped {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  .campaign-brief-toggle {
+    display: inline-flex;
   }
 }
 
 .campaign-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-3);
 }
 </style>

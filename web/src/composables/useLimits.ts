@@ -37,6 +37,51 @@ export function worstLength(field: ContentField, text: string, rc: RenderContext
   return runeCount(rendered(field, text, rc))
 }
 
+/** A piece of a rendered message: the text written, or what the app adds to it. */
+export interface Segment {
+  kind: 'text' | 'name' | 'link' | 'footer'
+  text: string
+}
+
+/**
+ * A field as the recipient with the worst-case name gets it, in pieces, so the screen
+ * can mark what the app adds (the name, the link, the legal footer) apart from what was
+ * written (ui-taste "Primary and secondary information"). Joined, the pieces are
+ * rendered(field, text, rc). While the text still streams, `partial` drops a trailing
+ * placeholder that is not complete yet ("{{first_na"), so it never flashes on screen.
+ */
+export function segments(
+  field: ContentField,
+  text: string,
+  rc: RenderContext,
+  partial = false,
+): Segment[] {
+  let source = text
+  if (partial) {
+    const open = source.lastIndexOf('{{')
+    if (open >= 0 && source.indexOf('}}', open) < 0) {
+      source = source.slice(0, open)
+    }
+  }
+  const link = field === 'sms.body' ? rc.sms_link : field === 'email.body' ? rc.email_link : ''
+  const out: Segment[] = []
+  for (const piece of source.split(/(\{\{first_name\}\}|\{\{campaign_url\}\})/)) {
+    if (piece === '{{first_name}}') {
+      out.push({ kind: 'name', text: worstName(rc) })
+    } else if (piece === '{{campaign_url}}') {
+      out.push({ kind: 'link', text: link })
+    } else if (piece !== '') {
+      out.push({ kind: 'text', text: piece })
+    }
+  }
+  const footer =
+    field === 'sms.body' ? rc.sms_footer : field === 'email.body' ? rc.email_footer : ''
+  if (footer !== '' && !partial) {
+    out.push({ kind: 'footer', text: footer })
+  }
+  return out
+}
+
 // SMS encoding and parts (FR-CNT-10), the same tables and rule as the backend's
 // internal/content/sms.go: the default GSM-7 alphabet, then the Turkish single shift
 // table, then UCS-2. Both are pinned by src/testdata/limits_vectors.json.

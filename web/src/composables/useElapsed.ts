@@ -30,9 +30,22 @@ export function useElapsed() {
   return { seconds, start, stop }
 }
 
-/** 75 -> "1:15". */
-export function formatDuration(totalSeconds: number): string {
+/** Elapsed time in words, short (ui-taste "Numbers, ranges, durations"): 12 -> "12 sn", 75 -> "1 dk 15 sn". */
+export function formatElapsed(totalSeconds: number): string {
   const m = Math.floor(totalSeconds / 60)
   const s = totalSeconds % 60
-  return `${m}:${String(s).padStart(2, '0')}`
+  if (m === 0) {
+    return `${s} sn`
+  }
+  return s === 0 ? `${m} dk` : `${m} dk ${s} sn`
+}
+
+/** A time limit in words: 180 -> "3 dakika", 90 -> "1 dakika 30 saniye", 45 -> "45 saniye". */
+export function formatLimit(totalSeconds: number): string {
+  const m = Math.floor(totalSeconds / 60)
+  const s = totalSeconds % 60
+  if (m === 0) {
+    return `${s} saniye`
+  }
+  return s === 0 ? `${m} dakika` : `${m} dakika ${s} saniye`
 }

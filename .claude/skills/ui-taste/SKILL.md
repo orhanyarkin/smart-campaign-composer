@@ -1,6 +1,6 @@
 ---
 name: ui-taste
-description: Visual rules and the design tokens of the Smart Campaign Composer web app (Vue 3, plain CSS, no UI library). Use before building, restyling or reviewing any view or component in web/, choosing a colour, type size, spacing, radius or motion, or judging a screenshot of the app. Covers the "Tezgah" direction the user chose, the token set that must match web/src/styles/tokens.css, the shared components, Vue motion, accessibility (NFR-A11Y-01), a don't list and a screenshot checklist.
+description: Visual and writing rules and the design tokens of the Smart Campaign Composer web app (Vue 3, plain CSS, no UI library). Use before building, restyling or reviewing any view or component in web/, writing any text the marketer reads (labels, statuses, errors, hints), choosing a colour, type size, spacing, radius or motion, or judging a screenshot of the app. Covers the "Tezgah" direction the user chose, writing for the marketer (one reader per text, no internal words, punctuation, one name per thing), primary and secondary information, hierarchy, spacing and alignment, the token set that must match web/src/styles/tokens.css, the shared components, Vue motion, accessibility (NFR-A11Y-01), a don't list, a screenshot checklist and the ux-reviewer step.
 ---
 
 # UI taste (project version, TOOL-08)
@@ -23,9 +23,15 @@ copy) is the main thing on the page; numbers support it and line up.
 2. Build the screen flat and correct first: hierarchy, alignment, every state (loading,
    empty, error, blocked).
 3. Add motion only where it explains a change.
-4. Take screenshots in both themes, 1440x900 and 390x844, from a throwaway Playwright
-   script run in the e2e image against `docker compose up` (never in `web/e2e`). Score them
-   against the checklist below and fix every fail in items 1-9.
+4. Take screenshots of every state (loading, running, empty, error, blocked, done) in
+   both themes, 1440x900 and 390x844, the phone at twice the pixel density so a 2 px
+   misalignment shows, from a throwaway Playwright script run in the e2e image against
+   `docker compose up` (never in `web/e2e`). Score them against the checklist below and
+   fix every fail in items 1-14.
+5. Write a manifest (one line per state: how it was reached, and its files) and give it
+   with the screenshots to the `ux-reviewer` agent (TOOL-11). Fix its findings or write
+   down why one stays. A finding marked "no rule yet" means this file needs a rule: add
+   it.
 
 ## The direction: "Tezgah" (the user's choice, D-11)
 - **Flow on top.** `UiSteps` shows the five steps as progress, not tabs: finished steps
@@ -33,7 +39,11 @@ copy) is the main thing on the page; numbers support it and line up.
 - **Two columns, the brief on the left.** From the audience step on, a narrow reference
   column on the left holds the brief (from the content step on, also a short audience
   summary); the wide column on the right holds the current step's work. The content
-  step stacks SMS above email. On a phone the columns stack, brief first (D-11).
+  step stacks SMS above email. On a phone the columns stack, brief first, but the
+  reference is compact: the brief in two lines with "Tamamını göster", the audience in
+  one, so the work starts on the first screen (D-11).
+- **The page title names the step.** The `h1` is the step ("Kitle", "Mesajlar"),
+  above both columns; the work column has no second heading that repeats it.
 - **No cards.** Space and hierarchy separate the parts; a hairline only where a list needs
   rows. The only framed things are inputs, buttons and a blocking `UiBanner`. One
   exception (the user's decision, slice 2): the box around the text that will be sent,
@@ -157,11 +167,14 @@ copy) is the main thing on the page; numbers support it and line up.
   `.t-muted`, `.t-num` (tabular figures), `.t-mono`. No uppercase overline labels.
 
 ## Components (`web/src/components/ui/`)
-`UiButton` (primary, secondary, ghost), `UiField` (label, hint, error, counter slot),
-`UiSection` (a titled region, no frame), `UiFigure` (a count row inside a `<dl>`),
-`UiStatus`, `UiBanner` (blocking messages only), `UiSteps`, `UiIcon` (lucide shapes copied
-into `icons.ts`, with their ISC notice), `ThemeToggle`. Views compose them and do not
-restyle them; a new need becomes a component here first.
+`UiButton` (primary, secondary, ghost, and link for a quiet action inside text or a
+reference label), `UiField` (label, hint, error, counter slot), `UiSection` (a titled
+region, no frame; `quiet` for the reference column), `UiFigure` (a count row inside a
+`<dl>`), `UiStatus`, `UiBanner` (blocking messages and warnings before a destructive
+action only), `UiDetails` ("Ayrıntılar": secondary information, closed by default),
+`UiSteps`, `UiIcon` (lucide shapes copied into `icons.ts`, with their ISC notice),
+`ThemeToggle`. Views compose them and do not restyle them; a new need becomes a
+component here first.
 
 ## Motion (Vue)
 - Use CSS transitions on `transform`, `opacity` and colour, with `--dur-*` and `--ease-*`.
@@ -189,16 +202,93 @@ restyle them; a new need becomes a component here first.
 - A coloured bar on the side of a callout.
 - Em dashes or en dashes in UI copy: use a comma, a period or "ile ... arası".
 - Filler labels and generic copy; animation with no reason.
+- Red for something the marketer does not have to fix.
+- The same text twice on one screen (a template and its preview, a heading and a title
+  that repeat each other).
 
 ## Data UI rules
 - Tabular figures on every number; numeric columns right-aligned.
 - Counts are formatted for tr-TR and carry their unit and their condition ("izinli,
   telefonu kayıtlı"), and say when they were counted.
 - Loading keeps the final layout; empty and blocked states say what will appear and the
-  one action that fills them.
+  one action that fills them. Text that streams in fills a box whose height is set from
+  the start, so nothing below it jumps.
+
+## Writing for the marketer
+Every word on the screen is read by the marketer: they know campaigns, customers, brand
+voice and what an SMS costs, not encodings, APIs or prompts (the user's rule after slice
+2, when a tester did not understand the screens).
+- **One reader per text.** Text written for someone else never reaches the screen: the
+  repair notes the backend sends the model, log text, error codes, field paths, time
+  zone ids. When the backend must tell both, it sends a code and the screen words it
+  (D-21). The model's own words never reach it either.
+- **Say what it means for them.** A number carries the meaning they care about: "2 SMS
+  olarak gidecek", not "2 SMS parçası: Türkçe GSM-7 ile 156 birim". A number that
+  looks fine but is not (152 of 160 characters, sent as two messages) is a lie; lead
+  with what it costs.
+- **No internal words** on screen, details included: backend, API, model, prompt,
+  JSON, validator, şablon, değişken, encoding names (GSM-7, Unicode, UCS-2), birim,
+  parça, "Deneme 1/3", "0:01 / 3:00", stage, token, a zone id such as
+  "Europe/Istanbul", or `{{first_name}}` anywhere but an edit field. "Claude" is fine:
+  the marketer knows the assistant by that name.
+- **Only what they can act on, as an error.** A problem the app fixes by itself, such
+  as Claude rewriting a rejected answer, is told as progress, in the info tone, never
+  in red. An error says what happened, whether anything was saved or sent, and the one
+  thing to do next.
+- **Sentences end with punctuation.** Every sentence ends with a period (or a question
+  mark): errors, warnings, hints, notes, banner titles and list items that are
+  sentences. Labels, headings, buttons, step names, status labels (`UiStatus`:
+  "Kontrolden geçti", "Claude mesajları yazıyor"), counters and fragments such as a
+  time ("12 sn · en fazla 3 dakika") do not.
+- **One name for one thing.** The steps are Brief, Kitle, Mesajlar, Onay, Gönderim,
+  and every button, heading and sentence uses those names ("Mesajlara geç",
+  "Mesajları üret"). One verb for one action ("Düzenle"). The same event reads the same
+  everywhere: a timeout is "Claude süresi içinde yanıt vermedi." in every step.
+- **Numbers, ranges, durations.** tr-TR digits everywhere ("2.000"); ranges as "1 ile
+  100 arası", never "1-100"; durations in words ("12 sn", "en fazla 3 dakika").
+- **The status says this moment.** "Claude yazıyor" while text arrives, "Kontrolden
+  geçti" once the backend has passed it. A status ahead of or behind reality misleads.
+- **A destructive action names what it destroys before it happens**, as a warning
+  banner next to the button ("Kaydederseniz kitle ve mesajlar silinir.").
+- **An action that is locked says why** in one line next to it, or is not shown while
+  it cannot open on this screen.
+
+## Primary and secondary information
+- The first screen at each width holds what the marketer reads, decides or does here,
+  and the primary action. Primary first in every row of actions, then secondary.
+- Process and trust details (attempts, elapsed time, what was checked, how a count was
+  made, the time window) are kept, because they show the work was checked, but they
+  are secondary: one muted line, or `UiDetails` ("Ayrıntılar"), closed by default.
+- A message is shown as the customer gets it: the name rendered with the audience's
+  longest name (every count on the screen refers to it, and the screen says so), the
+  link and the legal footer included, and what the app adds (name, link, footer)
+  visibly marked. The raw template appears only in an edit field (slice 4).
+
+## Hierarchy, spacing and alignment
+- **Two weights of column.** The work column carries the page: `h1` above, content at
+  body size and larger. The reference column recedes: `UiSection quiet` (a small muted
+  label, a link-style action), text at `--font-size-sm`.
+- **Steps are readable.** `UiSteps` names are at body size. The current step is the
+  only accented one; finished steps are quiet with a check; later steps are muted and
+  dashed. On a phone the bars stay and one line says "Adım 3/5: Mesajlar, sonra Onay".
+- **Spacing by relation**, the same gap for the same relation everywhere:
+
+  | Relation | Gap |
+  |---|---|
+  | Steps, title and the columns of a page | `--space-8` |
+  | Between the two columns | `--space-12` (`--space-8` stacked) |
+  | Between groups in a column (the SMS, the email, the actions) | `--space-8` |
+  | A heading or label and what it names | `--space-3` |
+  | Within a group (a box and its note, lines of a list) | `--space-2` |
+
+  Outer gaps are larger than inner ones; a section head with an action is no taller
+  than one without, so both columns start on one line.
+- **Icons sit on the text's line.** An icon next to words (a status, a step, a banner)
+  is centred on the line and the row aligns on the words' baseline, never on the
+  icon's edge. `UiStatus` and `UiSteps` do this; a view never adjusts it with a margin.
 
 ## Screenshot checklist
-Score pass or fail, with the fix for every fail. Do not ship with a fail in 1-9.
+Score pass or fail, with the fix for every fail. Do not ship with a fail.
 1. Hierarchy: is the sentence to approve the first thing read?
 2. Flow: can you tell which step this is and what comes next?
 3. Generic check: anything from the Don't list?
@@ -210,7 +300,12 @@ Score pass or fail, with the fix for every fail. Do not ship with a fail in 1-9.
 9. States: hover, focus, loading, empty, error and blocked all designed?
 10. Dark theme: graphite and re-balanced, no glowing surfaces?
 11. Phone: at 390x844 the title, the step and the primary action are reachable without
-    sideways scrolling of the page?
+    sideways scrolling of the page, and the step's work starts on the first screen?
+12. Language: would the marketer understand every word, with no internal term and no
+    text written for the model? Same name for the same thing?
+13. Truth: does every number mean what it looks like (cost, the name it was counted
+    with), and does every status match the moment?
+14. Punctuation: does every sentence end with a period, and no label or button?
 
 ## Library map
 | Job | Use | Version, licence |

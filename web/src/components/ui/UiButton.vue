@@ -3,14 +3,16 @@ import UiIcon from './UiIcon.vue'
 import type { IconName } from './icons'
 
 // One button for the whole app. primary is the one action a panel leads to; secondary
-// the others; ghost for quiet actions such as "İptal" next to a primary. Native button
-// attributes (disabled, aria-*) fall through to the <button>.
+// the others; ghost for quiet actions such as "İptal" next to a primary; link for an
+// action inside a line of text or next to a reference label ("Düzenle"), which looks
+// like a link and adds no height to its line. Native button attributes (disabled,
+// aria-*) fall through to the <button>.
 const {
   variant = 'secondary',
   type = 'button',
   icon,
 } = defineProps<{
-  variant?: 'primary' | 'secondary' | 'ghost'
+  variant?: 'primary' | 'secondary' | 'ghost' | 'link'
   type?: 'button' | 'submit'
   icon?: IconName
 }>()
@@ -75,5 +77,20 @@ const {
 
 .ui-button--ghost:not(:disabled):hover {
   background: var(--surface-2);
+}
+
+.ui-button--link {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  line-height: inherit;
+  text-decoration: underline;
+  text-underline-offset: var(--space-1);
+}
+
+.ui-button--link:not(:disabled):hover {
+  color: var(--primary-hover);
 }
 </style>

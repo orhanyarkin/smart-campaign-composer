@@ -8,6 +8,7 @@ import {
   type ContentField,
   type RenderContext,
 } from '../api/campaigns'
+import type { FieldProblem } from '../api/problems'
 import { useElapsed } from './useElapsed'
 
 // The content stream (FR-CNT-09): POST .../content/generate answers with server-sent
@@ -19,10 +20,7 @@ import { useElapsed } from './useElapsed'
 // copy is. Whatever ends a run without copy clears the partial text, so the screen
 // never shows half a message as if it were usable (the user's rule, slice 2).
 
-export interface FieldProblem {
-  field: string
-  message: string
-}
+export type { FieldProblem }
 
 // The codes an answer from the server can carry; anything else is shown as `internal`.
 const KNOWN = [
@@ -83,7 +81,11 @@ function problemsOf(data: Record<string, unknown>): FieldProblem[] {
   const list = Array.isArray(data.errors) ? data.errors : []
   return list
     .filter((e): e is Record<string, unknown> => typeof e === 'object' && e !== null)
-    .map((e) => ({ field: String(e.field ?? ''), message: String(e.message ?? '') }))
+    .map((e) => ({
+      field: String(e.field ?? ''),
+      code: String(e.code ?? ''),
+      message: String(e.message ?? ''),
+    }))
 }
 
 /** Splits a server-sent event stream into events, across chunk boundaries. */

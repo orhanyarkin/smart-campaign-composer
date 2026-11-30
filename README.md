@@ -53,28 +53,31 @@ and a contact applied). A brief that asks for something the rule cannot express,
 as income or gender, is blocked and the screen lists the fields that can be used.
 
 "Mesajları üret" then writes the SMS and the email. The brief stays in view on the
-left; on the right the SMS, the email subject and the email body fill as Claude writes
-them, with the attempt number, the elapsed time against the 3-minute limit and
-"İptal". Each field has a counter of its worst-case length: the audience's longest
-name, the link and the legal footer included (SMS 160, subject 80). Under the SMS a
-line says how many parts it goes out in: Turkish letters cost two units with the
-Turkish character table (155 in one part, 149 per part when split), and a character
-outside the table turns the SMS into Unicode (70 and 67). These numbers come from
-3GPP TS 23.038 as Android's `GsmAlphabet.java` implements it, and Turkish networks turn
-that table on; the sources, checked 2026-11-29, are in SPEC §13 ("SMS encoding"). The
-count is information: operators may bill differently (SPEC S-10). The backend checks the copy
-before anything uses it: the JSON shape, the two variables `{{first_name}}` and
-`{{campaign_url}}`, no link of its own, every percentage, amount and date from the
-brief, the limits, and plain characters (no â, î or û, and in the SMS no typographic
-punctuation, ₺ or emoji). A rejected answer stays on screen with its problems in red
-while Claude gets them back for a second and a third attempt; "Onaya geç" opens only
-after the backend has validated the copy. A preview shows each message as the
-worst-case recipient gets it, footer included.
+left; on the right the SMS and the email fill as Claude writes them, shown as the
+audience's longest name gets them, with the link and the legal footer, and with what
+the app adds marked. A status line says what is happening ("Claude mesajları
+yazıyor"), with the attempt and the elapsed time against the 3-minute limit beside it
+in words, and "İptal". Once the copy has passed the checks, the SMS says how many
+messages it goes out as ("2 SMS olarak gidecek."), and its "Ayrıntılar" holds the
+worst-case length against the limit (SMS 160, subject 80) and why: Turkish letters cost
+two units with the Turkish character table (155 in one part, 149 per part when split),
+and a character outside the table turns the SMS into Unicode (70 and 67). These numbers
+come from 3GPP TS 23.038 as Android's `GsmAlphabet.java` implements it, and Turkish
+networks turn that table on; the sources, checked 2026-11-29, are in SPEC §13 ("SMS
+encoding"). The count is information: operators may bill differently (SPEC S-10). The
+backend checks the copy before anything uses it: the JSON shape, the two variables
+`{{first_name}}` and `{{campaign_url}}`, no link of its own, every percentage, amount
+and date from the brief, the limits, and plain characters (no â, î or û, and in the SMS
+no typographic punctuation, ₺ or emoji). A rejected answer stays on screen, dimmed,
+while Claude gets the problems back for a second and a third attempt; it is not shown
+as an error, since the marketer has nothing to fix (D-21). "Onaya geç" appears only
+after the backend has validated the copy.
 
 When a generation ends without copy, the partial text is cleared and the panel says
 what happened, that nothing was saved, and what to do next: Claude could not meet the
-rules in 3 attempts (with the last problems), refused the brief, ran out of time, could
-not be reached, or the connection broke; "İptal" stops it at once. An audience whose
+rules in 3 attempts (with the last problems, in the marketer's words), refused the
+brief, ran out of time, could not be reached, or the connection broke; "İptal" stops it
+at once. An audience whose
 longest name leaves too little room in the SMS is stopped before any call to Claude.
 
 **Demo mode.** With no API key the app uses a demo LLM. It reads the brief with keyword
