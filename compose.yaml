@@ -96,7 +96,6 @@ services:
       # Obviously fake defaults (A-39); the code has the same ones.
       LEGAL_SMS_FOOTER: "${LEGAL_SMS_FOOTER:-RET:ORNEK->0000 MERSIS:0000000000000000}"
       LEGAL_EMAIL_FOOTER: "${LEGAL_EMAIL_FOOTER:-Örnek Gönderici (örnek veri) · MERSİS 0000000000000000}"
-      FALLBACK_FIRST_NAME: "${FALLBACK_FIRST_NAME:-Değerli müşterimiz}"
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
       CAMPAIGN_BASE_URL: ${CAMPAIGN_BASE_URL:-https://shop.example.com}
     ports:
@@ -200,7 +199,6 @@ services:
       LLM_STAGE_TIMEOUT: ${LLM_STAGE_TIMEOUT:-180s}
       LEGAL_SMS_FOOTER: "${LEGAL_SMS_FOOTER:-RET:ORNEK->0000 MERSIS:0000000000000000}"
       LEGAL_EMAIL_FOOTER: "${LEGAL_EMAIL_FOOTER:-Örnek Gönderici (örnek veri) · MERSİS 0000000000000000}"
-      FALLBACK_FIRST_NAME: "${FALLBACK_FIRST_NAME:-Değerli müşterimiz}"
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
       CAMPAIGN_BASE_URL: ${CAMPAIGN_BASE_URL:-https://shop.example.com}
     volumes:

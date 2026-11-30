@@ -85,8 +85,6 @@ type Content struct {
 	// The legal footers. The defaults are obviously fake (A-39).
 	SMSFooter   string
 	EmailFooter string
-	// FallbackFirstName stands in for an empty first name.
-	FallbackFirstName string
 	// PublicBaseURL is where recipients reach this app: the SMS short link and the
 	// unsubscribe link. CampaignBaseURL is the shop's site a campaign links to. Both are
 	// http(s) with a host only.
@@ -94,19 +92,18 @@ type Content struct {
 	CampaignBaseURL string
 }
 
-// The default footers and fallback name (A-39): obviously placeholders, so nothing
-// real is ever sent by accident.
+// The default footers (A-39): obviously placeholders, so nothing real is ever sent by
+// accident. A recipient without a first name gets no stand-in name: the message leaves
+// out the form of address (D-23).
 const (
-	DefaultSMSFooter         = "RET:ORNEK->0000 MERSIS:0000000000000000"
-	DefaultEmailFooter       = "Örnek Gönderici (örnek veri) · MERSİS 0000000000000000"
-	DefaultFallbackFirstName = "Değerli müşterimiz"
+	DefaultSMSFooter   = "RET:ORNEK->0000 MERSIS:0000000000000000"
+	DefaultEmailFooter = "Örnek Gönderici (örnek veri) · MERSİS 0000000000000000"
 )
 
 // Settings returns the content settings in the form the content checks use.
 func (c Content) Settings() content.Settings {
 	return content.Settings{
 		Footer:          content.Footer{SMS: c.SMSFooter, Email: c.EmailFooter},
-		Fallback:        c.FallbackFirstName,
 		PublicBaseURL:   c.PublicBaseURL,
 		CampaignBaseURL: c.CampaignBaseURL,
 	}
@@ -237,11 +234,10 @@ func Load(lookup Lookup) (Config, error) {
 		},
 		DisplayZone: r.zone("DISPLAY_TZ", "Europe/Istanbul"),
 		Content: Content{
-			SMSFooter:         r.line("LEGAL_SMS_FOOTER", DefaultSMSFooter, 100),
-			EmailFooter:       r.line("LEGAL_EMAIL_FOOTER", DefaultEmailFooter, 300),
-			FallbackFirstName: r.line("FALLBACK_FIRST_NAME", DefaultFallbackFirstName, 40),
-			PublicBaseURL:     r.baseURL("PUBLIC_BASE_URL", "http://localhost:8080"),
-			CampaignBaseURL:   r.baseURL("CAMPAIGN_BASE_URL", "https://shop.example.com"),
+			SMSFooter:       r.line("LEGAL_SMS_FOOTER", DefaultSMSFooter, 100),
+			EmailFooter:     r.line("LEGAL_EMAIL_FOOTER", DefaultEmailFooter, 300),
+			PublicBaseURL:   r.baseURL("PUBLIC_BASE_URL", "http://localhost:8080"),
+			CampaignBaseURL: r.baseURL("CAMPAIGN_BASE_URL", "https://shop.example.com"),
 		},
 	}
 	r.checkSMSRoom(cfg.Content)
@@ -311,11 +307,10 @@ func LoadEval(lookup Lookup) (Eval, error) {
 		ContentTimeout:  r.durationIn("LLM_CONTENT_TIMEOUT", 120*time.Second, time.Second, 10*time.Minute),
 		StageTimeout:    r.durationIn("LLM_STAGE_TIMEOUT", 180*time.Second, time.Second, 30*time.Minute),
 		Content: Content{
-			SMSFooter:         r.line("LEGAL_SMS_FOOTER", DefaultSMSFooter, 100),
-			EmailFooter:       r.line("LEGAL_EMAIL_FOOTER", DefaultEmailFooter, 300),
-			FallbackFirstName: r.line("FALLBACK_FIRST_NAME", DefaultFallbackFirstName, 40),
-			PublicBaseURL:     r.baseURL("PUBLIC_BASE_URL", "http://localhost:8080"),
-			CampaignBaseURL:   r.baseURL("CAMPAIGN_BASE_URL", "https://shop.example.com"),
+			SMSFooter:       r.line("LEGAL_SMS_FOOTER", DefaultSMSFooter, 100),
+			EmailFooter:     r.line("LEGAL_EMAIL_FOOTER", DefaultEmailFooter, 300),
+			PublicBaseURL:   r.baseURL("PUBLIC_BASE_URL", "http://localhost:8080"),
+			CampaignBaseURL: r.baseURL("CAMPAIGN_BASE_URL", "https://shop.example.com"),
 		},
 	}
 	r.checkSMSRoom(cfg.Content)
@@ -377,24 +372,21 @@ func (r *reader) baseURL(key, def string) string {
 	return v
 }
 
-// checkSMSRoom fails when the SMS footer, the short link and the fallback name leave
-// fewer than content.MinSMSRoom runes of the SMS for the copy (FR-CNT-14, §4.5).
+// checkSMSRoom fails when the SMS footer and the short link leave fewer than
+// content.MinSMSRoom runes of the SMS for the name and the copy (FR-CNT-14, §4.5). The
+// name is each audience's own, so the generation checks the rest (sms_budget_too_small).
 func (r *reader) checkSMSRoom(c Content) {
 	s := c.Settings()
 	room := content.SMSLimit - s.Footer.SMSLength() -
-		utf8.RuneCountInString(content.ShortLink(s.PublicBaseURL, content.SampleCode)) -
-		utf8.RuneCountInString(s.Fallback)
+		utf8.RuneCountInString(content.ShortLink(s.PublicBaseURL, content.SampleCode))
 	if room < content.MinSMSRoom {
-		r.fail("LEGAL_SMS_FOOTER, PUBLIC_BASE_URL and FALLBACK_FIRST_NAME leave %d characters of the %d-character SMS for the copy; at least %d are needed",
+		r.fail("LEGAL_SMS_FOOTER and PUBLIC_BASE_URL leave %d characters of the %d-character SMS for the name and the copy; at least %d are needed",
 			room, content.SMSLimit, content.MinSMSRoom)
 	}
-	// Rule A keeps generated SMS copy inside the GSM-7 tables (FR-CNT-17); a footer or
-	// a fallback name outside them would still turn the SMS into UCS-2 (the user's
-	// decision, 2026-11-29).
-	for _, v := range []struct{ key, value string }{{"LEGAL_SMS_FOOTER", s.Footer.SMS}, {"FALLBACK_FIRST_NAME", s.Fallback}} {
-		if strings.IndexFunc(v.value, func(ch rune) bool { return !content.InSMSTables(ch) }) >= 0 {
-			r.fail("%s has a character outside GSM-7 and the Turkish single shift table, which would send the SMS as Unicode (UCS-2); write â, î and û as a, i and u, and use plain punctuation", v.key)
-		}
+	// Rule A keeps generated SMS copy inside the GSM-7 tables (FR-CNT-17); a footer
+	// outside them would still turn the SMS into UCS-2 (the user's decision, 2026-11-29).
+	if strings.IndexFunc(s.Footer.SMS, func(ch rune) bool { return !content.InSMSTables(ch) }) >= 0 {
+		r.fail("LEGAL_SMS_FOOTER has a character outside GSM-7 and the Turkish single shift table, which would send the SMS as Unicode (UCS-2); write â, î and û as a, i and u, and use plain punctuation")
 	}
 }
 

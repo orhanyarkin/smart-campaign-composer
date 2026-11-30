@@ -122,7 +122,7 @@ func TestContentStream_EmitsFieldDeltasThenValidated(t *testing.T) {
 	// The attempt event comes before the first delta, with the counters' inputs.
 	a := events[0].Data
 	rc, _ := a["render_context"].(map[string]any)
-	if a["n"] != 1.0 || a["of"] != 3.0 || a["stage_seconds"] != 180.0 || rc["sms_footer"] != "\n"+settings.Footer.SMS || rc["fallback"] != settings.Fallback {
+	if a["n"] != 1.0 || a["of"] != 3.0 || a["stage_seconds"] != 180.0 || rc["sms_footer"] != "\n"+settings.Footer.SMS || rc["longest_name"] == nil || rc["fallback"] != nil {
 		t.Fatalf("attempt event %v", a)
 	}
 	var want content.Content
@@ -150,7 +150,7 @@ func TestContentStream_EmitsFieldDeltasThenValidated(t *testing.T) {
 	}
 	// A reload gets the copy back with the same context.
 	view := decode[campaign.View](t, h.do(t.Context(), http.MethodGet, "/api/campaigns/"+c.ID+"/content", ""))
-	if view.Content == nil || *view.Content != want || view.RenderContext.Fallback != settings.Fallback {
+	if view.Content == nil || *view.Content != want || view.RenderContext.SMSFooter != "\n"+settings.Footer.SMS {
 		t.Fatalf("view %+v", view)
 	}
 }

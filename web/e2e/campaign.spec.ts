@@ -60,15 +60,17 @@ test('marketer runs sample brief to completed dashboard', async ({ page }) => {
   // typing, and the backend checks the save again.
   const sms = page.getByRole('region', { name: 'SMS', exact: true })
   await page.getByRole('button', { name: 'Adı kayıtlı olmayana' }).click()
-  await expect(sms).toContainText('Değerli müşterimiz, ')
+  // A recipient without a name gets the copy without the address (D-23).
+  await expect(sms).not.toContainText('Şükriye')
+  await expect(sms).toContainText('%30 indirim')
   await sms.getByRole('button', { name: 'Düzenle' }).click()
   const field = sms.getByLabel('Metin')
   await expect(field).toBeFocused()
   await field.fill('{{first_name}}, sepetin seni bekliyor: %30 indirim! {{campaign_url}}')
-  await expect(page.getByTestId('sms-cost')).toContainText('En uzun isimle 1 SMS olarak gidecek.')
+  await expect(page.getByTestId('sms-cost')).toContainText('1 SMS olarak gidecek.')
   await page.getByRole('button', { name: 'Kaydet', exact: true }).click()
   await expect(page.getByText('Yapay zekâ ile hazırlandı, elle düzenlendi')).toBeVisible()
-  await expect(sms.getByTestId('sms-parts')).toHaveText('En uzun isimle 1 SMS olarak gidecek.')
+  await expect(sms.getByTestId('sms-parts')).toHaveText('1 SMS olarak gidecek.')
 
   // Approval (slice 4): the channels with their counts made again, the messages that go
   // out, and the approval, which freezes the audience.
@@ -105,7 +107,9 @@ async function expectSampleContent(page: Page) {
   await expect(sms).toContainText('Şükriye Gülçiçek Ayşegül Özlem, ')
   await expect(sms).toContainText('%30 indirim')
   await expect(sms).not.toContainText('{{')
-  await expect(sms.getByTestId('sms-parts')).toHaveText('En uzun isimle 2 SMS olarak gidecek.')
+  await expect(sms.getByTestId('sms-parts')).toHaveText(
+    'Kişi başına en fazla 2 SMS olarak gidecek.',
+  )
   await expect(page.getByText('Kontrolden geçti', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Onaya geç' })).toBeEnabled()
 }

@@ -84,8 +84,9 @@ at once. An audience whose
 longest name leaves too little room in the SMS is stopped before any call to Claude.
 
 Then the marketer reviews and approves. A switch above the checked messages renders
-them for the audience's longest name or for someone without a name (the fallback,
-"Değerli müşterimiz"). "Düzenle" turns a message into its edit field in place; while
+them for the audience's longest name or for someone without a name, who gets them
+without the form of address: "{{first_name}}, sepetinde ..." becomes "Sepetinde ..."
+(D-23). "Düzenle" turns a message into its edit field in place; while
 the marketer types, the SMS says how many messages it goes out as and why, and names the
 characters that cost more (an emoji, a circumflex), with what it would cost without
 them. An edit may hold those characters: the plain-character rule binds only what Claude

@@ -10,7 +10,9 @@ and D-18 come from the work before slice 1 in `ai-sessions/04-audience`. D-19 co
 slice 2 (`ai-sessions/05-content`, built in `05b-content`). D-20 and D-21 come from the
 work after slice 2 in `ai-sessions/05c-marketer-ux`, which also changed D-11. D-22 and
 the sample run and budget in D-09 come from slice 3 (`ai-sessions/06-eval`); D-09's
-results and its acceptance come from `ai-sessions/06b-eval`.
+results and its acceptance come from `ai-sessions/06b-eval`. D-23 comes from the copy
+work before slice 5 (`ai-sessions/07b-marketing-copy`), which also changed D-04, D-08
+and D-19.
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -48,6 +50,7 @@ results and its acceptance come from `ai-sessions/06b-eval`.
 | D-20 | Screens are reviewed from the marketer's side, by an agent of their own | accepted |
 | D-21 | Every content problem carries a code; the model and the marketer get their own text | accepted |
 | D-22 | The eval runs in real time, not through the Message Batches API | accepted |
+| D-23 | A recipient without a first name gets the copy without the form of address | accepted |
 
 ---
 
@@ -271,8 +274,8 @@ results and its acceptance come from `ai-sessions/06b-eval`.
   - The backend renders the link per channel, with UTM parameters.
   - Percentages, amounts and dates must appear in the brief after normalisation (A-14).
   - Nothing may follow `{{first_name}}` except punctuation or whitespace.
-  - Names are trimmed and title-cased with Turkish rules. An empty name becomes the
-    fallback.
+  - Names are trimmed and title-cased with Turkish rules. An empty name leaves out the
+    form of address (D-23; until 2026-11-30 it became a configured fallback name).
   - The UI renders all copy as plain text, never `v-html`.
 - **Why:**
   - Each rule closes an injection outcome that a schema cannot see.
@@ -430,9 +433,10 @@ results and its acceptance come from `ai-sessions/06b-eval`.
   - How to count:
     - count the template as written. Wrong: a 30-rune name overflows it;
     - check only per recipient at send time. Overflows are found after approval;
-    - a worst-case render (the longest name in the audience or the fallback, plus the
+    - a worst-case render (the longest name in the audience, and no name, plus the
       real link and footer lengths) at preview and approval, and again per message at
-      send; **(chosen)**
+      send; **(chosen)** Until 2026-11-30 the second render used a configured fallback
+      name; D-23 replaced it with the copy without the form of address.
     - truncate at send. Rejected: a message is never truncated.
   - Footer and link:
     - the long footer with the full UTM link. It does not fit;
@@ -456,8 +460,8 @@ results and its acceptance come from `ai-sessions/06b-eval`.
   - The backend computes the copy budget per audience, with and without a link, and puts
     both numbers in the prompt.
     - Below 30 runes without a link, generation stops before calling the LLM.
-    - At startup, footer + link + fallback name must leave at least 60 runes, or the
-      process does not start.
+    - At startup, footer + link must leave at least 60 runes for the name and the
+      copy, or the process does not start.
   - A message over the limit at send becomes `failed_validation`: permanent and never
     retried.
 - **Why:**
@@ -1519,8 +1523,9 @@ results and its acceptance come from `ai-sessions/06b-eval`.
     word, compared after NFC and Turkish lower-casing.
   - `campaign.contentValidator` runs it; `content.Validate`, which a manual edit runs,
     does not (the exception is written into FR-CNT-11). The content prompt states the
-    rule, and `LEGAL_SMS_FOOTER` and `FALLBACK_FIRST_NAME` must fit the tables at
-    startup (the fallback name added by the user on 2026-11-29, in `05b-content`).
+    rule, and `LEGAL_SMS_FOOTER` must fit the tables at startup. (The fallback name,
+    added by the user on 2026-11-29 in `05b-content`, was checked too until D-23
+    removed it.)
   - `content.CheckCharacters` counts per field, so EVAL-02 counts first attempts.
 - **Why:**
   - SMS: a cost rule. With it, a 160-character SMS never needs more than 2 parts
@@ -1636,3 +1641,43 @@ results and its acceptance come from `ai-sessions/06b-eval`.
   - A later accuracy-only rerun with `REPEAT=3` could use batches at half the price.
     It is not planned.
 - **Spec:** EVAL-01, A-42, A-41.
+
+## D-23 A recipient without a first name gets the copy without the form of address
+- **Status:** accepted, 2026-11-30. The copy work before slice 5
+  (`ai-sessions/07b-marketing-copy`), the user's decision.
+- **Context:**
+  - Until now an empty first name rendered as `FALLBACK_FIRST_NAME`, "Değerli
+    müşterimiz". The copy addresses the reader as "sen" (FR-CNT-03), so the recipient
+    read "Değerli müşterimiz, sepetin seni bekliyor": a formal address followed by
+    informal copy, which the user called a broken sentence (anlatım bozukluğu).
+  - The slice 4 review had kept the fallback's capital ("Merhaba Değerli
+    müşterimiz,") for this work (the ux-reviewer's U7).
+- **Options considered:**
+  - Keep the fallback name and fix its case. It keeps the clash of address forms.
+  - A second template per message for recipients without a name. Rejected by the
+    user: twice the copy to write, check and approve.
+  - Leave out the form of address: `{{first_name}}` goes with the comma or space that
+    ties it to the sentence, and where it opened the sentence the next letter becomes a
+    capital. **(chosen)**
+- **Decision:**
+  - Without a name, `content.DropName` (and `dropName` on the screen) removes each
+    `{{first_name}}` as FR-CNT-05 says: "{{first_name}}, sepetinde %30 indirim seni
+    bekliyor" becomes "Sepetinde %30 indirim seni bekliyor", and "Merhaba
+    {{first_name}}," becomes "Merhaba,".
+  - `FALLBACK_FIRST_NAME` is gone, with its startup checks.
+  - The worst case counts two renders, the longest name and none, and takes the larger
+    length and the most SMS parts (FR-CNT-03): the nameless render is never longer, but
+    a capital İ can move an SMS in the default alphabet to the Turkish table.
+  - The content prompt tells the model that the name may be removed, so every sentence
+    must read right without it, in one form of address.
+- **Why:**
+  - One template, one form of address, and no word the customer did not ask to be
+    called.
+  - The rule is mechanical and testable, the same in Go and on the screen through one
+    vector file, and it never makes a message longer.
+- **Cost:**
+  - A sentence that leans on the name ("Sevgili {{first_name}},") reads oddly without it
+    ("Sevgili,"). The prompt steers away from it, the preview's "Adı kayıtlı olmayana"
+    shows it to the marketer before approval, and no validator rule blocks it.
+  - Two renders to count instead of one, on both sides.
+- **Spec:** FR-CNT-03, FR-CNT-05, FR-CNT-13, FR-CNT-14, FR-CNT-17, EVAL-02, §4.5.

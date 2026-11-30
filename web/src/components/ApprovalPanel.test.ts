@@ -8,7 +8,6 @@ let mounted: VueWrapper | undefined
 
 const renderContext: RenderContext = {
   longest_name: 'Abdurrahman Emin',
-  fallback: 'Değerli müşterimiz',
   sms_link: 'http://localhost:8080/r/xxxxxxxx',
   email_link:
     'https://shop.example.com/c/xxxxxxxx?utm_source=scc&utm_medium=email&utm_campaign=xxxxxxxx',

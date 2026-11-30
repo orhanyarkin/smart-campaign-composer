@@ -232,7 +232,6 @@ export function fieldText(c: ContentCopy, field: ContentField): string {
 /** What the worst-case counters count with (FR-CNT-03, FR-CNT-09). */
 export interface RenderContext {
   longest_name: string
-  fallback: string
   sms_link: string
   email_link: string
   /** As appended: the SMS footer starts with its newline. */

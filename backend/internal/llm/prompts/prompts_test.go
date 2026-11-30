@@ -19,7 +19,6 @@ var catalog = segment.Catalog{Cities: []string{"Ankara", "İstanbul", "İzmir"}}
 // settings are the configuration defaults (A-13, A-39).
 var settings = content.Settings{
 	Footer:          content.Footer{SMS: "RET:ORNEK->0000 MERSIS:0000000000000000", Email: "Örnek Gönderici (örnek veri) · MERSİS 0000000000000000"},
-	Fallback:        "Değerli müşterimiz",
 	PublicBaseURL:   "http://localhost:8080",
 	CampaignBaseURL: "https://shop.example.com",
 }

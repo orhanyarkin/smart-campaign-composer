@@ -5,7 +5,7 @@
 // field may show, with one hint saying what they become.
 //
 // The cost follows the typing, right under the field and not in "Ayrıntılar"
-// (FR-CNT-10): how many SMS it goes out as for the longest name, why, the characters
+// (FR-CNT-10): how many SMS it goes out as at most, why, the characters
 // that cause it, and what it would be without them. A circumflex or an emoji is the
 // marketer's to write; cost never blocks a save, the limits do, and the backend checks
 // every save again (the same checks as generation, rule A aside).
@@ -26,7 +26,13 @@ import {
   type RenderContext,
 } from '../api/campaigns'
 import { editProblemSentence, type FieldProblem } from '../api/problems'
-import { LIMITS, smsCost, smsCostReasons, worstLength } from '../composables/useLimits'
+import {
+  LIMITS,
+  smsCost,
+  smsCostReasons,
+  smsPartsSentence,
+  worstLength,
+} from '../composables/useLimits'
 import UiBanner from './ui/UiBanner.vue'
 import UiButton from './ui/UiButton.vue'
 import UiField from './ui/UiField.vue'
@@ -65,7 +71,11 @@ const error = shallowRef('')
 const number = new Intl.NumberFormat('tr-TR')
 
 const HINT_BODY =
-  '{{first_name}} alıcının adıyla, {{campaign_url}} kampanya bağlantısıyla değişir. Yasal metin gönderilirken otomatik eklenir.'
+  '{{first_name}} alıcının adıyla değişir; adı kayıtlı değilse virgülüyle birlikte kalkar. {{campaign_url}} kampanya bağlantısıyla değişir. Yasal metin gönderilirken otomatik eklenir.'
+
+// The lengths name the longest name when the audience has one; the worst case is the
+// longer of that render and the one without a name (D-23).
+const longest = renderContext.longest_name !== ''
 
 function fieldError(field: ContentField): string {
   return problems.value
@@ -91,14 +101,14 @@ const sms = computed(() => {
   const cost = smsCost(smsBody.value, renderContext)
   return {
     parts: cost.parts,
-    sentence: `En uzun isimle ${number.format(cost.parts)} SMS olarak gidecek.`,
+    sentence: smsPartsSentence(cost.parts),
     reasons: smsCostReasons(cost),
-    length: lengthLine('En uzun isimle', 'sms.body', smsBody.value),
+    length: lengthLine(longest ? 'En uzun isimle' : 'SMS', 'sms.body', smsBody.value),
   }
 })
 
 const email = computed(() => ({
-  subject: lengthLine('Konu en uzun isimle', 'email.subject', subject.value),
+  subject: lengthLine(longest ? 'Konu en uzun isimle' : 'Konu', 'email.subject', subject.value),
   body: lengthLine('Metin, bağlantı ve yasal metinle', 'email.body', emailBody.value),
 }))
 
@@ -189,7 +199,7 @@ onMounted(() => root.value?.querySelector<HTMLElement>('textarea, input')?.focus
         <UiField
           v-model="subject"
           label="Konu"
-          hint="{{first_name}} alıcının adıyla değişir."
+          hint="{{first_name}} alıcının adıyla değişir; adı kayıtlı değilse virgülüyle birlikte kalkar."
           :error="fieldError('email.subject')"
         />
         <p class="t-sm t-num" :class="email.subject.over ? 'message-edit-over' : 't-muted'">

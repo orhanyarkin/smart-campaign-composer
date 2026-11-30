@@ -389,6 +389,32 @@ order the work is done, what each slice closes, and when a slice counts as done.
   - The e2e test reaches "approved".
 - **Retires:** concurrency at the irreversible step.
 
+### Before S5: copy that reads like marketing (`07b-marketing-copy`, branch `marketing-copy`)
+- **Why:** the user read the demo's and the eval's copy and found it weak as marketing:
+  the benefit came last, no clear call to action, long suffixed words, "kampanya" (our
+  word, not the customer's), a sign-off with no sender, and "Değerli müşterimiz" before
+  copy written as "sen". The S4 screens also repeated a three-line legend on three
+  screens, hid the AI label next to the name switch, and showed no SMS total before
+  approval.
+- **Builds:**
+  - D-23: no stand-in name; without a name the form of address goes, and the worst
+    case counts both renders. `FALLBACK_FIRST_NAME` is removed.
+  - A sender name (`SENDER_NAME`) the system signs the email with, and the unsubscribe
+    pages open with.
+  - General copy principles in the content prompt (benefit first, one action verb
+    before the link, short everyday words, the customer's words), from the user's
+    points, real marketing SMS the user collected and published SMS guidance; the
+    demo copy rewritten to them, with only the brief's facts.
+  - EVAL-02 measures an action verb before the link in the SMS; the user reruns the
+    content call for Opus 5.5 medium only.
+  - Screens: one legend line, the AI label beside the messages' heading, the SMS total
+    in the approval sentence, the unsubscribe pages, the spacing of the messages step.
+- **Changes:** FR-CNT-03, FR-CNT-05, FR-CNT-10, FR-CNT-13, FR-CNT-14, FR-CNT-15,
+  FR-CNT-17, EVAL-02; D-04, D-08, D-19.
+- **Done when:** `make verify` is green, the user has run the content eval, the
+  `ux-reviewer` (with the spacing rhythm as its explicit focus) and the
+  `slice-reviewer` findings are posted on the pull request, and the user merges it.
+
 ### S5 Send, happy path (`08-send`)
 - **Builds:**
   - The worker process.

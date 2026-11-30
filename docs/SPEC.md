@@ -129,11 +129,12 @@ gives the reason. trace-check enforces this, as described in §1.
    - A rejected answer stays, dimmed, while it is rewritten ("Mesajlar kurallara uymadı,
      yeniden yazılıyor"); it is not shown as an error. "İptal" stops the generation.
    - On success the status reads "Kontrolden geçti", the SMS says how many messages it
-     goes out as for the longest name ("En uzun isimle 2 SMS olarak gidecek."), and the
+     goes out as at most ("Kişi başına en fazla 2 SMS olarak gidecek."), and the
      campaign is `content_ready`.
-4. **Review:** a preview renders with the longest name and the fallback name: a switch
-   above the messages ("En uzun isimle", "Adı kayıtlı olmayana") renders both messages
-   for the recipient picked, and the SMS cost line always counts the worst case (the
+4. **Review:** a preview renders with the longest name and for a recipient without a
+   name, who gets the messages without the form of address (D-23): a switch above the
+   messages ("En uzun isimle", "Adı kayıtlı olmayana") renders both messages for the
+   recipient picked, and the SMS cost line always counts the worst case of the two (the
    user's decision 1A, 2026-11-30). The marketer may edit: "Düzenle" turns a message
    box into its edit field in place, with the raw text, and the SMS cost and its cause
    follow the typing below the field (decision 2A). Every save is validated again by
@@ -191,13 +192,14 @@ by one newline.
 | **Left for the copy** | **-80 (impossible)** | **58 with link, 90 without** |
 
 - With a production-length short domain (`https://ex.co/r/…`, 24) and a link: 66.
-- With only the fallback name (18) and a link: 70.
+- For an audience without names and with a link: 88. A recipient without a name gets
+  the copy without the form of address, so no stand-in name takes room (D-23).
 - With no name and no link: 120.
 - The real budget is computed per audience from the actual config and the actual
   longest name, and it is sent to the prompt (FR-CNT-03). The validator remains the
   authority.
-- Config guard: footer + SMS link + fallback name must leave at least 60 runes, or
-  startup fails (FR-CNT-14).
+- Config guard: footer + SMS link must leave at least 60 runes for the name and the
+  copy, or startup fails (FR-CNT-14).
 - Email has no such squeeze. The body limit is 2000. The full UTM link (89, A-13) and the
   email footer fit easily.
 
@@ -478,9 +480,12 @@ attempts.**
 - Accept:
   - Limits: SMS <= 160 runes and email body <= 2000 (A-11), both including the legal
     footer (FR-CNT-14); email subject <= 80.
-  - The worst case uses the longer of the audience's longest normalised first_name and
-    the fallback, the real link length for the channel (FR-CNT-16) and the real
-    unsubscribe-link length.
+  - The worst case is the larger of two renders: with the audience's longest normalised
+    first_name, and without a name, as a recipient without one gets the copy (FR-CNT-05,
+    D-23). Both use the real link length for the channel (FR-CNT-16) and the real
+    unsubscribe-link length. The nameless render is never longer in runes, but its
+    capital İ can move an SMS in the default alphabet to the Turkish table and cost a
+    part more, so the lengths and the SMS parts take the larger of the two.
   - Before the call, the backend computes the SMS copy budget with and without a link
     (§4.5) and puts both numbers in the prompt.
   - If the budget without a link is below 30 runes, generation stops before calling the
@@ -501,8 +506,8 @@ attempts.**
       (`campaign.AppContentForm`, D-09).
   - The check runs at preview, again on the frozen snapshot at approval, and per message
     at send (FR-SND-05).
-  - At approval it counts with the longest name of the frozen snapshot (or the fallback,
-    whichever is longer), for the selected channels' fields only: the email's fields
+  - At approval it counts with the longest name of the frozen snapshot (and without a
+    name), for the selected channels' fields only: the email's fields
     when email is selected, the SMS when SMS is. A name that entered the audience after
     the preview can make the copy too long: then the answer is 422 `content_too_long`
     with the field problems and the new worst-case length, the transaction rolls back
@@ -512,7 +517,7 @@ attempts.**
   `TestSMS_AcceptsExactly160RunesAfterRender`,
   `TestEmailSubject_RejectsOver80RunesAfterRender`,
   `TestLimits_CountRunesNotBytes`,
-  `TestLimits_UseLongestAudienceNameOrFallbackWhicheverLonger`,
+  `TestLimits_CountTheLongestNameAndTheNamelessRender`,
   `TestLimits_CountRealCampaignURLLength`, `TestLimits_IncludeLegalFooter`,
   `TestAudienceCount_FindsLongestNamePerChannel` (integration),
   `TestPrompt_IncludesSMSBudgetWithAndWithoutLink`,
@@ -537,10 +542,23 @@ attempts.**
   `TestTemplate_AcceptsPunctuationOrSpaceAfterFirstName`
 - Code: `internal/content/template.go`, `internal/llm/prompts`
 
-**FR-CNT-05 Name normalisation and fallback.**
+**FR-CNT-05 Name normalisation, and no address without a name.**
 - Accept:
   - Names are trimmed, and inner runs of white space become one space. An empty or
-    whitespace-only name becomes `FALLBACK_FIRST_NAME`.
+    whitespace-only name stays empty, and no word stands in for it (D-23, the user's
+    decision 2026-11-30): the recipient gets the copy without the form of address.
+  - Without a name, each `{{first_name}}` goes with what ties it to the sentence:
+    - where it opens a sentence (at the start, after a line break, `.`, `!`, `?` or
+      `:`), the comma or exclamation mark after it and the spaces go too, and the next
+      letter becomes a capital with Turkish rules: `{{first_name}}, sepetinde %30
+      indirim seni bekliyor` -> `Sepetinde %30 indirim seni bekliyor`; a line that held
+      only the name goes with its line break;
+    - inside a sentence the spaces before it go, and a comma before it: `Merhaba
+      {{first_name}},` -> `Merhaba,`, `senin için, {{first_name}}!` -> `senin için!`.
+  - The rule never adds a rune. The backend (`DropName`) and the screen (`dropName`)
+    share `web/src/testdata/name_vectors.json`, written by hand from the rule.
+  - The preview's "Adı kayıtlı olmayana" shows the messages this way, and the edit
+    field's hint says so.
   - Names are title-cased with Turkish rules: ayşe->Ayşe, ışıl->Işıl, ismail->İsmail,
     AYŞE NUR->Ayşe Nur, IŞIL->Işıl.
   - The longest name of an audience is found in SQL by `char_length(btrim(first_name))`
@@ -550,8 +568,10 @@ attempts.**
     is longer (such as ß -> Ss); a longer name that only such a letter makes the longest
     is not found (assumption: no such name in a Turkish audience).
 - Tests: `TestRenderName_TitleCasesWithTurkishRules`,
-  `TestRenderName_UsesFallbackForEmptyOrWhitespace`
-- Code: `internal/content/render.go`
+  `TestRenderName_LeavesEmptyOrWhitespaceNameEmpty`,
+  `TestRenderName_DropsTheAddressWithoutAName`, vitest
+  `screen drops the address without a name like the backend`
+- Code: `internal/content/render.go`, `web/src/composables/useLimits.ts`
 
 **FR-CNT-06 Links only through `{{campaign_url}}`.**
 - Accept:
@@ -625,10 +645,10 @@ attempts.**
     marketer. The screen never shows `message`.
   - `render_context` arrives with every attempt, before the first delta, so the live
     counters have their inputs from the start. It holds what the worst-case render
-    needs, the counters then measure the copy themselves: the longest name, the
-    fallback, the sample link of each channel and each footer as it is appended. (The
-    SMS budgets with and without a link go into the prompt, FR-CNT-03; the screen does
-    not need them.)
+    needs, the counters then measure the copy themselves: the longest name (empty
+    when the audience has none; the nameless render needs nothing more), the sample
+    link of each channel and each footer as it is appended. (The SMS budgets with and
+    without a link go into the prompt, FR-CNT-03; the screen does not need them.)
   - Approval is not offered until `validated`: "Onaya geç" appears only with checked
     copy.
   - A client disconnect cancels the LLM call.
@@ -715,10 +735,10 @@ attempts.**
   - What the screen says (the user's rule after slice 2; ui-taste "Writing for the
     marketer"): the marketer reads the cost, not the counting. "152 / 160" looked fine
     for an SMS that goes out as two messages, so:
-    - the SMS leads with how many messages its worst-case render goes out as, and for
-      whom it was counted, "En uzun isimle 2 SMS olarak gidecek.", in the text colour
-      when it is more than one; no total for the audience, which the check does not
-      count;
+    - the SMS leads with how many messages its worst-case render goes out as, "Kişi
+      başına en fazla 2 SMS olarak gidecek." ("1 SMS olarak gidecek." for one), in the
+      text colour when it is more than one; the total for the audience is on the
+      approval step, before it is given;
     - its "SMS ayrıntıları" holds the worst-case length against the limit ("En uzun isimle
       152 karakter, sınır 160."), why it takes more than one message, in plain words
       (Turkish letters take two characters; a character the SMS does not support), and
@@ -821,11 +841,16 @@ attempts.**
     While Claude writes, a placeholder cut in the middle ("{{first_na") is held back
     until complete.
   - A switch above the messages renders them for the longest name or for a recipient
-    without a name (the fallback), so the marketer can read both (§4.1 step 4).
+    without a name, without the form of address (FR-CNT-05), so the marketer can read
+    both (§4.1 step 4).
+  - One line above the boxes says what the marks mean, showing the mark it names:
+    "Altı çizili yerleri uygulama doldurur, gri metin otomatik eklenir." (the user's
+    decision 2026-11-30: the three-line legend repeated on three screens). Where the
+    link comes from is in "SMS ayrıntıları".
 - Tests: vitest `ContentPreview renders markup as literal text`, vitest
   `copy renders without ligatures so the screen shows the characters sent`, vitest
   `ContentEditor fills the messages live as the recipient with the longest name gets them`,
-  vitest `ContentEditor renders the messages for the fallback name when the marketer picks it`.
+  vitest `ContentEditor renders the messages without the address when the marketer picks a recipient without a name`.
   Proof: `web/eslint.config.js#vue/no-v-html`
 - Code: `web/src/components/ContentPreview.vue`, `web/src/components/ContentMessages.vue`
   (the recipient switch), `web/src/composables/useLimits.ts` (`segments`),
@@ -846,8 +871,8 @@ attempts.**
   - The LLM never writes the footer, and the footer is not editable in the UI.
   - Footer config values are obviously fake (A-39).
   - The footer appears in every rendered message and counts toward the limits.
-  - Startup fails if the SMS footer + SMS link + fallback name leave fewer than 60 runes
-    (§4.5).
+  - Startup fails if the SMS footer + SMS link leave fewer than 60 runes for the name and
+    the copy (§4.5).
 - Tests: `TestRender_AppendsLegalFooterToEverySMSAndEmail`,
   `TestLimits_IncludeLegalFooter`, `TestConfig_DefaultFooterValuesAreObviousPlaceholders`,
   `TestConfig_RejectsSMSConfigLeavingUnder60RunesForCopy`,
@@ -937,8 +962,8 @@ attempts.**
   - It binds generated copy only: `campaign.contentValidator` runs it and
     `content.Validate` does not, so a marketer's edit may write either (FR-CNT-11).
   - The content prompt states the rule. The demo LLM's copy passes it.
-  - `LEGAL_SMS_FOOTER` and `FALLBACK_FIRST_NAME`, which the backend puts into every
-    SMS, must fit the same tables, or startup fails (the user's decision, 2026-11-29).
+  - `LEGAL_SMS_FOOTER`, which the backend puts into every SMS, must fit the same
+    tables, or startup fails (the user's decision, 2026-11-29).
   - The check counts per field, so the eval can count first attempts (EVAL-02).
 - Tests: `TestCharacters_AcceptsTurkishLettersAndPlainPunctuationInSMS`,
   `TestCharacters_RejectsCircumflexInSMSEvenWhenTheBriefWritesIt`,
@@ -949,7 +974,7 @@ attempts.**
   `TestCharacters_RejectsEachKindInAMessageShortEnoughForTheRepairNotice`,
   `TestCharacters_AcceptsSMSExactlyWhenTheSharedVectorsAvoidUCS2`,
   `TestGeneration_RejectsCircumflexThatManualEditValidationAccepts` (integration),
-  `TestConfig_RejectsSMSFooterOrFallbackNameOutsideSMSTables`,
+  `TestConfig_RejectsSMSFooterOutsideSMSTables`,
   `TestMockLLM_DemoContentPassesEveryCheck`
 - Code: `internal/content/characters.go`, `internal/content/sms.go` (`InSMSTables`),
   `internal/campaign/content.go` (`contentValidator`), `internal/llm/prompts/content.go`,
@@ -2090,7 +2115,8 @@ is verified.
     with the parts per SMS. It is counted twice:
     - with the seed's longest name (A-09), which is what the screen's "En uzun isimle"
       shows for an audience that holds that user;
-    - with the fallback name, as for an audience of short or empty names.
+    - without a name, as a recipient without one gets the SMS (D-23): the address goes,
+      so it is shorter, but a capital İ can cost a part.
     - Beside it, the shares of first-answer SMS that address the reader with
       `{{first_name}}` and carry `{{campaign_url}}`: what a shorter SMS may give up
       (the user asked whether the copy gets worse when it is shortened).
@@ -2128,7 +2154,7 @@ is verified.
   `TestEvalReport_ListsEvidenceForEveryZeroToleranceMiss`,
   `TestEvalGrader_GoldAnswersPassAndEmptyAnswersFail`,
   `TestEvalGrader_CountsCircumflexPerField`,
-  `TestEvalGrader_CountsSingleSMSWithLongestAndFallbackName`,
+  `TestEvalGrader_CountsSingleSMSWithLongestNameAndWithoutName`,
   `TestEvalSpelling_AcceptsCorrectTurkish`,
   `TestEvalSpelling_FlagsCapitalAfterNameComma`,
   `TestEvalSpelling_SkipsProperNounAfterComma`,

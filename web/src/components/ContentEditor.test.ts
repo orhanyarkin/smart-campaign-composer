@@ -9,7 +9,6 @@ let mounted: VueWrapper | undefined
 
 const renderContext: RenderContext = {
   longest_name: 'Muhammed Emin',
-  fallback: 'Değerli müşterimiz',
   sms_link: 'http://localhost:8080/r/xxxxxxxx',
   email_link:
     'https://shop.example.com/c/xxxxxxxx?utm_source=scc&utm_medium=email&utm_campaign=xxxxxxxx',
@@ -155,17 +154,17 @@ it('ContentEditor fills the messages live as the recipient with the longest name
   stream.send('delta', { field: 'sms.body', text: '{{first_name}}, sepetin {{campa' })
   await flushPromises()
   const sms = () => wrapper.get('[aria-label="SMS"]')
-  // "Değerli müşterimiz" (18 runes) is longer than "Muhammed Emin" (13).
-  expect(sms().text()).toContain('Değerli müşterimiz, sepetin')
+  expect(sms().text()).toContain('Muhammed Emin, sepetin')
   expect(sms().text()).not.toContain('{{')
-  // The name the app fills in is marked apart from the written text.
-  expect(sms().get('.content-preview-added').text()).toBe('Değerli müşterimiz')
-  expect(wrapper.get('.content-legend').text()).toContain(
-    'Örnek alıcı: adı kayıtlı olmayan bir kişi. Ona "Değerli müşterimiz" diye hitap edilir.',
+  // The name the app fills in is marked apart from the written text, and one line says
+  // what the marks mean.
+  expect(sms().get('.content-preview-added').text()).toBe('Muhammed Emin')
+  expect(wrapper.get('.content-legend').text()).toBe(
+    'Altı çizili yerleri uygulama doldurur, gri metin otomatik eklenir.',
   )
   stream.send('delta', { field: 'sms.body', text: 'ign_url}}' })
   await flushPromises()
-  expect(sms().text()).toContain('Değerli müşterimiz, sepetin http://localhost:8080/r/xxxxxxxx')
+  expect(sms().text()).toContain('Muhammed Emin, sepetin http://localhost:8080/r/xxxxxxxx')
   // How many messages it goes out as waits for the checked copy.
   expect(sms().find('[data-testid="sms-parts"]').exists()).toBe(false)
 })
@@ -190,15 +189,16 @@ it('ContentEditor shows the SMS parts the shared vectors expect', async () => {
     await flushPromises()
     const sms = wrapper.get('[aria-label="SMS"]')
     expect(sms.get('[data-testid="sms-parts"]').text(), c.name).toBe(
-      `En uzun isimle ${c.parts} SMS olarak gidecek.`,
+      c.parts > 1 ? `Kişi başına en fazla ${c.parts} SMS olarak gidecek.` : '1 SMS olarak gidecek.',
     )
-    expect(sms.text(), c.name).toContain(`En uzun isimle ${c.length} karakter, sınır 160.`)
+    const lengthOf = c.longest_name === '' ? 'SMS' : 'En uzun isimle'
+    expect(sms.text(), c.name).toContain(`${lengthOf} ${c.length} karakter, sınır 160.`)
     expectNoInternalWords(sms.text(), c.name)
     wrapper.unmount()
     mounted = undefined
     vi.unstubAllGlobals()
   }
-  // The demo copy for the CASE brief with the seed's 30-rune name: 152 of 160
+  // A copy with the seed's 30-rune name: 152 of 160
   // characters, but two messages, and the screen leads with that and says why.
   const first = vectors.screen.cases[0]!
   expect([first.length, first.parts]).toEqual([152, 2])
@@ -257,7 +257,7 @@ it('ContentEditor offers approval only once the copy is validated', async () => 
   expect(wrapper.emitted('updated')).toHaveLength(1)
   // The message as the worst-case recipient gets it, footer included.
   expect(wrapper.get('[aria-label="SMS"]').text()).toContain(
-    'Değerli müşterimiz, sepetin seni bekliyor: %30 indirim! http://localhost:8080/r/xxxxxxxx',
+    'Muhammed Emin, sepetin seni bekliyor: %30 indirim! http://localhost:8080/r/xxxxxxxx',
   )
   expect(wrapper.get('[aria-label="SMS"] .content-preview-footer').text()).toBe(
     'RET:ORNEK->0000 MERSIS:0000000000000000',
@@ -266,7 +266,7 @@ it('ContentEditor offers approval only once the copy is validated', async () => 
   const subject = wrapper.get('[aria-label="E-posta"] .content-preview-subject')
   expect(subject.get('.t-label').text()).toBe('Konu')
   expect(subject.get('.content-preview-subject-text').text()).toBe(
-    'Değerli müşterimiz, %30 indirim seni bekliyor',
+    'Muhammed Emin, %30 indirim seni bekliyor',
   )
   expectNoInternalWords(wrapper.text(), 'validated')
   // One plain label says the messages were written by AI, and only once.
@@ -508,7 +508,7 @@ it('ContentEditor shows what the campaign has after a newer generation supersede
     if (saved) {
       expect(text).toContain('Kampanyanın kayıtlı mesajları gösteriliyor.')
       expect(wrapper.get('[aria-label="SMS"]').text()).toContain(
-        'Değerli müşterimiz, sepetin seni bekliyor',
+        'Muhammed Emin, sepetin seni bekliyor',
       )
       expect(button(wrapper, 'Onaya geç').attributes('disabled')).toBeUndefined()
     } else {
@@ -558,12 +558,11 @@ it('ContentPreview renders markup as literal text', () => {
 })
 
 // Covers: FR-CNT-13
-it('ContentEditor renders the messages for the fallback name when the marketer picks it', async () => {
+it('ContentEditor renders the messages without the address when the marketer picks a recipient without a name', async () => {
   const stream = sse()
   serve(stream)
   const wrapper = render()
   await button(wrapper, 'Mesajları üret').trigger('click')
-  // A longest name (25 runes) longer than the fallback (18): the counts use it.
   stream.send('attempt', {
     ...attempt(1),
     render_context: { ...renderContext, longest_name: 'Abdurrahman Muhammed Emin' },
@@ -578,14 +577,17 @@ it('ContentEditor renders the messages for the fallback name when the marketer p
 
   await button(wrapper, 'Adı kayıtlı olmayana').trigger('click')
   expect(button(wrapper, 'Adı kayıtlı olmayana').attributes('aria-pressed')).toBe('true')
-  expect(sms().text()).toContain('Değerli müşterimiz, sepetin')
-  expect(subject().text()).toContain('Değerli müşterimiz, %30 indirim')
-  expect(wrapper.get('.content-legend').text()).toContain(
-    'Örnek alıcı: adı kayıtlı olmayan bir kişi. Ona "Değerli müşterimiz" diye hitap edilir.',
+  // No stand-in name: the address goes with its comma, and the next word opens the
+  // sentence (D-23).
+  expect(sms().text()).toContain('Sepetin seni bekliyor: %30 indirim!')
+  expect(sms().text()).not.toContain('Abdurrahman')
+  expect(subject().text()).toContain('%30 indirim seni bekliyor')
+  expect(wrapper.get('[aria-label="E-posta"] .content-preview-text').text()).toMatch(
+    /^Merhaba,\n\nSon gün 5 Aralık\./,
   )
-  // The cost stays the worst case, and says for whom.
+  // The cost stays the worst case of both recipients.
   expect(sms().get('[data-testid="sms-parts"]').text()).toBe(parts)
-  expect(parts).toMatch(/^En uzun isimle \d+ SMS olarak gidecek\.$/)
+  expect(parts).toBe('1 SMS olarak gidecek.')
 
   await button(wrapper, 'En uzun isimle').trigger('click')
   expect(sms().text()).toContain('Abdurrahman Muhammed Emin, sepetin')

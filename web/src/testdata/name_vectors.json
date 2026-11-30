@@ -1,0 +1,115 @@
+{
+  "about": "Shared by internal/content (Go, DropName) and useLimits.ts (vitest, dropName), FR-CNT-05, D-23: a template as a recipient without a first name gets it. The name goes with what ties it to the sentence; where it opened a sentence the next letter becomes a capital, the Turkish way. Expected values are written by hand from the rule, not from either implementation.",
+  "cases": [
+    {
+      "name": "the address opens the SMS",
+      "text": "{{first_name}}, sepetinde %30 indirim seni bekliyor. Hemen al: {{campaign_url}}",
+      "nameless": "Sepetinde %30 indirim seni bekliyor. Hemen al: {{campaign_url}}"
+    },
+    {
+      "name": "a greeting keeps its comma",
+      "text": "Merhaba {{first_name}},\n\nSepetinde %30 indirim seni bekliyor.",
+      "nameless": "Merhaba,\n\nSepetinde %30 indirim seni bekliyor."
+    },
+    {
+      "name": "a greeting with an exclamation mark",
+      "text": "Merhaba {{first_name}}! Sepetinde %30 indirim var.",
+      "nameless": "Merhaba! Sepetinde %30 indirim var."
+    },
+    {
+      "name": "the address at the end of a sentence goes with its comma",
+      "text": "Bu indirim senin için, {{first_name}}!",
+      "nameless": "Bu indirim senin için!"
+    },
+    {
+      "name": "between two commas the first goes",
+      "text": "Bak, {{first_name}}, sepetinde indirim var.",
+      "nameless": "Bak, sepetinde indirim var."
+    },
+    {
+      "name": "an exclamation mark after the address goes",
+      "text": "{{first_name}}! İndirim başladı.",
+      "nameless": "İndirim başladı."
+    },
+    {
+      "name": "no comma after the address",
+      "text": "{{first_name}} ilk siparişine özel %10 indirim",
+      "nameless": "İlk siparişine özel %10 indirim"
+    },
+    {
+      "name": "i becomes İ",
+      "text": "{{first_name}}, indirim seni bekliyor",
+      "nameless": "İndirim seni bekliyor"
+    },
+    {
+      "name": "ı becomes I",
+      "text": "{{first_name}}, ışıklı ürünlerde indirim",
+      "nameless": "Işıklı ürünlerde indirim"
+    },
+    {
+      "name": "ş, ç, ö and ü become capitals",
+      "text": "{{first_name}}, şimdi al. {{first_name}}, çok yakında. {{first_name}}, özel gün. {{first_name}}, üstelik bedava.",
+      "nameless": "Şimdi al. Çok yakında. Özel gün. Üstelik bedava."
+    },
+    {
+      "name": "a capital stays",
+      "text": "{{first_name}}, Sepetinde indirim var.",
+      "nameless": "Sepetinde indirim var."
+    },
+    {
+      "name": "a number after the address",
+      "text": "{{first_name}}, %30 indirim seni bekliyor.",
+      "nameless": "%30 indirim seni bekliyor."
+    },
+    {
+      "name": "the link right after the address",
+      "text": "{{first_name}}, {{campaign_url}}",
+      "nameless": "{{campaign_url}}"
+    },
+    {
+      "name": "the address opens the second sentence",
+      "text": "Harika haber! {{first_name}}, sepetinde indirim var.",
+      "nameless": "Harika haber! Sepetinde indirim var."
+    },
+    {
+      "name": "after a colon",
+      "text": "Müjde: {{first_name}}, sepetinde indirim var.",
+      "nameless": "Müjde: Sepetinde indirim var."
+    },
+    {
+      "name": "no word before the address to keep its comma",
+      "text": "Müjde - {{first_name}}, sepetinde indirim var.",
+      "nameless": "Müjde - sepetinde indirim var."
+    },
+    {
+      "name": "the address alone on the first line goes with the line",
+      "text": "{{first_name}},\n\nsepetinde indirim var.",
+      "nameless": "Sepetinde indirim var."
+    },
+    {
+      "name": "the address alone on a later line goes with the line",
+      "text": "Merhaba!\n\n{{first_name}},\nsepetinde indirim var.",
+      "nameless": "Merhaba!\n\nSepetinde indirim var."
+    },
+    {
+      "name": "the address at the very end",
+      "text": "Son gün bugün.\n{{first_name}}",
+      "nameless": "Son gün bugün."
+    },
+    {
+      "name": "a greeting without a comma",
+      "text": "Merhaba {{first_name}}",
+      "nameless": "Merhaba"
+    },
+    {
+      "name": "before a colon",
+      "text": "Sana özel {{first_name}}: %30 indirim",
+      "nameless": "Sana özel: %30 indirim"
+    },
+    {
+      "name": "copy without the name stays as it is",
+      "text": "Sepetinde %30 indirim var. Hemen al: {{campaign_url}}",
+      "nameless": "Sepetinde %30 indirim var. Hemen al: {{campaign_url}}"
+    }
+  ]
+}
