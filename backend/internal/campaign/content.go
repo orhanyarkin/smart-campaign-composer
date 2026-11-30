@@ -275,11 +275,11 @@ func contentValidator(chk content.Check, brief string) llm.Validator {
 	return func(raw []byte) []llm.FieldError {
 		c, err := content.Decode(raw)
 		if err != nil {
-			return []llm.FieldError{{Message: content.ErrShape.Error(), Kind: llm.KindSchema}}
+			return []llm.FieldError{{Message: content.ErrShape.Error(), Kind: llm.KindSchema, Code: content.CodeShape}}
 		}
 		var errs []llm.FieldError
 		for _, p := range append(content.Validate(c, chk), content.CheckCharacters(c, brief).Problems()...) {
-			errs = append(errs, llm.FieldError{Field: p.Field, Message: p.Message, Kind: llm.KindRule})
+			errs = append(errs, llm.FieldError{Field: p.Field, Message: p.Message, Kind: llm.KindRule, Code: p.Code})
 		}
 		return errs
 	}

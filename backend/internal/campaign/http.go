@@ -168,11 +168,11 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, ErrNoAudience):
 		httpapi.WriteError(w, http.StatusNotFound, "no_audience", "Bu kampanyanın henüz bir kitle kuralı yok.", nil)
 	case errors.Is(err, ErrKeyReused):
-		httpapi.WriteError(w, http.StatusConflict, "idempotency_key_reused", "Bu Idempotency-Key başka bir brief ile kullanılmış.", nil)
+		httpapi.WriteError(w, http.StatusConflict, "idempotency_key_reused", "Bu form başka bir brief ile gönderilmiş. Sayfayı yenileyip yeniden deneyin.", nil)
 	case errors.Is(err, ErrAudienceRequired):
 		httpapi.WriteError(w, http.StatusConflict, "audience_required", "Önce kitleyi çıkarın.", nil)
 	case errors.Is(err, ErrAudienceBlocked):
-		httpapi.WriteError(w, http.StatusConflict, "audience_blocked", "Kitle desteklenmeyen ölçütler içeriyor; önce brief'i düzenleyin.", nil)
+		httpapi.WriteError(w, http.StatusConflict, "audience_blocked", "Kitle, uygulamanın hedefleyemediği ölçütler içeriyor. Önce brief'i düzenleyin.", nil)
 	case errors.As(err, &budgetErr):
 		httpapi.WriteError(w, http.StatusUnprocessableEntity, "sms_budget_too_small",
 			fmt.Sprintf("Kitledeki en uzun isimle SMS'e %d karakter kalıyor; en az %d gerekli.", budgetErr.WithoutLink, content.MinSMSBudget),
@@ -180,11 +180,11 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 	default:
 		switch runCode(err) {
 		case llm.CodeGenerationFailed:
-			httpapi.WriteError(w, http.StatusUnprocessableEntity, string(llm.CodeGenerationFailed), "Claude 3 denemede geçerli bir kural üretemedi.", attempts)
+			httpapi.WriteError(w, http.StatusUnprocessableEntity, string(llm.CodeGenerationFailed), "Claude 3 denemede kurallara uyan bir kitle çıkaramadı.", attempts)
 		case llm.CodeRefused:
-			httpapi.WriteError(w, http.StatusUnprocessableEntity, string(llm.CodeRefused), "Claude bu brief için kural üretmeyi reddetti.", attempts)
+			httpapi.WriteError(w, http.StatusUnprocessableEntity, string(llm.CodeRefused), "Claude bu brief için kitle çıkarmayı reddetti.", attempts)
 		case llm.CodeTimeout:
-			httpapi.WriteError(w, http.StatusGatewayTimeout, string(llm.CodeTimeout), "Claude zamanında yanıt vermedi.", attempts)
+			httpapi.WriteError(w, http.StatusGatewayTimeout, string(llm.CodeTimeout), "Claude süresi içinde yanıt vermedi.", attempts)
 		case llm.CodeUnavailable:
 			httpapi.WriteError(w, http.StatusServiceUnavailable, string(llm.CodeUnavailable), "Claude'a şu an ulaşılamıyor.", attempts)
 		case llm.CodeCanceled:

@@ -8,9 +8,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// FieldInfo describes one whitelisted field for the catalog: the prompt lists it, and
-// the UI shows it when a brief asks for something the whitelist cannot express
-// (FR-AUD-05, GET /api/segment/catalog).
+// FieldInfo describes one whitelisted field for the catalog. The UI shows it when a
+// brief asks for something the whitelist cannot express (FR-AUD-05, GET
+// /api/segment/catalog), so the description is written for the marketer: what can be
+// asked, with an example, in plain Turkish (ui-taste "Writing for the marketer").
 type FieldInfo struct {
 	Field       Field  `json:"field"`
 	Label       string `json:"label"`
@@ -20,14 +21,22 @@ type FieldInfo struct {
 
 // FieldCatalog is the whitelist in catalog order, with a Turkish label and description.
 func FieldCatalog() []FieldInfo {
-	window := "son " + strconv.Itoa(MinWithinDays) + "-" + strconv.Itoa(MaxWithinDays) + " gün içinde"
-	counts := "En az N kez (" + strconv.Itoa(MinCount) + "-" + strconv.Itoa(MaxCount) + ") ya da hiç, " + window
+	itoa := strconv.Itoa
+	event := func(did, didNot, example string) string {
+		return "Son " + itoa(MinWithinDays) + " ile " + itoa(MaxWithinDays) + " gün içinde en az kaç kez " + did +
+			" (" + itoa(MinCount) + " ile " + itoa(MaxCount) + " arası) ya da hiç " + didNot + ". Örnek: " + example + "."
+	}
 	return []FieldInfo{
-		{FieldCity, "Şehir", opNames(whitelist[FieldCity]), "Bir şehir ya da en fazla " + strconv.Itoa(MaxCities) + " şehirden biri"},
-		{FieldAge, "Yaş", opNames(whitelist[FieldAge]), strconv.Itoa(MinAge) + "-" + strconv.Itoa(MaxAge) + " arası; en az, en çok ya da arasında"},
-		{FieldCartAdd, "Sepete ekleme", opNames(eventOps), counts},
-		{FieldPurchase, "Satın alma", opNames(eventOps), counts},
-		{FieldProductView, "Ürün görüntüleme", opNames(eventOps), counts},
+		{FieldCity, "Şehir", opNames(whitelist[FieldCity]),
+			"Bir şehir ya da en fazla " + itoa(MaxCities) + " şehir. Örnek: İstanbul ya da Ankara'daki kullanıcılar."},
+		{FieldAge, "Yaş", opNames(whitelist[FieldAge]),
+			itoa(MinAge) + " ile " + itoa(MaxAge) + " arası bir alt sınır, üst sınır ya da aralık. Örnek: 25 ile 40 yaş arası."},
+		{FieldCartAdd, "Sepete ekleme", opNames(eventOps),
+			event("sepete ürün eklediği", "eklemediği", "son 30 günde en az 1 kez sepete ürün ekleyenler")},
+		{FieldPurchase, "Satın alma", opNames(eventOps),
+			event("alışveriş yaptığı", "yapmadığı", "son 30 günde alışveriş yapmayanlar")},
+		{FieldProductView, "Ürün görüntüleme", opNames(eventOps),
+			event("ürün görüntülediği", "görüntülemediği", "son 7 günde en az 3 kez ürün görüntüleyenler")},
 	}
 }
 

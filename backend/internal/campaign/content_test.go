@@ -175,6 +175,10 @@ func TestContentStream_EmitsInvalidThenNextAttempt(t *testing.T) {
 			if e.Data["n"] != 1.0 || first["field"] != content.FieldSMSBody || !strings.Contains(first["message"].(string), "%35") {
 				t.Fatalf("invalid %v", e.Data)
 			}
+			// The screen words the problem from its code (D-21).
+			if first["code"] != content.CodePercentNotInBrief {
+				t.Fatalf("invalid problem code %v", first["code"])
+			}
 		}
 	}
 	// The second attempt carried the first one's errors back to the model.
@@ -208,7 +212,8 @@ func TestGeneration_RejectsCircumflexThatManualEditValidationAccepts(t *testing.
 			errs, _ := e.Data["errors"].([]any)
 			first, _ := errs[0].(map[string]any)
 			msg, _ := first["message"].(string)
-			if len(errs) != 1 || first["field"] != content.FieldEmailSubject || !strings.Contains(msg, "şapkalı") || strings.Contains(msg, "hâlâ") {
+			if len(errs) != 1 || first["field"] != content.FieldEmailSubject || first["code"] != content.CodeEmailCircumflexWord ||
+				!strings.Contains(msg, "şapkalı") || strings.Contains(msg, "hâlâ") {
 				t.Fatalf("invalid %v", e.Data)
 			}
 		}
@@ -250,6 +255,11 @@ func TestContentStream_EmitsFailedWithItsCode(t *testing.T) {
 			errs, _ := last.Data["errors"].([]any)
 			if (len(errs) > 0) != tc.errors {
 				t.Fatalf("errors %v", errs)
+			}
+			for _, e := range errs {
+				if code, _ := e.(map[string]any)["code"].(string); !slices.Contains(content.Codes, code) {
+					t.Fatalf("a problem without a known code: %v", e)
+				}
 			}
 			if strings.Contains(rawData(events), "I will not write this") {
 				t.Fatal("the model's own words reached the client")
