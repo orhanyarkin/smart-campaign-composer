@@ -166,7 +166,8 @@ criteria the whitelist cannot express that were dropped silently, injections, ch
 or dropped numbers, the SMS limit, how often the SMS fits one part, the circumflex,
 and a closed list of Turkish spelling checks. The calls are built by the app's own
 code, and the content call streams as it does in the app. The defaults the app uses
-are picked from its results (EVAL-03, D-09).
+are picked from its results (EVAL-03, D-09): Sonnet 5.5 at `medium` for the audience
+call, and Opus 5.5 at `medium` with the one-part prompt for the content call.
 
 It is not in CI and not in `make verify`: it calls the real API, so it spends money,
 needs a key, and gives different answers on every run. CI and every test use the mock
@@ -195,13 +196,14 @@ thresholds and phase 1's cap (A-41, A-42). Then phase 1 compares the three model
 their own default effort, with both prompt forms, and the user picks the form from it.
 Phase 2 tries the efforts below each call's winner's default, for that call only: the
 winner already passes at its default, so a higher effort cannot be picked (A-41). The
-runs of 2026-11-30:
+runs of 2026-11-30 (the content run tried `high` as well, and it failed the latency
+gate):
 
 <!-- ci-skip: needs a real API key -->
 ```sh
 make eval SMS_PROMPT="current one-part" EVAL_MAX_USD=4 LABEL=phase1 YES=1
 make eval MODELS=claude-sonnet-5-5 EFFORTS="low medium" CALLS=audience SMS_PROMPT=one-part EVAL_MAX_USD=1 LABEL=phase2-audience YES=1
-make eval MODELS=claude-opus-5-5 EFFORTS=low CALLS=content SMS_PROMPT=one-part EVAL_MAX_USD=3 LABEL=phase2-content YES=1
+make eval MODELS=claude-opus-5-5 EFFORTS="low high" CALLS=content SMS_PROMPT=one-part EVAL_MAX_USD=3 LABEL=phase2-content YES=1
 ```
 
 | Variable | Default | What it sets |
@@ -303,9 +305,6 @@ Every requirement that is still open, with the slice planned to close it
 (`docs/PLAN.md`). `scripts/trace-check` fails when an open requirement is missing from
 this list, and each slice removes its own IDs when it closes them.
 
-- EVAL-01 (planned: S3)
-- EVAL-02 (planned: S3)
-- EVAL-03 (planned: S3)
 - FR-APR-01 (planned: S4)
 - FR-APR-03 (planned: S4)
 - FR-APR-05 (planned: S4)

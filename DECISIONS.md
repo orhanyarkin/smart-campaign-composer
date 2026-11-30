@@ -462,9 +462,9 @@ the sample run and budget in D-09 come from slice 3 (`ai-sessions/06-eval`).
 - **Spec:** FR-CNT-03, FR-CNT-10, FR-CNT-14, FR-CNT-15, FR-CNT-16, FR-SND-05, NFR-SEC-05,
   §4.5, A-11, A-13, A-39, A-40, S-09, S-10, S-14.
 
-## D-09 Model selection (provisional)
-- **Status:** provisional, 2026-11-28. Interview rounds 8 and 9. This entry is replaced
-  after the first eval run (EVAL-03).
+## D-09 Model selection
+- **Status:** accepted, 2026-11-30 (`06b-eval`), from the eval (EVAL-03). Provisional
+  from 2026-11-28 (interview rounds 8 and 9) until then.
 - **Context:**
   - The two calls have different shapes. Audience is a short, non-streaming extraction;
     content is streamed writing.
@@ -531,13 +531,16 @@ the sample run and budget in D-09 come from slice 3 (`ai-sessions/06-eval`).
     `LLM_CONTENT_EFFORT`.
   - `LLM_PROVIDER` defaults to `mock`. Real Claude runs only with
     `LLM_PROVIDER=anthropic` and a key, so nothing is spent by accident.
-  - Until the first eval run, both calls use these provisional defaults:
+  - The defaults, chosen from the eval (until then both calls used Opus 5.5 at
+    `medium`, provisional):
 
     | Call | Model env | Model | Effort env | Effort | Status |
     |---|---|---|---|---|---|
-    | audience | `LLM_AUDIENCE_MODEL` | `claude-opus-5-5` | `LLM_AUDIENCE_EFFORT` | `medium` | provisional |
-    | content | `LLM_CONTENT_MODEL` | `claude-opus-5-5` | `LLM_CONTENT_EFFORT` | `medium` | provisional |
+    | audience | `LLM_AUDIENCE_MODEL` | `claude-sonnet-5-5` | `LLM_AUDIENCE_EFFORT` | `medium` | accepted |
+    | content | `LLM_CONTENT_MODEL` | `claude-opus-5-5` | `LLM_CONTENT_EFFORT` | `medium` | accepted |
 
+  - The app sends the content prompt in its one-part form (`campaign.AppContentForm`,
+    FR-CNT-03), the user's pick from phase 1.
   - The eval picks the final values by the rule in A-41, per call:
     - Gates: zero silently dropped criteria, an exact final rule on at least 95% of the
       briefs with a false block counted as a miss, zero changed numbers, first-attempt
@@ -549,29 +552,78 @@ the sample run and budget in D-09 come from slice 3 (`ai-sessions/06-eval`).
     - Phase 2: only the efforts below the winner's default run, since a higher one
       cannot be picked. The lowest that passes the gates and keeps the winner's
       phase-1 quality is picked; otherwise the default stays.
-  - Phase 1 (2026-11-30, `eval/results/2026-11-30-phase1.md`, $1.59): the gate the
-    report first applied counted a rule as exact even when it blocked a campaign for
-    nothing, which A-41 counts as a miss. Fixed before phase 2; graded again, Haiku's
-    audience call falls from 96% to 88% and fails, and the winners stay: Sonnet 5.5
-    `high` for the audience call, Opus 5.5 `medium` for the content call.
-- **Why (provisional values):**
-  - Nothing has been measured yet. The most capable model, at its default effort
-    (`medium` on Opus 5.5, §13), is the least likely to fail the untested prompts while
-    the rest is built.
-  - Tests never use it; they run on the mock.
+  - **Phase 1** ([report](eval/results/2026-11-30-phase1.md), 2026-11-30, $1.59): every
+    model at its own default effort, all 26 briefs, both prompt forms.
+    - The gate the report first applied counted a rule as exact even when it blocked a
+      campaign for nothing, which A-41 counts as a miss. Fixed before phase 2 and
+      graded again: Haiku's audience call falls from 96% to 88% and fails.
+    - Form: one-part. One SMS with the name kept, with the seed's longest name,
+      current → one-part: Haiku 35% → 81%, Sonnet 77% → 100%, Opus 58% → 100%. It costs
+      time (Haiku's first text p95 13.0 s fails the 10 s gate) and, on Sonnet, 46% more
+      per content call.
+    - Audience: Sonnet 5.5 `high` and Opus 5.5 `medium` both 100%; Sonnet is cheaper.
+    - Content, one-part: Opus 5.5 `medium` and Sonnet 5.5 `high` both keep the name in
+      one SMS on 100%; Opus is valid on the first attempt on 100% against 92%.
+  - **Phase 2** (2026-11-30): each winner at other efforts, that call only.
+    - Audience ([report](eval/results/2026-11-30-phase2-audience.md), $0.08): Sonnet
+      `low` passes the gates but its exact final rule falls to 96% (U6: the whole brief
+      listed as unsupported, with no rule), so it is not picked; `medium` keeps 100%.
+    - Content ([report](eval/results/2026-11-30-phase2-content.md), $0.96): Opus `low`
+      passes the gates and keeps one SMS with the name on 100%. `high` was run as well
+      and fails the 10 s gate (first text p95 11.1 s).
+
+    | Call | Model, effort | Gates | Quality | First valid | p95 | Per call |
+    |---|---|---|---|---|---|---|
+    | audience | Sonnet 5.5 `medium` | pass | exact final rule, no false block: 100% (26/26) | 100% | stage 2.7 s | $0.0014 |
+    | content | Opus 5.5 `medium`, one-part | pass | one SMS with the name: 100% (26/26) | 100% | first text 7.5 s, stage 10.5 s | $0.0177 |
+
+    Neither has a dropped criterion, a false block, a wider audience or a changed
+    number. About $0.019 of LLM cost per campaign.
+  - **A deviation from A-41, the user's decision (2026-11-30):** the rule as written
+    picks Opus `low` for the content call, and the user kept `medium`.
+    - At `low`, first-attempt validity falls from 100% to 92% (24/26, two circumflex
+      words in the email, repaired on the second attempt); one more rejection would
+      fail the 90% gate. The repairs stretch the stage p95 from 10.5 s to 13.4 s, and
+      the email circumflex rate rises from 0% to 8%.
+    - The gain is small: $0.0149 against $0.0177 per call, and a first text p95 of
+      5.0 s against 7.5 s.
+    - **A known gap in the rule, not changed now:** phase 2's quality condition looks
+      only at the SMS (one SMS with the name), not at first-attempt validity, the
+      email, or the stage time with repairs. A later eval that changes a default
+      should judge those as well.
+  - **Why no `xhigh` or `max`:** phase 2 runs only the efforts below the winner's
+    default. The winner already passes there, and the rule picks the lowest effort
+    that passes, so a higher one cannot be picked. More effort also means more thinking
+    before the first text: Opus at `high` already took 11.1 s at p95, over the gate, and
+    `xhigh` and `max` think more (an inference; they were not measured).
+  - **Why 10 s to the first text:** the content call's first text comes after the
+    model's thinking, which cannot be turned off on Opus 5.5. In the samples the p95
+    was 5.4 to 13.8 s across models and forms, so A-41's first 3 s held for none. The
+    user set 10 s from those numbers, before phase 1; it admits every model on the
+    current form and Sonnet and Opus on one-part. While it writes, the screen shows that
+    Claude is writing and the elapsed time.
+- **Why:**
+  - The rule in A-41 was set before the results it judges, and the defaults follow it
+    except for the one recorded deviation.
+  - The two calls get different models: the audience call is a short extraction that
+    Sonnet does exactly at a lower cost, and the content call is writing, where Opus
+    keeps the facts and the name in one SMS and passes on the first attempt.
+  - Tests never use a real model; they run on the mock.
 - **Cost:**
-  - Opus 5.5 is the most expensive of the three per token (§13).
-  - The defaults stay unmeasured until the eval runs.
-  - The planned eval spend is about $6.5 (sample, phase 1, phase 2), with caps adding up
-    to $16 of the $20 monthly limit (A-42). With `REPEAT=1`, p95 latency is noisy.
+  - The eval cost $2.98 computed from usage: $0.36 for the samples, $1.59 for phase 1,
+    $1.03 for phase 2. The Console matched the samples and phase 1 (`eval/results/ledger.md`).
+  - Each run had its own cap; the caps added up to $14 of the $20 monthly limit (A-42).
+  - With `REPEAT=1`, p95 latency is noisy, and the 2-case margins above are within that
+    noise.
+  - The one-part rule to keep the name came from the same sample briefs that phase 1
+    scored (see Context), so its 100% may be optimistic on new briefs.
 - **How this entry is updated:**
-  - After phase 1 and phase 2, replace the table with the chosen values.
-  - Add each call's numbers (gates, p95 latency, cost per campaign) and a link to
-    the phase 1 and phase 2 reports in `eval/results/`.
-  - In the same change, update `.env.example` and the config defaults, and set the status
-    to accepted.
-  - `TestConfig_DefaultModelsMatchDecisionsRecord` parses the table above and fails when
-    the config defaults differ. Keep its columns.
+  - A new eval run that changes a default edits the table, the numbers and the report
+    links here, and `.env.example`, `compose.yaml` and the config defaults, in one
+    change.
+  - `TestConfig_DefaultModelsMatchDecisionsRecord` parses the table of defaults above
+    and fails when the config defaults, `.env.example` or `compose.yaml` differ, or a
+    status is not accepted. Keep its columns.
 - **Spec:** FR-LLM-01, EVAL-01, EVAL-02, EVAL-03, A-05, A-06, A-41, A-42.
 
 ## D-10 Tests run in containers, on real Postgres and mocks

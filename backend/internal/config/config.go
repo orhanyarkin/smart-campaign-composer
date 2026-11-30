@@ -179,12 +179,14 @@ var modelDefaultEffort = map[string]string{
 // that is not supported.
 func DefaultEffort(model string) string { return modelDefaultEffort[model] }
 
-// The provisional defaults of D-09: the most capable model at its default effort, until
-// the eval decides (EVAL-03). TestConfig_DefaultModelsMatchDecisionsRecord will check
-// them against DECISIONS.md.
+// The defaults of D-09, one model and effort per call, chosen from the eval (EVAL-03,
+// A-41). TestConfig_DefaultModelsMatchDecisionsRecord checks them against the table in
+// DECISIONS.md.
 const (
-	defaultLLMModel  = "claude-opus-5-5"
-	defaultLLMEffort = "medium"
+	defaultAudienceModel  = "claude-sonnet-5-5"
+	defaultAudienceEffort = "medium"
+	defaultContentModel   = "claude-opus-5-5"
+	defaultContentEffort  = "medium"
 )
 
 // Postgres holds the database connection settings.
@@ -227,8 +229,8 @@ func Load(lookup Lookup) (Config, error) {
 		LLMProvider:     LLMProvider(r.oneOf("LLM_PROVIDER", string(LLMMock), string(LLMMock), string(LLMAnthropic))),
 		AnthropicAPIKey: r.secret("ANTHROPIC_API_KEY", false),
 		LLM: LLM{
-			Audience:     r.llmCall("LLM_AUDIENCE", 60*time.Second),
-			Content:      r.llmCall("LLM_CONTENT", 120*time.Second),
+			Audience:     r.llmCall("LLM_AUDIENCE", defaultAudienceModel, defaultAudienceEffort, 60*time.Second),
+			Content:      r.llmCall("LLM_CONTENT", defaultContentModel, defaultContentEffort, 120*time.Second),
 			MaxRetries:   r.intIn("LLM_MAX_RETRIES", 2, 0, 5),
 			StageTimeout: r.durationIn("LLM_STAGE_TIMEOUT", 180*time.Second, time.Second, 30*time.Minute),
 		},
@@ -480,11 +482,11 @@ func (r *reader) zone(key, def string) *time.Location {
 
 // llmCall reads <prefix>_MODEL, <prefix>_EFFORT and <prefix>_TIMEOUT. A model outside
 // SupportedModels, and an effort that model does not support, are startup errors.
-func (r *reader) llmCall(prefix string, defTimeout time.Duration) LLMCall {
+func (r *reader) llmCall(prefix, defModel, defEffort string, defTimeout time.Duration) LLMCall {
 	modelKey, effortKey := prefix+"_MODEL", prefix+"_EFFORT"
 	call := LLMCall{
-		Model:   r.oneOf(modelKey, defaultLLMModel, SupportedModels()...),
-		Effort:  r.str(effortKey, defaultLLMEffort),
+		Model:   r.oneOf(modelKey, defModel, SupportedModels()...),
+		Effort:  r.str(effortKey, defEffort),
 		Timeout: r.durationIn(prefix+"_TIMEOUT", defTimeout, time.Second, 10*time.Minute),
 	}
 	// With an unsupported model there is no per-model list to check, so the effort is

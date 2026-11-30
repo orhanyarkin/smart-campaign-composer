@@ -168,13 +168,13 @@ func TestConfig_AnthropicProviderWithoutKeyFailsFast(t *testing.T) {
 
 // Covers: FR-LLM-01, FR-LLM-03
 func TestConfig_EachCallUsesItsOwnModelAndEffort(t *testing.T) {
-	// The defaults are the provisional ones of D-09, and the limits of FR-LLM-03.
+	// The defaults are the ones D-09 records from the eval, and the limits of FR-LLM-03.
 	cfg, err := Load(envMap(minimalEnv()))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
 	want := LLM{
-		Audience:     LLMCall{Model: "claude-opus-5-5", Effort: "medium", Timeout: 60 * time.Second},
+		Audience:     LLMCall{Model: "claude-sonnet-5-5", Effort: "medium", Timeout: 60 * time.Second},
 		Content:      LLMCall{Model: "claude-opus-5-5", Effort: "medium", Timeout: 120 * time.Second},
 		MaxRetries:   2,
 		StageTimeout: 180 * time.Second,
@@ -211,9 +211,85 @@ func TestConfig_EachCallUsesItsOwnModelAndEffort(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load with only the content call set: %v", err)
 	}
-	if cfg.LLM.Audience.Model != "claude-opus-5-5" || cfg.LLM.Audience.Effort != "medium" {
+	if cfg.LLM.Audience.Model != "claude-sonnet-5-5" || cfg.LLM.Audience.Effort != "medium" {
 		t.Errorf("setting the content call changed the audience call: %+v", cfg.LLM.Audience)
 	}
+}
+
+// Covers: EVAL-03
+func TestConfig_DefaultModelsMatchDecisionsRecord(t *testing.T) {
+	// D-09's table records each call's model and effort as the eval chose them. The
+	// config defaults, .env.example and the compose defaults must say the same.
+	rows := decisionsModelTable(t)
+	cfg, err := Load(envMap(minimalEnv()))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	example := readEnvExample(t)
+	compose, err := os.ReadFile("../../../compose.yaml")
+	if err != nil {
+		t.Fatalf("reading compose.yaml: %v", err)
+	}
+	calls := map[string]LLMCall{"audience": cfg.LLM.Audience, "content": cfg.LLM.Content}
+	for name, call := range calls {
+		row, ok := rows[name]
+		if !ok {
+			t.Errorf("D-09's table has no %s row", name)
+			continue
+		}
+		if row.status != "accepted" {
+			t.Errorf("D-09's %s row has status %q, want accepted", name, row.status)
+		}
+		if call.Model != row.model || call.Effort != row.effort {
+			t.Errorf("the %s call defaults to %s at %s; D-09 records %s at %s", name, call.Model, call.Effort, row.model, row.effort)
+		}
+		for key, value := range map[string]string{row.modelEnv: row.model, row.effortEnv: row.effort} {
+			if example[key] != value {
+				t.Errorf(".env.example sets %s=%q; D-09 records %q", key, example[key], value)
+			}
+			if line := fmt.Sprintf("%s: ${%s:-%s}", key, key, value); !strings.Contains(string(compose), line) {
+				t.Errorf("compose.yaml lacks %q", line)
+			}
+		}
+	}
+	if len(rows) != len(calls) {
+		t.Errorf("D-09's table has %d rows, want one per call (%d)", len(rows), len(calls))
+	}
+}
+
+type modelRow struct{ modelEnv, model, effortEnv, effort, status string }
+
+// decisionsModelTable reads the table of D-09 in DECISIONS.md: | Call | Model env |
+// Model | Effort env | Effort | Status |, one row per call.
+func decisionsModelTable(t *testing.T) map[string]modelRow {
+	t.Helper()
+	data, err := os.ReadFile("../../../DECISIONS.md")
+	if err != nil {
+		t.Fatalf("reading DECISIONS.md: %v", err)
+	}
+	_, entry, ok := strings.Cut(string(data), "\n## D-09 ")
+	if !ok {
+		t.Fatal("DECISIONS.md has no D-09 entry")
+	}
+	entry, _, _ = strings.Cut(entry, "\n## ")
+	rows := map[string]modelRow{}
+	for line := range strings.SplitSeq(entry, "\n") {
+		cells := strings.Split(strings.TrimSpace(line), "|")
+		if len(cells) != 8 || cells[0] != "" || cells[7] != "" {
+			continue
+		}
+		for i := range cells {
+			cells[i] = strings.Trim(strings.TrimSpace(cells[i]), "`")
+		}
+		if cells[1] != "audience" && cells[1] != "content" {
+			continue
+		}
+		if _, dup := rows[cells[1]]; dup {
+			t.Fatalf("D-09's table lists %s twice", cells[1])
+		}
+		rows[cells[1]] = modelRow{modelEnv: cells[2], model: cells[3], effortEnv: cells[4], effort: cells[5], status: cells[6]}
+	}
+	return rows
 }
 
 // Covers: FR-LLM-01, FR-LLM-03

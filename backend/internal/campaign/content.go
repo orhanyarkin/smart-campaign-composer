@@ -259,8 +259,9 @@ func (g *Generation) finish() {
 }
 
 // AppContentForm is the form of the content prompt that the app sends (FR-CNT-03). The
-// user picks it from the eval's sample run, which measures both forms (EVAL-01).
-const AppContentForm = prompts.FormCurrent
+// user picked it from the eval's phase 1, which measured both forms (EVAL-01, D-09):
+// one-part kept one SMS with the name on 100% of the briefs for Opus 5.5, against 58%.
+const AppContentForm = prompts.FormOnePart
 
 // ContentTask is the content call as the app makes it, in a form of the prompt: the
 // prompt for the brief, the audience sentence and the worst-case render of chk, the

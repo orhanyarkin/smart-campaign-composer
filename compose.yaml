@@ -83,8 +83,8 @@ services:
       LLM_PROVIDER: ${LLM_PROVIDER:-mock}
       # Empty unless you set it in .env; a key alone does not switch the provider (A-06).
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      # Provisional defaults until the eval decides (D-09).
-      LLM_AUDIENCE_MODEL: ${LLM_AUDIENCE_MODEL:-claude-opus-5-5}
+      # The defaults the eval chose (D-09).
+      LLM_AUDIENCE_MODEL: ${LLM_AUDIENCE_MODEL:-claude-sonnet-5-5}
       LLM_AUDIENCE_EFFORT: ${LLM_AUDIENCE_EFFORT:-medium}
       LLM_CONTENT_MODEL: ${LLM_CONTENT_MODEL:-claude-opus-5-5}
       LLM_CONTENT_EFFORT: ${LLM_CONTENT_EFFORT:-medium}

@@ -461,7 +461,8 @@ attempts.**
     - when the name or the footer is outside the tables, no single part is possible,
       and the line is left out.
     - The 160-rune check does not change. The eval measures both forms (EVAL-01,
-      EVAL-02), and the user picks the form the app uses from the sample run.
+      EVAL-02). The user picked `one-part` from phase 1, and the app sends it
+      (`campaign.AppContentForm`, D-09).
   - The check runs at preview, again on the frozen snapshot at approval, and per message
     at send (FR-SND-05).
 - Tests: `TestSMS_RejectsBodyOver160RunesAfterRender`,
@@ -1839,7 +1840,8 @@ is verified.
   - **Phase 2 (effort):** only for each call's phase-1 winner, run
     `make eval MODELS=<winner> EFFORTS="<the efforts below its default>" CALLS=<call>`.
     The winner already passes the gates at its default effort, so under A-41 a higher
-    effort cannot be picked and is not run (the user's decision, 2026-11-30). `CALLS`
+    effort cannot be picked and need not run (the user's decision, 2026-11-30; the
+    content run of that day ran `high` as well, and it failed the latency gate). `CALLS`
     (`audience`, `content`, or both, the default) keeps the run to the call whose
     winner it is, so phase 2 pays for one call only.
   - **Sample run, before phase 1** (the user's decision, 2026-11-30):
@@ -2007,14 +2009,16 @@ is verified.
 - Accept: for each call, the default (model, effort) is chosen by the rule in A-41 from a
   committed results file.
   - DECISIONS.md records the choice, the numbers and a link to that file.
-  - `.env.example` and the config defaults match it.
-  - Until the first eval run, the provisional default is `claude-opus-5-5` at `medium`
-    for both calls, labelled provisional.
+  - `.env.example`, the compose defaults and the config defaults match it.
+  - Chosen on 2026-11-30 (D-09): the audience call `claude-sonnet-5-5` at `medium`, the
+    content call `claude-opus-5-5` at `medium` with the one-part prompt. Until then both
+    calls used `claude-opus-5-5` at `medium`, labelled provisional.
 - Tests: `TestConfig_DefaultModelsMatchDecisionsRecord` (parses the DECISIONS.md entry),
   `TestEvalReport_AppliesTheA41Gates`,
   `TestEvalReport_CountsAFalseBlockAgainstTheExactRuleGate`.
   Proof: `DECISIONS.md#Model selection`
-- Code: `internal/config`
+- Code: `internal/config`, `internal/campaign` (`AppContentForm`), `compose.yaml`,
+  `.env.example`
 
 ## 10. Bonus backlog (ordered)
 Gate: the core is done when every §6-§9 ID passes trace-check (or is in README "Not
@@ -2055,9 +2059,9 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
 - **A-05 LLM calls:**
   - Two calls, both with structured outputs (`output_config.format`) and no tools:
     audience (non-streaming) and content (streaming).
-  - Each call's model and effort come from its own env vars (FR-LLM-01) and are chosen by
-    the eval (EVAL-03). Until then, both calls provisionally use `claude-opus-5-5` at
-    `medium`.
+  - Each call's model and effort come from its own env vars (FR-LLM-01) and were chosen
+    by the eval (EVAL-03, D-09): `claude-sonnet-5-5` at `medium` for the audience call,
+    `claude-opus-5-5` at `medium` for the content call.
   - Reason for two separate settings: the audience call is a short extraction and the
     content call is streamed writing. They may favour different cost/latency points.
   - Cost is per campaign, not per recipient (assumption, from the design: the LLM never
@@ -2156,7 +2160,7 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
     |---|---|---|---|---|
     | Sample | Haiku on all cases, Sonnet and Opus on 4; both prompt forms; Haiku's audience again on the per-operator schema | about $0.9 | $2 | $0.356 in three runs |
     | Phase 1 | 3 models × 26 cases, the audience call and the content call in both prompt forms (the user's decision after the sample) | about $2.5 (input priced uncached, so high) | $4 | $1.5939 (the Console: $1.59) |
-    | Phase 2 | each call's winner at the efforts below its default, that call only: Sonnet 5.5 audience at low and medium, Opus 5.5 content at low | $0.37 + $0.66 | $1 + $3 | - |
+    | Phase 2 | each call's winner at other efforts, that call only: Sonnet 5.5 audience at low and medium, Opus 5.5 content at low and high | $0.37 + $1.31 | $1 + $3 | $0.0783 + $0.9562 |
     | Reserve | one run again after a prompt fix (A-41), only if needed | - | $4 | - |
 
   - The caps add up to $14, under the $20 limit. The samples measured the token sizes
@@ -2236,6 +2240,12 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
     block, 100% (26/26); the content call's share of one SMS with the name kept, 100%
     (26/26). A lower effort below either value is not picked, and the default effort
     stays. The user set this on 2026-11-30, before phase 2 ran.
+  - **Phase 2 result** (2026-11-30): the audience call takes Sonnet 5.5 at `medium`
+    (`low` fell to 96%). For the content call the rule picks Opus 5.5 at `low`, and the
+    user kept `medium`: at `low` first-attempt validity fell from 100% to 92%, the
+    stage p95 rose from 10.5 s to 13.4 s, and the gain was small. D-09 records the
+    deviation, and the gap it shows: the phase 2 quality condition looks only at the
+    SMS. The rule is not changed now.
   - If none passes, pick the most accurate and record the trade-off.
   - Setting the bars before phase 1 keeps the full results from choosing their own bar.
     The report judges each configuration against them.
