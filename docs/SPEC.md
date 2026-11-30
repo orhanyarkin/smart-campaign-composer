@@ -1837,9 +1837,11 @@ is verified.
       rest of the most expensive model.
     - `make` takes variables, not `--flags`.
   - **Phase 2 (effort):** only for each call's phase-1 winner, run
-    `make eval MODELS=<winner> EFFORTS="low medium high" CALLS=<call>`, skipping the
-    level phase 1 already ran. `CALLS` (`audience`, `content`, or both, the default)
-    keeps the run to the call whose winner it is, so phase 2 pays for one call only.
+    `make eval MODELS=<winner> EFFORTS="<the efforts below its default>" CALLS=<call>`.
+    The winner already passes the gates at its default effort, so under A-41 a higher
+    effort cannot be picked and is not run (the user's decision, 2026-11-30). `CALLS`
+    (`audience`, `content`, or both, the default) keeps the run to the call whose
+    winner it is, so phase 2 pays for one call only.
   - **Sample run, before phase 1** (the user's decision, 2026-11-30):
     - `CASES=sample` runs one case per category (4 cases); `CASES=all` (the default)
       runs all of them.
@@ -2009,7 +2011,8 @@ is verified.
   - Until the first eval run, the provisional default is `claude-opus-5-5` at `medium`
     for both calls, labelled provisional.
 - Tests: `TestConfig_DefaultModelsMatchDecisionsRecord` (parses the DECISIONS.md entry),
-  `TestEvalReport_AppliesTheA41Gates`.
+  `TestEvalReport_AppliesTheA41Gates`,
+  `TestEvalReport_CountsAFalseBlockAgainstTheExactRuleGate`.
   Proof: `DECISIONS.md#Model selection`
 - Code: `internal/config`
 
@@ -2152,8 +2155,8 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
     | Run | What | Expected | Cap | Computed from usage |
     |---|---|---|---|---|
     | Sample | Haiku on all cases, Sonnet and Opus on 4; both prompt forms; Haiku's audience again on the per-operator schema | about $0.9 | $2 | $0.356 in three runs |
-    | Phase 1 | 3 models × 26 cases, the audience call and the content call in both prompt forms (the user's decision after the sample) | about $2.5 (input priced uncached, so high) | $4 | - |
-    | Phase 2 | each call's winner at its two other efforts, that call only | under $1 | $4 | - |
+    | Phase 1 | 3 models × 26 cases, the audience call and the content call in both prompt forms (the user's decision after the sample) | about $2.5 (input priced uncached, so high) | $4 | $1.5939 (the Console: $1.59) |
+    | Phase 2 | each call's winner at the efforts below its default, that call only: Sonnet 5.5 audience at low and medium, Opus 5.5 content at low | $0.37 + $0.66 | $1 + $3 | - |
     | Reserve | one run again after a prompt fix (A-41), only if needed | - | $4 | - |
 
   - The caps add up to $14, under the $20 limit. The samples measured the token sizes
@@ -2212,8 +2215,8 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
   were my proposal.
   - **Gates:**
     - audience: zero silently dropped criteria, an exact final rule on at least 95% of
-      the briefs (which also counts a campaign blocked for nothing), first-attempt
-      validity of at least 90%, and stage p95 at most 5 s;
+      the briefs (which also counts a campaign blocked for nothing: a false block is a
+      miss), first-attempt validity of at least 90%, and stage p95 at most 5 s;
     - content: zero changed numbers, first-attempt validity of at least 90%, and p95 to
       the first text at most 10 s. The first text comes after the model's thinking,
       which cannot be turned off on Opus 5.5, so the first version's 3 s held for no
@@ -2223,7 +2226,16 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
     audience call; for the content call, the share of SMS that fit one part with the
     name kept, then first-attempt validity. Cost per campaign breaks a tie: it is about
     $0.001 to $0.023, small next to the SMS themselves.
-  - **Phase 2:** for the winner, pick the lowest effort that still passes the gates.
+  - **Phase 1 result** (2026-11-30, `eval/results/2026-11-30-phase1.md`): the user
+    picked the one-part form. Audience: Sonnet 5.5 at `high`, tied with Opus 5.5 at
+    `medium` on the exact final rule (100%) and cheaper. Content: Opus 5.5 at `medium`,
+    tied with Sonnet 5.5 at `high` on one SMS with the name (100%), ahead on
+    first-attempt validity (100% against 92%).
+  - **Phase 2:** for the winner, pick the lowest effort that still passes the gates and
+    keeps its phase-1 quality: the audience call's exact final rule with no false
+    block, 100% (26/26); the content call's share of one SMS with the name kept, 100%
+    (26/26). A lower effort below either value is not picked, and the default effort
+    stays. The user set this on 2026-11-30, before phase 2 ran.
   - If none passes, pick the most accurate and record the trade-off.
   - Setting the bars before phase 1 keeps the full results from choosing their own bar.
     The report judges each configuration against them.

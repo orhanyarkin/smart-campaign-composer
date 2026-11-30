@@ -190,15 +190,18 @@ make eval MODELS="claude-sonnet-5-5 claude-opus-5-5" CASES=sample SMS_PROMPT="cu
 ```
 
 The sample above runs Haiku on every brief and Sonnet and Opus on one brief per
-category, each with both forms of the content prompt. Its results settle the prompt
-form, the latency thresholds and phase 1's cap (A-41, A-42). Then phase 1 compares the
-three models at their own default effort, and phase 2 tries the other efforts on each
-call's winner, for that call only:
+category, each with both forms of the content prompt. Its results set the latency
+thresholds and phase 1's cap (A-41, A-42). Then phase 1 compares the three models at
+their own default effort, with both prompt forms, and the user picks the form from it.
+Phase 2 tries the efforts below each call's winner's default, for that call only: the
+winner already passes at its default, so a higher effort cannot be picked (A-41). The
+runs of 2026-11-30:
 
 <!-- ci-skip: needs a real API key -->
 ```sh
-make eval SMS_PROMPT=<form> EVAL_MAX_USD=6 LABEL=phase1 YES=1
-make eval MODELS=<winner> EFFORTS="low high" CALLS=<call> SMS_PROMPT=<form> EVAL_MAX_USD=4 LABEL=phase2-<call> YES=1
+make eval SMS_PROMPT="current one-part" EVAL_MAX_USD=4 LABEL=phase1 YES=1
+make eval MODELS=claude-sonnet-5-5 EFFORTS="low medium" CALLS=audience SMS_PROMPT=one-part EVAL_MAX_USD=1 LABEL=phase2-audience YES=1
+make eval MODELS=claude-opus-5-5 EFFORTS=low CALLS=content SMS_PROMPT=one-part EVAL_MAX_USD=3 LABEL=phase2-content YES=1
 ```
 
 | Variable | Default | What it sets |

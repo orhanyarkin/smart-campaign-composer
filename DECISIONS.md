@@ -539,11 +539,21 @@ the sample run and budget in D-09 come from slice 3 (`ai-sessions/06-eval`).
     | content | `LLM_CONTENT_MODEL` | `claude-opus-5-5` | `LLM_CONTENT_EFFORT` | `medium` | provisional |
 
   - The eval picks the final values by the rule in A-41, per call:
-    - Gates: zero silently dropped criteria, zero changed numbers, and first-attempt
-      validity of at least 90%.
-    - Phase 1: the cheapest model per campaign within the latency bounds (audience p95
-      at most 5 s; content p95 to the first delta at most 3 s).
-    - Phase 2: the lowest effort that still passes the gates and the bounds.
+    - Gates: zero silently dropped criteria, an exact final rule on at least 95% of the
+      briefs with a false block counted as a miss, zero changed numbers, first-attempt
+      validity of at least 90%; audience stage p95 at most 5 s, content p95 to the
+      first text at most 10 s.
+    - Phase 1: among the models that pass, quality picks (audience: the exact final
+      rule; content: one SMS with the name kept, then first-attempt validity), and cost
+      per campaign breaks a tie. The user picked the one-part form from its results.
+    - Phase 2: only the efforts below the winner's default run, since a higher one
+      cannot be picked. The lowest that passes the gates and keeps the winner's
+      phase-1 quality is picked; otherwise the default stays.
+  - Phase 1 (2026-11-30, `eval/results/2026-11-30-phase1.md`, $1.59): the gate the
+    report first applied counted a rule as exact even when it blocked a campaign for
+    nothing, which A-41 counts as a miss. Fixed before phase 2; graded again, Haiku's
+    audience call falls from 96% to 88% and fails, and the winners stay: Sonnet 5.5
+    `high` for the audience call, Opus 5.5 `medium` for the content call.
 - **Why (provisional values):**
   - Nothing has been measured yet. The most capable model, at its default effort
     (`medium` on Opus 5.5, §13), is the least likely to fail the untested prompts while

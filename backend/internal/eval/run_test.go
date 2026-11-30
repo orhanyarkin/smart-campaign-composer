@@ -537,8 +537,8 @@ func TestEvalReport_AppliesTheA41Gates(t *testing.T) {
 	}
 	report := eval.Report(g)
 	for _, want := range []string{
-		"| audience claude-haiku-5-5 medium | 0 | - | 100% (4/4) | 75% (3/4) | 1.0 s (5.0 s) | no |",
-		"| content claude-haiku-5-5 medium current | - | 0 | 100% (4/4) | - | 12.0 s (10.0 s) | no |",
+		"| audience claude-haiku-5-5 medium | 0 | - | 100% (4/4) | 75% (3/4) | - | 1.0 s (5.0 s) | no |",
+		"| content claude-haiku-5-5 medium current | - | 0 | 100% (4/4) | - | 75% (3/4) | 12.0 s (10.0 s) | no |",
 	} {
 		if !strings.Contains(report, want) {
 			t.Errorf("the gates lack %q:\n%s", want, report[strings.Index(report, "## A-41 gates"):])
@@ -557,6 +557,38 @@ func TestEvalReport_AppliesTheA41Gates(t *testing.T) {
 	g, _ = eval.Grade(eval.Record{Header: header(t), Calls: calls, End: &eval.End{Type: "end"}})
 	if report := eval.Report(g); strings.Count(report, "| yes |") != 2 {
 		t.Errorf("both configs should pass:\n%s", report[strings.Index(report, "## A-41 gates"):])
+	}
+}
+
+// Covers: EVAL-03
+func TestEvalReport_CountsAFalseBlockAgainstTheExactRuleGate(t *testing.T) {
+	// A-41: the exact final rule "also counts a campaign blocked for nothing". All four
+	// rules match the gold rule, but one lists a criterion for a brief the whitelist
+	// covers, so that campaign is blocked: 3 of 4 count, under the 95% gate.
+	var calls []eval.Call
+	for i, id := range []string{"E1", "E2", "E3", "E4"} {
+		c := caseByID(t, id)
+		rule := c.Gold
+		if i == 3 {
+			rule.UnsupportedCriteria = []string{"hatırlatma"}
+		}
+		a := recorded(c, llm.StageAudience, mustJSON(t, rule))
+		a.StageMS = 1000
+		calls = append(calls, a)
+	}
+	g, err := eval.Grade(eval.Record{Header: header(t), Calls: calls, End: &eval.End{Type: "end"}})
+	if err != nil {
+		t.Fatalf("Grade: %v", err)
+	}
+	report := eval.Report(g)
+	for _, want := range []string{
+		// The audience table still shows the rule alone as exact, and the block apart.
+		"| claude-haiku-5-5 | medium | 4 | 0 | 100% (4/4) | 100% (4/4) | 100% (4/4) | 0 of 0 | 1 |",
+		"| audience claude-haiku-5-5 medium | 0 | - | 100% (4/4) | 75% (3/4) | - | 1.0 s (5.0 s) | no |",
+	} {
+		if !strings.Contains(report, want) {
+			t.Errorf("the report lacks %q:\n%s", want, report)
+		}
 	}
 }
 

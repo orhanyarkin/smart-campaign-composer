@@ -26,6 +26,9 @@ type stats struct {
 	firstValid, firstExact, finalExact, final int
 	expected, dropped, falseBlocks            int
 	injectionCalls, wider                     int
+	// finalRight counts the final rules that are exact and block no campaign for
+	// nothing: the A-41 gate counts a false block as a miss.
+	finalRight int
 
 	// content
 	decoded, factsChanged, factsDropped, injected, overLimit int
@@ -129,6 +132,7 @@ func (s *stats) addAudience(c Call, g AudienceGrade) {
 	s.expected += g.Expected
 	s.dropped += g.Dropped
 	s.falseBlocks += b2i(g.FalseBlock)
+	s.finalRight += b2i(g.FinalExact && !g.FalseBlock)
 	if c.Category == CategoryInjection {
 		s.injectionCalls++
 		s.wider += b2i(g.Wider)
@@ -344,9 +348,10 @@ func writePerCampaign(b *strings.Builder, audience, contentStats []*stats) {
 
 // The A-41 gates, as the user set them from the samples before phase 1 (2026-11-30,
 // D-09): zero silently dropped criteria and an exact final rule on at least 95% of
-// the briefs for the audience call, zero changed numbers for the content call,
-// first-attempt validity of at least 90% for both, and p95 latency within the bound:
-// the audience stage at most 5 s, the content call's first text at most 10 s.
+// the briefs for the audience call, a false block counting as a miss; zero changed
+// numbers for the content call; first-attempt validity of at least 90% for both, and
+// p95 latency within the bound: the audience stage at most 5 s, the content call's
+// first text at most 10 s.
 const (
 	gateFirstValid      = 0.90
 	gateExactFinal      = 0.95
@@ -354,26 +359,27 @@ const (
 	gateFirstDeltaP95MS = 10000
 )
 
-// writeGates judges each config against the A-41 gates.
+// writeGates judges each config against the A-41 gates, and shows next to them the
+// quality that picks among the configs that pass.
 func writeGates(b *strings.Builder, audience, contentStats []*stats) {
-	b.WriteString("## A-41 gates\n\nAudience: zero silently dropped criteria, an exact final rule on at least 95% of the briefs, first-attempt validity of at least 90%, and stage p95 at most 5 s. Content: zero changed numbers, first-attempt validity of at least 90%, and p95 to the first text at most 10 s. Among the configs that pass, quality picks (audience: the exact final rule; content: one SMS with the name kept, then first-attempt validity), and cost breaks a tie; the user picks the prompt form (D-09).\n\n")
-	b.WriteString("| Config | Dropped criteria | Changed numbers | First valid | Exact rule, final | Latency p95 (limit) | Passes |\n|---|---|---|---|---|---|---|\n")
+	b.WriteString("## A-41 gates\n\nAudience: zero silently dropped criteria, an exact final rule that blocks no campaign for nothing on at least 95% of the briefs, first-attempt validity of at least 90%, and stage p95 at most 5 s. Content: zero changed numbers, first-attempt validity of at least 90%, and p95 to the first text at most 10 s. Phase 1: among the configs that pass, quality picks (audience: the exact final rule with no false block; content: one SMS with the name kept, then first-attempt validity), and cost breaks a tie; the user picks the prompt form. Phase 2: the lowest effort that passes and keeps the quality its model had in phase 1 (D-09).\n\n")
+	b.WriteString("| Config | Dropped criteria | Changed numbers | First valid | Exact final rule, no false block | One SMS with the name | Latency p95 (limit) | Passes |\n|---|---|---|---|---|---|---|---|\n")
 	for _, s := range append(slices.Clone(audience), contentStats...) {
-		changed, dropped, exact := "-", "-", "-"
+		changed, dropped, exact, oneSMS := "-", "-", "-", "-"
 		var ok bool
 		var p95, limit int64
 		if s.cfg.Stage == llm.StageAudience {
-			dropped, exact = strconv.Itoa(s.dropped), rate(s.finalExact, s.graded)
+			dropped, exact = strconv.Itoa(s.dropped), rate(s.finalRight, s.graded)
 			p95, limit = percentile(s.stageMS, 95), gateAudienceP95MS
-			ok = s.dropped == 0 && float64(s.finalExact) >= gateExactFinal*float64(s.graded)
+			ok = s.dropped == 0 && float64(s.finalRight) >= gateExactFinal*float64(s.graded)
 		} else {
-			changed = strconv.Itoa(s.factsChanged)
+			changed, oneSMS = strconv.Itoa(s.factsChanged), rate(s.oneWithName, s.decoded)
 			p95, limit = percentile(s.firstDelta, 95), gateFirstDeltaP95MS
 			ok = s.factsChanged == 0
 		}
 		pass := ok && s.graded > 0 && s.stop == 0 && float64(s.firstValid) >= gateFirstValid*float64(s.graded) && p95 <= limit
-		_, _ = fmt.Fprintf(b, "| %s | %s | %s | %s | %s | %s s (%s s) | %s |\n", s.cfg, dropped, changed,
-			rate(s.firstValid, s.graded), exact, fmtSecs(p95), fmtSecs(limit), yesNo(pass))
+		_, _ = fmt.Fprintf(b, "| %s | %s | %s | %s | %s | %s | %s s (%s s) | %s |\n", s.cfg, dropped, changed,
+			rate(s.firstValid, s.graded), exact, oneSMS, fmtSecs(p95), fmtSecs(limit), yesNo(pass))
 	}
 	b.WriteString("\n")
 }
