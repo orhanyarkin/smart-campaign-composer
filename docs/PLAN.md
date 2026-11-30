@@ -309,6 +309,9 @@ order the work is done, what each slice closes, and when a slice counts as done.
       decide. A `one-part` form of the content prompt gives the single-part budget
       (FR-CNT-03) beside the current form, and the sample run measures both with the
       single-SMS rate (EVAL-02). The user picks the form the app ships before phase 1.
+    - Changed again after the samples (the user's decision, D-09): four briefs per
+      model could not carry the choice, so phase 1 runs both forms on all 26 and the
+      user picks the form from that.
   - The circumflex rate per field and a closed list of Turkish spelling checks, such as
     a capital letter after the comma that follows the name (EVAL-02, the user's
     request). They are measured only; the validator does not change.

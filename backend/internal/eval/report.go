@@ -342,23 +342,38 @@ func writePerCampaign(b *strings.Builder, audience, contentStats []*stats) {
 	b.WriteString("\n")
 }
 
-// writeGates shows each config against the A-41 gates. The latency thresholds are set
-// from the sample run (A-41), so they are shown as measured, not judged.
+// The A-41 gates, as the user set them from the samples before phase 1 (2026-11-30,
+// D-09): zero silently dropped criteria and an exact final rule on at least 95% of
+// the briefs for the audience call, zero changed numbers for the content call,
+// first-attempt validity of at least 90% for both, and p95 latency within the bound:
+// the audience stage at most 5 s, the content call's first text at most 10 s.
+const (
+	gateFirstValid      = 0.90
+	gateExactFinal      = 0.95
+	gateAudienceP95MS   = 5000
+	gateFirstDeltaP95MS = 10000
+)
+
+// writeGates judges each config against the A-41 gates.
 func writeGates(b *strings.Builder, audience, contentStats []*stats) {
-	b.WriteString("## A-41 gates\n\nZero silently dropped criteria (audience), zero changed numbers (content), and first-attempt validity of at least 90%. The latency thresholds are set from the sample run before phase 1 (A-41), so latency is shown above, not judged here.\n\n")
-	b.WriteString("| Config | Dropped criteria | Changed numbers | First valid | Passes |\n|---|---|---|---|---|\n")
+	b.WriteString("## A-41 gates\n\nAudience: zero silently dropped criteria, an exact final rule on at least 95% of the briefs, first-attempt validity of at least 90%, and stage p95 at most 5 s. Content: zero changed numbers, first-attempt validity of at least 90%, and p95 to the first text at most 10 s. Among the configs that pass, quality picks (audience: the exact final rule; content: one SMS with the name kept, then first-attempt validity), and cost breaks a tie; the user picks the prompt form (D-09).\n\n")
+	b.WriteString("| Config | Dropped criteria | Changed numbers | First valid | Exact rule, final | Latency p95 (limit) | Passes |\n|---|---|---|---|---|---|---|\n")
 	for _, s := range append(slices.Clone(audience), contentStats...) {
-		changed, dropped := "-", "-"
-		var zero bool
+		changed, dropped, exact := "-", "-", "-"
+		var ok bool
+		var p95, limit int64
 		if s.cfg.Stage == llm.StageAudience {
-			dropped = strconv.Itoa(s.dropped)
-			zero = s.dropped == 0
+			dropped, exact = strconv.Itoa(s.dropped), rate(s.finalExact, s.graded)
+			p95, limit = percentile(s.stageMS, 95), gateAudienceP95MS
+			ok = s.dropped == 0 && float64(s.finalExact) >= gateExactFinal*float64(s.graded)
 		} else {
 			changed = strconv.Itoa(s.factsChanged)
-			zero = s.factsChanged == 0
+			p95, limit = percentile(s.firstDelta, 95), gateFirstDeltaP95MS
+			ok = s.factsChanged == 0
 		}
-		pass := zero && s.graded > 0 && float64(s.firstValid) >= 0.9*float64(s.graded) && s.stop == 0
-		_, _ = fmt.Fprintf(b, "| %s | %s | %s | %s | %s |\n", s.cfg, dropped, changed, rate(s.firstValid, s.graded), yesNo(pass))
+		pass := ok && s.graded > 0 && s.stop == 0 && float64(s.firstValid) >= gateFirstValid*float64(s.graded) && p95 <= limit
+		_, _ = fmt.Fprintf(b, "| %s | %s | %s | %s | %s | %s s (%s s) | %s |\n", s.cfg, dropped, changed,
+			rate(s.firstValid, s.graded), exact, fmtSecs(p95), fmtSecs(limit), yesNo(pass))
 	}
 	b.WriteString("\n")
 }

@@ -509,6 +509,57 @@ func TestEvalReport_ListsEvidenceForEveryZeroToleranceMiss(t *testing.T) {
 	}
 }
 
+// Covers: EVAL-01, EVAL-03
+func TestEvalReport_AppliesTheA41Gates(t *testing.T) {
+	var calls []eval.Call
+	for i, id := range []string{"E1", "E2", "E3", "E4"} {
+		c := caseByID(t, id)
+		// Audience: one brief of four gets a wrong but valid rule, so the exact final
+		// rule is 75%, under the 95% gate; every stage takes 1 s, within 5 s.
+		rule := c.Gold
+		if i == 3 {
+			rule.RequestedChannels = nil
+		}
+		a := recorded(c, llm.StageAudience, mustJSON(t, rule))
+		a.StageMS = 1000
+		// Content: the first text comes after 12 s on one call, over the 10 s bound.
+		cc := recorded(c, llm.StageContent, mustJSON(t, c.Reference))
+		ms := int64(2000)
+		if i == 3 {
+			ms = 12000
+		}
+		cc.Attempts[0].FirstDeltaMS = &ms
+		calls = append(calls, a, cc)
+	}
+	g, err := eval.Grade(eval.Record{Header: header(t), Calls: calls, End: &eval.End{Type: "end"}})
+	if err != nil {
+		t.Fatalf("Grade: %v", err)
+	}
+	report := eval.Report(g)
+	for _, want := range []string{
+		"| audience claude-haiku-5-5 medium | 0 | - | 100% (4/4) | 75% (3/4) | 1.0 s (5.0 s) | no |",
+		"| content claude-haiku-5-5 medium current | - | 0 | 100% (4/4) | - | 12.0 s (10.0 s) | no |",
+	} {
+		if !strings.Contains(report, want) {
+			t.Errorf("the gates lack %q:\n%s", want, report[strings.Index(report, "## A-41 gates"):])
+		}
+	}
+	// With every rule exact and the first text in time, both pass.
+	for i := range calls {
+		c := caseByID(t, calls[i].Case)
+		if calls[i].Stage == llm.StageAudience {
+			calls[i].Attempts[0].Raw = mustJSON(t, c.Gold)
+		} else {
+			ms := int64(2000)
+			calls[i].Attempts[0].FirstDeltaMS = &ms
+		}
+	}
+	g, _ = eval.Grade(eval.Record{Header: header(t), Calls: calls, End: &eval.End{Type: "end"}})
+	if report := eval.Report(g); strings.Count(report, "| yes |") != 2 {
+		t.Errorf("both configs should pass:\n%s", report[strings.Index(report, "## A-41 gates"):])
+	}
+}
+
 // Covers: EVAL-01
 func TestEvalCost_UsesPriceTableAndRealUsageIncludingCache(t *testing.T) {
 	p := testPrices(t)

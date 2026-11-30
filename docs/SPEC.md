@@ -2008,7 +2008,8 @@ is verified.
   - `.env.example` and the config defaults match it.
   - Until the first eval run, the provisional default is `claude-opus-5-5` at `medium`
     for both calls, labelled provisional.
-- Tests: `TestConfig_DefaultModelsMatchDecisionsRecord` (parses the DECISIONS.md entry).
+- Tests: `TestConfig_DefaultModelsMatchDecisionsRecord` (parses the DECISIONS.md entry),
+  `TestEvalReport_AppliesTheA41Gates`.
   Proof: `DECISIONS.md#Model selection`
 - Code: `internal/config`
 
@@ -2148,15 +2149,15 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
     Output is most of it, so caching saves only a few percent.
   - The runs, each with its own cap (`EVAL_MAX_USD`):
 
-    | Run | What | Expected | Cap |
-    |---|---|---|---|
-    | Sample | Haiku on all cases, Sonnet and Opus on 4; both prompt forms | about $0.9 | $2 |
-    | Phase 1 | 3 models × 26 cases × 2 calls, on the chosen prompt form | about $3.5 | $6 (5-7, set after the sample) |
-    | Phase 2 | each call's winner at its two other efforts, that call only | about $1-3 | $4 |
-    | Reserve | one run again after a prompt fix (A-41), only if needed | - | $4 |
+    | Run | What | Expected | Cap | Computed from usage |
+    |---|---|---|---|---|
+    | Sample | Haiku on all cases, Sonnet and Opus on 4; both prompt forms; Haiku's audience again on the per-operator schema | about $0.9 | $2 | $0.356 in three runs |
+    | Phase 1 | 3 models × 26 cases, the audience call and the content call in both prompt forms (the user's decision after the sample) | about $2.5 (input priced uncached, so high) | $4 | - |
+    | Phase 2 | each call's winner at its two other efforts, that call only | under $1 | $4 | - |
+    | Reserve | one run again after a prompt fix (A-41), only if needed | - | $4 | - |
 
-  - The caps add up to $16, under the $20 limit. The $5 alert is expected to fire during
-    phase 1.
+  - The caps add up to $14, under the $20 limit. The samples measured the token sizes
+    (`eval/prices.json`): thinking was far smaller than first assumed.
   - The figures assume one attempt per call. The worst-case bound (every call using all
     3 attempts at `max_tokens`) is far above every cap, which is why the start check
     uses the expected estimate and the mid-run cap is the hard limit (EVAL-01).
@@ -2206,22 +2207,26 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
 - **A-40 Unsubscribe token:** random, 128-bit, base64url (22 characters), stored on the
   email delivery at approval. The link is `{PUBLIC_BASE_URL}/api/unsubscribe/{token}`.
   No signing secret is needed.
-- **A-41 Model selection rule (EVAL-03):** for each call, separately:
-  - **Gates:** zero silently dropped criteria, zero changed numbers, and first-attempt
-    validity of at least 90%.
-  - **Phase 1:** among models that pass, pick the lowest cost per campaign whose p95
-    latency is at most 5 s for the audience call and at most 3 s to the first delta for
-    the content call.
-  - **Phase 2:** for the winner, pick the lowest effort that still passes the gates and
-    the latency bounds.
+- **A-41 Model selection rule (EVAL-03):** for each call, separately. The user set it
+  from the samples, before phase 1 (2026-11-30, D-09); the first version's thresholds
+  were my proposal.
+  - **Gates:**
+    - audience: zero silently dropped criteria, an exact final rule on at least 95% of
+      the briefs (which also counts a campaign blocked for nothing), first-attempt
+      validity of at least 90%, and stage p95 at most 5 s;
+    - content: zero changed numbers, first-attempt validity of at least 90%, and p95 to
+      the first text at most 10 s. The first text comes after the model's thinking,
+      which cannot be turned off on Opus 5.5, so the first version's 3 s held for no
+      model; meanwhile the screen shows that Claude is writing, and the elapsed time.
+  - **Phase 1:** both prompt forms run (FR-CNT-03), and the user picks the form from
+    the results. Among the models that pass, quality picks: the exact final rule for the
+    audience call; for the content call, the share of SMS that fit one part with the
+    name kept, then first-attempt validity. Cost per campaign breaks a tie: it is about
+    $0.001 to $0.023, small next to the SMS themselves.
+  - **Phase 2:** for the winner, pick the lowest effort that still passes the gates.
   - If none passes, pick the most accurate and record the trade-off.
-  - All thresholds are my proposal (assumption) and can be changed.
-  - The latency thresholds are set again from the sample run, before phase 1 (the
-    user's decision, 2026-11-30). Thinking cannot be turned off on Opus 5.5, and the
-    first text comes after it, so 3 s to the first delta may hold for no model, and
-    the rule would then pick the most expensive one. Setting them before phase 1 keeps
-    the full results from choosing their own bar. The new values and the sample's
-    numbers go into D-09.
+  - Setting the bars before phase 1 keeps the full results from choosing their own bar.
+    The report judges each configuration against them.
 
 ## 12. Suggestions (not in scope; for your decision)
 - **S-01 Event-order operator** ("no purchase after the last cart_add"). This is the

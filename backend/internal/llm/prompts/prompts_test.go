@@ -78,6 +78,11 @@ func TestPrompt_OnePartFormGivesSinglePartBudget(t *testing.T) {
 	if !strings.HasPrefix(one, prompts.ContentPrefix) || !strings.Contains(one, "costs twice as much") {
 		t.Errorf("the one-part prefix: %q", one)
 	}
+	// The name is counted in the budget, so the form asks the model to keep it: the
+	// samples saw it dropped to make room (D-09).
+	if !strings.Contains(one, "Keep {{first_name}} as the form of address in sms.body: the limit already counts one name") {
+		t.Errorf("the one-part prefix does not ask to keep the name: %q", one)
+	}
 	if strings.Contains(one, "49") || strings.Contains(one, "81") {
 		t.Error("the single-part budget leaked into the fixed prefix")
 	}

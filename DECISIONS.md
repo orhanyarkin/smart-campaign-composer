@@ -502,8 +502,30 @@ the sample run and budget in D-09 come from slice 3 (`ai-sessions/06-eval`).
       A-41 latency thresholds, and phase 1's cap. So phase 1 picks the model on the
       prompt the app will ship, against a bar set before its own results.
     - The budget became $110 of credit in a workspace of its own, with a $20 monthly
-      limit; each run has its own cap, and the caps add up to $16 (A-42).
+      limit; each run has its own cap, and the caps add up to $14 (A-42).
     - Real time, not the Message Batches API (D-22).
+  - What the samples showed, and what the user decided from it (2026-11-30, after
+    three runs for $0.356 computed from usage):
+    - The audience schema let every parameter be optional, and Haiku left out `count`,
+      `min` and `max`: 42% valid on the first attempt. Each condition now gets its
+      operator's shape (FR-AUD-01); Haiku then wrote a valid rule for all 26 briefs.
+    - The one-part prompt form put more SMS in one part, partly by dropping the name:
+      Haiku kept it in 13 of 26 against 18, Sonnet in 2 of 4 against 4; Opus kept it.
+      The user decided:
+      - phase 1 runs both forms on all 26 briefs, and the user picks the form from
+        that, not from four briefs per model;
+      - the one-part form gets one general rule before phase 1: keep `{{first_name}}`,
+        since the limit already counts it. **This correction came from the same sample
+        briefs that phase 1 scores**, so it is tuned on what it is measured on; it is
+        a rule about the budget's own meaning, not about any brief, and it is the only
+        change made from them. The audience prompt stays as it is for phase 1, although
+        Haiku blocked three briefs for nothing (E3, F2, F5), since Sonnet and Opus have
+        not seen those briefs.
+    - A-41 as first written would have picked Haiku on cost and could not see those
+      blocks, and its 3 s to the first text held for no model. The user set the gates
+      before phase 1 (A-41): an exact final rule on 95% of the briefs; p95 at most 5 s
+      for the audience stage and 10 s to the first text; and quality, not cost, picks
+      among the models that pass, with cost breaking a tie.
 - **Decision:**
   - Each call reads `LLM_AUDIENCE_MODEL`, `LLM_AUDIENCE_EFFORT`, `LLM_CONTENT_MODEL` and
     `LLM_CONTENT_EFFORT`.

@@ -58,6 +58,7 @@ const onePartRule = `
 One SMS
 - When <limits> gives a limit for sms.body as one SMS, that is how much of your own text lets the SMS go out as one message. There each ç, ğ, ı, İ, ş, Ğ and Ş counts 2 and every other character 1; the variables are already counted.
 - An SMS over that limit goes out as two messages and costs twice as much. Keep sms.body within it: say the offer and what to do next, and leave the rest to the email.
+- Keep {{first_name}} as the form of address in sms.body: the limit already counts one name, so leaving it out gains no room. Shorten your own words instead.
 `
 
 // ContentPrefixFor is the fixed system prompt of the content call in a form. Each form
