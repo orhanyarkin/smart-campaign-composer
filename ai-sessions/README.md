@@ -10,8 +10,8 @@ scrubbed with `scripts/scrub-sessions --fix`, then `--check`, before it is commi
 Claude Code compacted this session automatically while it sat idle near its end, and
 `/export` keeps only what comes after a compaction, so the export held only the last
 message. The part before the compaction was therefore rendered from the session's local
-raw transcript by a script, and the `/export` text follows it from "Conversation
-compacted".
+raw transcript by a script. A second `/export`, taken at the end of the session, follows
+it from "Conversation compacted" and covers the rest.
 
 - Only the user's messages, Claude's messages, and the tool calls with their results
   are taken. Meta records (API requests, session owner, bridge, permission mode and the
