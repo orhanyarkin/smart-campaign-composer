@@ -2238,7 +2238,8 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
     - content: zero changed numbers, first-attempt validity of at least 90%, and p95 to
       the first text at most 10 s. The first text comes after the model's thinking,
       which cannot be turned off on Opus 5.5, so the first version's 3 s held for no
-      model; meanwhile the screen shows that Claude is writing, and the elapsed time.
+      model; meanwhile the screen says "Mesajlar yazılıyor" (the messages are being
+      written) and shows the elapsed time.
   - **Phase 1:** both prompt forms run (FR-CNT-03), and the user picks the form from
     the results. Among the models that pass, quality picks: the exact final rule for the
     audience call; for the content call, the share of SMS that fit one part with the

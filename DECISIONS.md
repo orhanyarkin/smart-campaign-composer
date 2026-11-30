@@ -232,8 +232,8 @@ results and its acceptance come from `ai-sessions/06b-eval`.
   - A bad output can cost up to 3× the tokens and latency.
   - The stage cap can stop a third attempt that might have passed. The marketer then
     retries by hand.
-  - The marketer sees unvalidated text while it streams. The UI says Claude is writing
-    ("Mesajlar yazılıyor"; it said "Doğrulanıyor" until the work after slice 2)
+  - The marketer sees unvalidated text while it streams. The UI says the messages are
+    being written ("Mesajlar yazılıyor"; it said "Doğrulanıyor" until the work after slice 2)
     and offers approval only after validation.
   - A refusal ends the generation with no automatic recovery.
 - **Spec:** FR-AUD-01, FR-AUD-11, FR-CNT-01, FR-CNT-08, FR-CNT-09, FR-CNT-11, FR-CNT-12,
@@ -602,8 +602,9 @@ results and its acceptance come from `ai-sessions/06b-eval`.
     model's thinking, which cannot be turned off on Opus 5.5. In the samples the p95
     was 5.4 to 13.8 s across models and forms, so A-41's first 3 s held for none. The
     user set 10 s from those numbers, before phase 1; it admits every model on the
-    current form and Sonnet and Opus on one-part. While it writes, the screen shows that
-    Claude is writing and the elapsed time.
+    current form and Sonnet and Opus on one-part. While the copy is written, the screen
+    says "Mesajlar yazılıyor" (the messages are being written) and shows the elapsed
+    time against the stage limit.
 - **Why:**
   - The rule in A-41 was set before the results it judges, and the defaults follow it
     except for the one recorded deviation.
