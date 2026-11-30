@@ -46,7 +46,7 @@ test('marketer runs sample brief to completed dashboard', async ({ page }) => {
   // Approval is not offered before the copy is checked.
   await expect(page.getByRole('button', { name: 'Onaya geç' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Mesajları üret' }).click()
-  await expect(page.getByText('Claude mesajları yazıyor')).toBeVisible()
+  await expect(page.getByText('Claude mesajları yazıyor', { exact: true })).toBeVisible()
   await expectSampleContent(page)
   await expect(page.getByText('1. denemede, kaydedildi.')).toBeVisible()
 
