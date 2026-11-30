@@ -83,13 +83,19 @@ test('marketer runs sample brief to completed dashboard', async ({ page }) => {
   // What the approval does is said beside the button, with the numbers.
   // ... and the SMS it sends at most (FR-CNT-10): this copy is one SMS for everyone.
   await expect(
-    page.getByText('Onaylarsanız 246 kişiye birer SMS ve 286 kişiye e-posta', { exact: false }),
+    page.getByText('Onaylarsanız 246 kişiye birer SMS ve 286 kişiye birer e-posta', {
+      exact: false,
+    }),
   ).toBeVisible()
   await page.getByRole('button', { name: 'Onayla', exact: true }).click()
   // The approval is done; the send is the step now.
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gönderim')
   await expect(page.getByText('Onaylandı', { exact: true })).toBeVisible()
   await expect(page.getByText('hiçbir şey gönderilmedi', { exact: false })).toBeVisible()
+  // "Onayla" was at the bottom of the page: the new step shows from its top, its title
+  // focused, so what says it worked is in view (ui-taste).
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+  await expect(page.getByText('Onaylandı', { exact: true })).toBeInViewport()
   // The SMS now carries the campaign's own short link.
   await expect(sms).toContainText(/\/r\/[0-9A-Za-z]{8}/)
 

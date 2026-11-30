@@ -167,46 +167,51 @@ onMounted(() => root.value?.querySelector<HTMLElement>('textarea, input')?.focus
   <form ref="root" class="message-edit" novalidate @submit.prevent="save">
     <UiBanner v-if="notice" tone="warning" :title="notice" />
 
-    <div v-if="channel === 'sms'" class="message-edit-group">
+    <!-- The fields; what follows the typing sits right under each field, above its hint
+         (UiField's status slot). -->
+    <div class="message-edit-fields">
       <UiField
+        v-if="channel === 'sms'"
         v-model="smsBody"
         label="Metin"
         :hint="HINT_BODY"
         :error="fieldError('sms.body')"
         multiline
         :rows="4"
-      />
-      <div class="message-edit-cost" data-testid="sms-cost">
-        <template v-if="!over && problems.length === 0">
-          <p class="t-sm t-num" :class="sms.parts > 1 ? 'message-edit-strong' : 't-muted'">
-            {{ sms.sentence }}
-          </p>
-          <p v-for="reason in sms.reasons" :key="reason" class="t-sm">{{ reason }}</p>
+      >
+        <template #status>
+          <div class="message-edit-cost" data-testid="sms-cost">
+            <template v-if="!over && problems.length === 0">
+              <p class="t-sm t-num" :class="sms.parts > 1 ? 'message-edit-strong' : 't-muted'">
+                {{ sms.sentence }}
+              </p>
+              <p v-for="reason in sms.reasons" :key="reason" class="t-sm">{{ reason }}</p>
+            </template>
+            <p
+              class="t-sm t-num"
+              :class="sms.length.over ? 'message-edit-over' : 't-muted'"
+              data-testid="sms-length"
+            >
+              {{ sms.length.text }}
+            </p>
+          </div>
         </template>
-        <p
-          class="t-sm t-num"
-          :class="sms.length.over ? 'message-edit-over' : 't-muted'"
-          data-testid="sms-length"
-        >
-          {{ sms.length.text }}
-        </p>
-      </div>
-    </div>
+      </UiField>
 
-    <template v-else>
-      <!-- The subject and the body are two groups, each with its own length. -->
-      <div class="message-edit-group">
+      <template v-else>
+        <!-- The subject and the body, each with its own length. -->
         <UiField
           v-model="subject"
           label="Konu"
           hint="{{first_name}} alıcının adıyla değişir; adı kayıtlı değilse virgülüyle birlikte kalkar."
           :error="fieldError('email.subject')"
-        />
-        <p class="t-sm t-num" :class="email.subject.over ? 'message-edit-over' : 't-muted'">
-          {{ email.subject.text }}
-        </p>
-      </div>
-      <div class="message-edit-group">
+        >
+          <template #status>
+            <p class="t-sm t-num" :class="email.subject.over ? 'message-edit-over' : 't-muted'">
+              {{ email.subject.text }}
+            </p>
+          </template>
+        </UiField>
         <UiField
           v-model="emailBody"
           label="Metin"
@@ -214,34 +219,48 @@ onMounted(() => root.value?.querySelector<HTMLElement>('textarea, input')?.focus
           :error="fieldError('email.body')"
           multiline
           :rows="10"
-        />
-        <p class="t-sm t-num" :class="email.body.over ? 'message-edit-over' : 't-muted'">
-          {{ email.body.text }}
-        </p>
-      </div>
-    </template>
+        >
+          <template #status>
+            <p class="t-sm t-num" :class="email.body.over ? 'message-edit-over' : 't-muted'">
+              {{ email.body.text }}
+            </p>
+          </template>
+        </UiField>
+      </template>
+    </div>
 
-    <p v-if="problems.length > 0" class="t-sm message-edit-over" role="alert">
-      Değişikliğiniz kaydedilmedi; işaretli yerleri düzeltin.
-    </p>
-    <p v-if="error" class="t-sm message-edit-over" role="alert">{{ error }}</p>
-    <div class="message-edit-actions">
-      <UiButton type="submit" variant="primary" :disabled="saving || over">
-        {{ saving ? 'Kaydediliyor…' : 'Kaydet' }}
-      </UiButton>
-      <UiButton :disabled="saving" @click="emit('cancel')">Vazgeç</UiButton>
+    <!-- The save's own outcome and its buttons stay with the fields they save, closer
+         than the next message (the ux-reviewer, 07b). -->
+    <div class="message-edit-end">
+      <p v-if="problems.length > 0" class="t-sm message-edit-over" role="alert">
+        Değişikliğiniz kaydedilmedi; işaretli yerleri düzeltin.
+      </p>
+      <p v-if="error" class="t-sm message-edit-over" role="alert">{{ error }}</p>
+      <div class="message-edit-actions">
+        <UiButton type="submit" variant="primary" :disabled="saving || over">
+          {{ saving ? 'Kaydediliyor…' : 'Kaydet' }}
+        </UiButton>
+        <UiButton :disabled="saving" @click="emit('cancel')">Vazgeç</UiButton>
+      </div>
     </div>
   </form>
 </template>
 
 <style scoped>
+/* The spacing table of ui-taste: the fields of a form --space-6 apart, the notice, the
+   fields and the end of the form --space-3, and the end's lines --space-2. */
 .message-edit {
   display: grid;
-  gap: var(--space-6);
+  gap: var(--space-3);
   max-width: var(--measure);
 }
 
-.message-edit-group {
+.message-edit-fields {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.message-edit-end {
   display: grid;
   gap: var(--space-2);
 }

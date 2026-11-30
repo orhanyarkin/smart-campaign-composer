@@ -256,7 +256,9 @@ const smsSentence = computed(() => {
 
 const outcome = computed(() => {
   const parts = selected.value.map((ch) =>
-    ch === 'sms' ? smsSentence.value : `${number.format(counts.value.email ?? 0)} kişiye e-posta`,
+    ch === 'sms'
+      ? smsSentence.value
+      : `${number.format(counts.value.email ?? 0)} kişiye birer e-posta`,
   )
   return `Onaylarsanız ${parts.join(' ve ')} gönderilmek üzere sıraya alınır. Sonra brief, kitle ve mesajlar değiştirilemez.`
 })
@@ -296,17 +298,20 @@ const approvedChannels = computed(() => approval.value?.channels ?? [])
 
     <!-- Approved: what went into the queue, as it was frozen. -->
     <template v-else-if="approval">
-      <ApprovalSummary
-        mode="approved"
-        :channels="approval.channels"
-        :counts="approval.frozen_counts"
-        :previous="approval.preview_counts"
-        :counted-at="approval.approved_at"
-        :zone="approval.zone"
-      />
-      <p class="t-body approval-note">
-        Mesajlar gönderim için sırada; henüz hiçbir şey gönderilmedi.
-      </p>
+      <!-- The approval and what it means now are one part of the step. -->
+      <div class="approval-done">
+        <ApprovalSummary
+          mode="approved"
+          :channels="approval.channels"
+          :counts="approval.frozen_counts"
+          :previous="approval.preview_counts"
+          :counted-at="approval.approved_at"
+          :zone="approval.zone"
+        />
+        <p class="t-body approval-note">
+          Mesajlar gönderim için sırada; henüz hiçbir şey gönderilmedi.
+        </p>
+      </div>
       <UiSection title="Onaylanan mesajlar">
         <template v-if="texts && view" #meta>
           <ContentOrigin :edited="campaign.content_edited" />
@@ -375,9 +380,18 @@ const approvedChannels = computed(() => approval.value?.channels ?? [])
 </template>
 
 <style scoped>
+/* The parts of the step (the channels, the messages, the approval) hold groups of their
+   own, such as the SMS and the email, which are --space-8 apart; so the parts are
+   --space-12 apart, or they would read as siblings of those groups (ui-taste spacing
+   table; the ux-reviewer's U2, 07b). */
 .approval-panel {
   display: grid;
-  gap: var(--space-8);
+  gap: var(--space-12);
+}
+
+.approval-done {
+  display: grid;
+  gap: var(--space-3);
 }
 
 .approval-messages-skeleton {

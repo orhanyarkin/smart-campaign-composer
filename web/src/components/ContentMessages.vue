@@ -178,7 +178,7 @@ const show = (ch: Channel) => channels.includes(ch)
     <!-- How to read the boxes: whose message it is, and what the marks mean. The label
          that AI wrote the messages sits beside their heading (ContentOrigin), outside
          this block, so it does not read as the switch's label. -->
-    <div v-if="showSwitch || mode !== 'rejected'" class="content-about">
+    <div v-if="editing === null && (showSwitch || mode !== 'rejected')" class="content-about">
       <UiSegmented
         v-if="showSwitch"
         v-model="recipient"
@@ -190,8 +190,7 @@ const show = (ch: Channel) => channels.includes(ch)
            instead, so muted text keeps one meaning (added by the app). -->
       <p v-if="mode !== 'rejected'" class="t-sm t-muted content-legend">
         <template v-if="!hasNames">Kitlede kayıtlı isim yok, mesajlar hitapsız gider. </template>
-        <span class="content-legend-mark">Altı çizili</span> yerleri uygulama doldurur, gri metin
-        otomatik eklenir.
+        <span class="content-legend-mark">Altı çizili</span> ve gri yerleri uygulama ekler.
       </p>
     </div>
 

@@ -159,9 +159,7 @@ it('ContentEditor fills the messages live as the recipient with the longest name
   // The name the app fills in is marked apart from the written text, and one line says
   // what the marks mean.
   expect(sms().get('.content-preview-added').text()).toBe('Muhammed Emin')
-  expect(wrapper.get('.content-legend').text()).toBe(
-    'Altı çizili yerleri uygulama doldurur, gri metin otomatik eklenir.',
-  )
+  expect(wrapper.get('.content-legend').text()).toBe('Altı çizili ve gri yerleri uygulama ekler.')
   stream.send('delta', { field: 'sms.body', text: 'ign_url}}' })
   await flushPromises()
   expect(sms().text()).toContain('Muhammed Emin, sepetin http://localhost:8080/r/xxxxxxxx')

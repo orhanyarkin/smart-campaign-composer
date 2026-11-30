@@ -760,7 +760,7 @@ attempts.**
     - on the approval step, the sentence above "Onayla" says how many SMS the approval
       sends at most, before it is given (the user's decision, 2026-11-30): the people
       times the worst case's parts, "Onaylarsanız 246 kişiye en fazla 492 SMS ve 286
-      kişiye e-posta ...", or "246 kişiye birer SMS" when it is one part. "En fazla",
+      kişiye birer e-posta ...", or "246 kişiye birer SMS" when it is one part. "En fazla",
       since a recipient with a shorter name, or without one, may take fewer.
   - The counts are of the worst-case render, the text the recipient with the longest
     name gets (the newline and the footer included). The first encoding that holds
@@ -853,8 +853,9 @@ attempts.**
     without a name, without the form of address (FR-CNT-05), so the marketer can read
     both (§4.1 step 4).
   - One line above the boxes says what the marks mean, showing the mark it names:
-    "Altı çizili yerleri uygulama doldurur, gri metin otomatik eklenir." (the user's
-    decision 2026-11-30: the three-line legend repeated on three screens). Where the
+    "Altı çizili ve gri yerleri uygulama ekler.", short enough for one line on a phone
+    (the user's decision 2026-11-30: the three-line legend repeated on three screens).
+    It is hidden while a message is in its edit field, which has no marks. Where the
     link comes from is in "SMS ayrıntıları".
 - Tests: vitest `ContentPreview renders markup as literal text`, vitest
   `copy renders without ligatures so the screen shows the characters sent`, vitest

@@ -131,7 +131,7 @@ it('ApprovalPanel says how many SMS the approval sends at most before it is give
   let wrapper = await render([])
   // This copy goes out as one SMS for everyone.
   expect(wrapper.text()).toContain(
-    'Onaylarsanız 312 kişiye birer SMS ve 280 kişiye e-posta gönderilmek üzere sıraya alınır.',
+    'Onaylarsanız 312 kişiye birer SMS ve 280 kişiye birer e-posta gönderilmek üzere sıraya alınır.',
   )
   const heading = wrapper.findAll('h2').find((h) => h.text() === 'Gidecek mesajlar')
   expect(heading?.element.parentElement?.textContent).toContain('Yapay zekâ ile hazırlandı')

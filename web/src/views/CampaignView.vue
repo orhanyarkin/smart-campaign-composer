@@ -14,7 +14,7 @@
 // From approval on nothing approved can change (FR-APR-01): the page opens on the
 // approval step, and the links that would edit the brief or go back to the audience are
 // gone.
-import { computed, onScopeDispose, shallowRef, watch } from 'vue'
+import { computed, nextTick, onScopeDispose, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   ApiError,
@@ -234,6 +234,18 @@ function goTo(next: typeof step.value) {
   step.value = next
 }
 
+// The approval is done and the step is the send now. "Onayla" sat at the bottom of a long
+// page, and what tells that it worked ("Onaylandı", "henüz hiçbir şey gönderilmedi")
+// is at the top: the title takes the focus, which brings the top of the step into view
+// (the ux-reviewer's U1, 07b). No smooth scroll: it is a jump to a new state.
+const heading = useTemplateRef<HTMLHeadingElement>('heading')
+async function onApproved(next: Campaign) {
+  campaign.value = next
+  await nextTick()
+  window.scrollTo({ top: 0 })
+  heading.value?.focus({ preventScroll: true })
+}
+
 // The approval found a message too long for the frozen audience: its edit opens.
 function editMessage(open: { channel: Channel; notice: string }) {
   openEdit.value = open
@@ -248,7 +260,7 @@ const longBrief = computed(() => runeCount(campaign.value?.brief ?? '') > 90)
   <div class="campaign-view">
     <UiSteps :steps="steps" />
     <div class="campaign-title">
-      <h1 class="t-h1">{{ title }}</h1>
+      <h1 ref="heading" class="t-h1" tabindex="-1">{{ title }}</h1>
       <ContentOrigin v-if="showOrigin" :edited="contentOrigin === true" />
     </div>
 
@@ -345,7 +357,7 @@ const longBrief = computed(() => runeCount(campaign.value?.brief ?? '') > 90)
           v-else
           :key="campaign.content_hash"
           :campaign="campaign"
-          @approved="campaign = $event.campaign"
+          @approved="onApproved($event.campaign)"
           @edit-message="editMessage"
           @back="goTo('content')"
           @reload="reload"
@@ -413,7 +425,7 @@ const longBrief = computed(() => runeCount(campaign.value?.brief ?? '') > 90)
 
 @media (max-width: 64rem) {
   .campaign-layout {
-    gap: var(--space-8);
+    gap: var(--space-12);
     grid-template-columns: minmax(0, 1fr);
   }
 
