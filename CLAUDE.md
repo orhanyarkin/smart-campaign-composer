@@ -38,6 +38,10 @@ runs in Docker.
   stays, then post all of them as one comment (`gh pr comment --body-file <file>`): a
   table with severity, `path:line`, the finding, and the outcome (fixed in `<commit>`,
   or kept: reason).
+- When the work changes a screen, run the `ux-reviewer` first (D-20, TOOL-11): take
+  the screenshots the ui-taste skill describes, write a manifest of the states, and
+  give it both. Handle and post its findings the same way (screen and file instead of
+  `path:line`).
 - Never rewrite pushed history; review fixes are new commits.
 - Only the user merges. After the merge, switch to `main` and pull before the next
   branch. A slice's session exports are committed on its branch, so they are part of
@@ -126,5 +130,6 @@ Everything runs in containers; `make help` lists the targets.
   `trace` and `readme-smoke`. `.github/dependabot.yml`: weekly dependency updates.
 - `.claude/`: `settings.json`, `hooks/` (`block-env-bash.sh`, `block-push-main.sh`,
   `format.sh`), `agents/slice-reviewer.md` (run it at the end of each slice, before
-  marking the pull request ready), `skills/ui-taste/` (the project's UI rules and
-  tokens), `claude-security-guidance.md`.
+  marking the pull request ready), `agents/ux-reviewer.md` (run it on the screenshots
+  whenever a screen changes), `skills/ui-taste/` (the project's UI rules, writing
+  rules and tokens), `claude-security-guidance.md`.

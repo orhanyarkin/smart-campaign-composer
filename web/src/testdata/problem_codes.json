@@ -1,0 +1,22 @@
+{
+  "comment": "The content problem codes (D-21). Go's content.Codes and the web app's sentences are both tested against this list, so a new code fails until both sides have it.",
+  "codes": [
+    "shape",
+    "empty",
+    "multiline_subject",
+    "control_character",
+    "placeholder",
+    "link_in_subject",
+    "name_suffix",
+    "raw_link",
+    "other_digit",
+    "percent_not_in_brief",
+    "amount_not_in_brief",
+    "date_not_in_brief",
+    "too_long",
+    "sms_circumflex",
+    "sms_typographic_mark",
+    "sms_outside_tables",
+    "email_circumflex_word"
+  ]
+}

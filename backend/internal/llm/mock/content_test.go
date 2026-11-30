@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/content"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm"
@@ -73,5 +75,26 @@ func TestMockLLM_DemoContentPassesEveryCheck(t *testing.T) {
 	}
 	if !strings.Contains(a.SMS.Body, "%30") {
 		t.Errorf("the SMS does not carry the brief's discount: %q", a.SMS.Body)
+	}
+}
+
+// The sentence goes on after "{{first_name}}, ", so the demo writes its next word in
+// lower case in the SMS and the subject ("Ayşe, sepetindeki ürünler ...").
+//
+// Covers: FR-LLM-01
+func TestMockLLM_DemoCopyContinuesInLowerCaseAfterTheName(t *testing.T) {
+	for _, brief := range []string{sampleBrief, "Son 7 günde ürün görüntüleyenlere yeni sezonu anlat."} {
+		for _, name := range []string{"Ayşe", seed.LongestName} {
+			_, c, _ := askContent(t, brief, name)
+			for _, text := range []string{c.SMS.Body, c.Email.Subject} {
+				rest, ok := strings.CutPrefix(text, "{{first_name}}, ")
+				if !ok {
+					t.Fatalf("brief %q: %q does not open with the name", brief, text)
+				}
+				if first, _ := utf8.DecodeRuneInString(rest); unicode.IsUpper(first) {
+					t.Errorf("brief %q, name %q: %q goes on in upper case", brief, name, text)
+				}
+			}
+		}
 	}
 }

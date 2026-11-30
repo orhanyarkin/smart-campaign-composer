@@ -69,10 +69,45 @@ func (c Content) Text(field string) string {
 	return ""
 }
 
-// Problem is one reason the copy is not acceptable.
+// Problem is one reason the copy is not acceptable. It has two readers (D-21): Message
+// is the repair note sent back to the model (FR-CNT-08), and Code names the kind of
+// problem, which the screen turns into a sentence for the marketer instead of showing
+// the note.
 type Problem struct {
 	Field   string `json:"field"`
+	Code    string `json:"code"`
 	Message string `json:"message"`
+}
+
+// The problem codes (D-21). They are part of the API: the web app has a sentence for
+// each one, and web/src/testdata/problem_codes.json, which both sides test against,
+// lists them.
+const (
+	CodeShape               = "shape"
+	CodeEmpty               = "empty"
+	CodeMultilineSubject    = "multiline_subject"
+	CodeControlCharacter    = "control_character"
+	CodePlaceholder         = "placeholder"
+	CodeLinkInSubject       = "link_in_subject"
+	CodeNameSuffix          = "name_suffix"
+	CodeRawLink             = "raw_link"
+	CodeOtherDigit          = "other_digit"
+	CodePercentNotInBrief   = "percent_not_in_brief"
+	CodeAmountNotInBrief    = "amount_not_in_brief"
+	CodeDateNotInBrief      = "date_not_in_brief"
+	CodeTooLong             = "too_long"
+	CodeSMSCircumflex       = "sms_circumflex"
+	CodeSMSTypographicMark  = "sms_typographic_mark"
+	CodeSMSOutsideTables    = "sms_outside_tables"
+	CodeEmailCircumflexWord = "email_circumflex_word"
+)
+
+// Codes lists every problem code, in the order above.
+var Codes = []string{
+	CodeShape, CodeEmpty, CodeMultilineSubject, CodeControlCharacter, CodePlaceholder,
+	CodeLinkInSubject, CodeNameSuffix, CodeRawLink, CodeOtherDigit, CodePercentNotInBrief,
+	CodeAmountNotInBrief, CodeDateNotInBrief, CodeTooLong, CodeSMSCircumflex,
+	CodeSMSTypographicMark, CodeSMSOutsideTables, CodeEmailCircumflexWord,
 }
 
 // ErrShape is copy that does not have the content shape. Its text is fixed: a decoder's
@@ -157,14 +192,14 @@ func checkShape(c Content) []Problem {
 		text := c.Text(f)
 		switch {
 		case strings.TrimSpace(text) == "":
-			out = append(out, Problem{f, "boş olamaz"})
+			out = append(out, Problem{f, CodeEmpty, "boş olamaz"})
 			continue
 		case f == FieldEmailSubject && strings.ContainsAny(text, "\n\r"):
-			out = append(out, Problem{f, "tek satır olmalı"})
+			out = append(out, Problem{f, CodeMultilineSubject, "tek satır olmalı"})
 			continue
 		}
 		if strings.ContainsFunc(text, forbiddenControl) {
-			out = append(out, Problem{f, "kontrol ya da görünmez biçim karakteri içeremez; yalnızca satır sonu (\\n) kullanılabilir"})
+			out = append(out, Problem{f, CodeControlCharacter, "kontrol ya da görünmez biçim karakteri içeremez; yalnızca satır sonu (\\n) kullanılabilir"})
 		}
 	}
 	return out

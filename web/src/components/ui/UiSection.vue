@@ -3,17 +3,20 @@ import { useId } from 'vue'
 
 // A titled part of a view, with no frame: space and the heading separate it from the
 // next one. It is a <section> named by its heading, so it is a landmark region that
-// keyboard and screen-reader users can jump to. `actions` sits at the heading's end.
-const { title } = defineProps<{ title: string }>()
+// keyboard and screen-reader users can jump to. `actions` sits at the heading's end; a
+// link-style button there adds no height, so sections with and without one start their
+// content on the same line. `quiet` is for the reference column (ui-taste "Two weights
+// of column"): a small muted label instead of a heading-sized title.
+const { title, quiet = false } = defineProps<{ title: string; quiet?: boolean }>()
 
 const headingId = useId()
 </script>
 
 <template>
-  <section class="ui-section" :aria-labelledby="headingId">
+  <section class="ui-section" :class="{ 'ui-section--quiet': quiet }" :aria-labelledby="headingId">
     <div class="ui-section-head">
-      <h2 :id="headingId" class="t-h2">{{ title }}</h2>
-      <div v-if="$slots.actions" class="ui-section-actions"><slot name="actions" /></div>
+      <h2 :id="headingId" :class="quiet ? 't-label t-muted' : 't-h2'">{{ title }}</h2>
+      <div v-if="$slots.actions" class="ui-section-actions t-sm"><slot name="actions" /></div>
     </div>
     <slot />
   </section>
@@ -23,7 +26,11 @@ const headingId = useId()
 .ui-section {
   display: grid;
   align-content: start;
-  gap: var(--space-6);
+  gap: var(--space-3);
+}
+
+.ui-section--quiet {
+  gap: var(--space-2);
 }
 
 .ui-section-head {
@@ -35,7 +42,7 @@ const headingId = useId()
 
 .ui-section-actions {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: var(--space-3);
 }
 </style>

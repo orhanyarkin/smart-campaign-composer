@@ -13,8 +13,12 @@ async function expectSampleAudience(page: Page) {
   const figure = (name: string) => page.locator('.ui-figure', { hasText: name })
   await expect(figure('SMS')).toContainText('246')
   await expect(figure('E-posta')).toContainText('286')
-  await expect(page.getByText('1. denemede doğrulandı.')).toBeVisible()
   await expect(page.getByText('Onayda yeniden sayılır.', { exact: false })).toBeVisible()
+  // The attempt is kept, in the closed details (ui-taste "Primary and secondary
+  // information"); the keyboard test below must not need a click to get past it.
+  const attempt = page.getByText('Kural 1. denemede kontrolden geçti.')
+  await expect(attempt).toBeAttached()
+  await expect(attempt).toBeHidden()
 }
 
 // The happy path, extended slice by slice (PLAN §2 item 5). Slice 2 ends at the validated
@@ -35,28 +39,34 @@ test('marketer runs sample brief to completed dashboard', async ({ page }) => {
 
   // Content (slice 2): the demo LLM streams the copy, the backend validates it.
   await page.getByRole('button', { name: 'Mesajlara geç' }).click()
-  await expect(page.locator('[aria-current="step"]')).toContainText('İçerik')
+  await expect(page.locator('[aria-current="step"]')).toContainText('Mesajlar')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Mesajlar')
   const reference = page.getByRole('complementary', { name: 'Brief ve kitle' })
   await expect(reference).toContainText(SAMPLE_SENTENCE)
-  await expect(page.getByRole('button', { name: 'Onaya geç' })).toBeDisabled()
+  // Approval is not offered before the copy is checked.
+  await expect(page.getByRole('button', { name: 'Onaya geç' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Mesajları üret' }).click()
-  await expect(page.getByText('Doğrulanıyor')).toBeVisible()
+  await expect(page.getByText('Mesajlar yazılıyor', { exact: true })).toBeVisible()
   await expectSampleContent(page)
-  await expect(page.getByText('1. denemede doğrulandı.')).toBeVisible()
+  await expect(page.getByText('1. denemede geçti ve kaydedildi.')).toBeVisible()
 
   // A reload shows the stored copy again, without another LLM run.
   await page.reload()
   await expectSampleContent(page)
-  await expect(page.getByText('Kayıtlı mesajlar.')).toBeVisible()
+  await expect(page.getByText('Kaydedildi.', { exact: true })).toBeVisible()
   await expect(reference).toContainText('SMS 246 kişi')
 })
 
-// The copy the demo LLM writes for the sample brief, validated: approval opens.
+// The copy the demo LLM writes for the sample brief, validated: approval opens. The SMS
+// shows as the seed's longest name gets it, and says it goes out as two messages (the
+// first case of src/testdata/limits_vectors.json), not a "152 / 160" that looks like one.
 async function expectSampleContent(page: Page) {
   const sms = page.getByRole('region', { name: 'SMS', exact: true })
+  await expect(sms).toContainText('Şükriye Gülçiçek Ayşegül Özlem, ')
   await expect(sms).toContainText('%30 indirim')
-  await expect(sms).toContainText('{{first_name}}')
-  await expect(page.getByText('Doğrulandı', { exact: true })).toBeVisible()
+  await expect(sms).not.toContainText('{{')
+  await expect(sms.getByTestId('sms-parts')).toHaveText('En uzun isimle 2 SMS olarak gidecek.')
+  await expect(page.getByText('Kontrolden geçti', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Onaya geç' })).toBeEnabled()
 }
 
@@ -76,14 +86,14 @@ test('brief stays in view beside the content', async ({ page }) => {
   )
 
   await page.goto(`/kampanya/${id}`)
-  await expect(page.getByText('Kayıtlı mesajlar.')).toBeVisible()
+  await expect(page.getByText('Kaydedildi.', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Onaya geç' }).scrollIntoViewIfNeeded()
   await page.mouse.wheel(0, 2000)
   const reference = page.getByRole('complementary', { name: 'Brief ve kitle' })
   await expect(reference.getByText('Son 30 günde sepetine')).toBeInViewport()
   // Beside, not above: the reference column starts left of the work column.
   const brief = await reference.boundingBox()
-  const work = await page.getByRole('region', { name: 'Mesajlar' }).boundingBox()
+  const work = await page.getByRole('region', { name: 'SMS', exact: true }).boundingBox()
   expect(brief && work && brief.x + brief.width <= work.x).toBe(true)
 })
 

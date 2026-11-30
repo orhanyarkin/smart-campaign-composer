@@ -5,6 +5,11 @@ import type { IconName } from './icons'
 
 // A status: an icon and a word in the status colour, on the page itself, with no pill
 // or box around it. The same state reads the same everywhere (ui-taste skill).
+//
+// Its baseline is the word's, not the icon's: a row of a status and text aligned on
+// their baselines then puts the words on one line. (An inline flex box takes its
+// baseline from its first item; an SVG has none, so its bottom edge would be used and
+// the status would sit higher than the text beside it.)
 export type StatusTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger'
 
 const { tone = 'neutral' } = defineProps<{ tone?: StatusTone }>()
@@ -29,10 +34,15 @@ const icon = computed(() => TONE_ICONS[tone])
 <style scoped>
 .ui-status {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: var(--space-2);
   color: var(--text-muted);
   transition: color var(--dur-base) var(--ease-in-out);
+}
+
+/* The icon is centred on the line and takes no part in the baseline. */
+.ui-status > :deep(.ui-icon) {
+  align-self: center;
 }
 
 .ui-status--info {

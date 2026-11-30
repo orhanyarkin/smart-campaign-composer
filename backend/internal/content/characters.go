@@ -72,17 +72,17 @@ const unicodeCost = "; tek biri bile SMS'i Unicode'a çevirip parça sayısını
 // Each kind gets its own message, so none is cut by the repair notice's length limit.
 func (r CharacterReport) Problems() []Problem {
 	var out []Problem
-	sms := func(n int, msg string) {
+	sms := func(n int, code, msg string) {
 		if n > 0 {
-			out = append(out, Problem{FieldSMSBody, "SMS'te " + strconv.Itoa(n) + " " + msg + unicodeCost})
+			out = append(out, Problem{FieldSMSBody, code, "SMS'te " + strconv.Itoa(n) + " " + msg + unicodeCost})
 		}
 	}
-	sms(r.SMSCircumflex, "şapkalı harf var; â, î, û yerine a, i, u yazın, brief'teki adlarda da")
-	sms(r.SMSPunctuation, "tipografik işaret var; tırnak, tire ve üç nokta yerine düz ' \" - ve ... kullanın")
-	sms(r.SMSOther, "karakter GSM-7 ve Türkçe tabloda yok; emoji, simge ve başka alfabelerin harflerini kullanmayın, ₺ yerine TL yazın")
+	sms(r.SMSCircumflex, CodeSMSCircumflex, "şapkalı harf var; â, î, û yerine a, i, u yazın, brief'teki adlarda da")
+	sms(r.SMSPunctuation, CodeSMSTypographicMark, "tipografik işaret var; tırnak, tire ve üç nokta yerine düz ' \" - ve ... kullanın")
+	sms(r.SMSOther, CodeSMSOutsideTables, "karakter GSM-7 ve Türkçe tabloda yok; emoji, simge ve başka alfabelerin harflerini kullanmayın, ₺ yerine TL yazın")
 	words := func(field string, n int) {
 		if n > 0 {
-			out = append(out, Problem{field, "brief'te geçmeyen, şapkalı harfli " + strconv.Itoa(n) +
+			out = append(out, Problem{field, CodeEmailCircumflexWord, "brief'te geçmeyen, şapkalı harfli " + strconv.Itoa(n) +
 				" kelime var; â, î, û yerine a, i, u yazın (brief'te böyle yazılan adlar kalabilir)"})
 		}
 	}

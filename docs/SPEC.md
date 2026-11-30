@@ -107,21 +107,29 @@ gives the reason. trace-check enforces this, as described in §1.
 ### 4.1 Steps (UI in Turkish)
 1. **Brief:** the marketer writes 1-2000 runes. The campaign is `draft`.
 2. **Audience:** "Kitleyi çıkar" makes Claude return a rule, which the backend validates.
-   While Claude works, the elapsed time shows, and "İptal" stops the request. The screen
-   then shows (plus a small note with the attempt count, such as "2. denemede
-   doğrulandı"):
+   While Claude works, the elapsed time and the limit show in words ("12 sn · en fazla
+   3 dakika"), and "İptal" stops the request. The screen then shows:
    - the rule as plain Turkish;
-   - the window start and end in the display zone;
-   - the count per channel (consent applied) and the "as of" time.
+   - the count per channel (consent applied) and the "as of" time;
+   - under "Ayrıntılar", closed by default: the window start and end in the display
+     zone, and the attempt the rule needed ("Kural 2. denemede kontrolden
+     geçti.").
    If there are unsupported criteria, the flow is blocked. The screen shows what was not
-   understood and the supported fields. Otherwise the campaign is `audience_ready`.
-3. **Content:** "Mesajları üret" opens an SSE stream.
-   - Fields fill live, each with a counter (worst-case render) and SMS segment info.
-   - A "Doğrulanıyor" badge shows, and approval is locked.
-   - On failure, field errors show in red and "Yeniden deneniyor 2/3" restarts the stream.
-   - The panel always shows the attempt number and the elapsed time against the stage
-     limit (for example "Deneme 2/3 · 1:12 / 3:00"). "İptal" stops the generation.
-   - On success the campaign is `content_ready`.
+   understood and the criteria that can be used, with an example each. Otherwise the
+   campaign is `audience_ready`.
+3. **Messages** (the step is called "Mesajlar" on screen): "Mesajları üret" opens an SSE
+   stream.
+   - The SMS and the email fill live, as the recipient with the longest name gets them.
+   - The status says the moment, with no subject ("Mesajlar yazılıyor"), and the
+     attempt and the elapsed time beside it in words ("2. deneme · 1 dk 12 sn · en
+     fazla 3 dakika"). Approval is not offered until the backend has checked the copy.
+   - The screen names no model or assistant (the model is chosen in the
+     configuration); the messages carry one plain label, "Yapay zekâ ile hazırlandı".
+   - A rejected answer stays, dimmed, while it is rewritten ("Mesajlar kurallara uymadı,
+     yeniden yazılıyor"); it is not shown as an error. "İptal" stops the generation.
+   - On success the status reads "Kontrolden geçti", the SMS says how many messages it
+     goes out as for the longest name ("En uzun isimle 2 SMS olarak gidecek."), and the
+     campaign is `content_ready`.
 4. **Review:** a preview renders with the longest name and the fallback name. The
    marketer may edit, and every save is validated again by the backend.
 5. **Approve:** channels are pre-selected from the brief. Approval writes the snapshot,
@@ -310,7 +318,10 @@ by one newline.
 **FR-AUD-05 Unsupported criteria block the flow.**
 - Accept:
   - A non-empty `unsupported_criteria` keeps the campaign in `draft`.
-  - The response lists the criteria and the supported-field catalog.
+  - The response lists the criteria and the supported-field catalog. The catalog's
+    descriptions are written for the marketer: an example first ("Örnek: son 30 günde
+    hiç alışveriş yapmayanlar."), then the bounds in a short sentence, ranges as "1 ile
+    100 arası" (ui-taste).
   - Content generation and approval -> 409.
 - Tests: `TestAudience_UnsupportedCriteriaBlocksContentAndApproval`,
   `TestAudienceAPI_ReturnsSupportedFieldCatalogWhenBlocked`, vitest
@@ -320,7 +331,8 @@ by one newline.
   closes in slice 4, when the last part of
   `TestAudience_UnsupportedCriteriaBlocksContentAndApproval` can run (PLAN, the user's
   decision of 2026-11-29).
-- Code: `internal/campaign`, `web/src/components/AudiencePanel.vue`
+- Code: `internal/campaign`, `internal/segment/catalog.go`,
+  `web/src/components/AudiencePanel.vue`
 
 **FR-AUD-06 Rolling window on an injected clock.**
 - Accept:
@@ -367,20 +379,22 @@ by one newline.
 **FR-AUD-11 The audience request shows elapsed time, can be cancelled, and reports its
 attempts.**
 - Accept:
-  - While the audience call runs, the panel shows the elapsed time against the stage
-    limit (FR-LLM-03).
+  - While the audience call runs, the panel shows the elapsed time and the stage limit
+    (FR-LLM-03) in words, "1 dk 12 sn · en fazla 3 dakika", never as a clock (ui-taste).
   - "İptal" aborts the request. The backend cancels the LLM call, and the campaign
     keeps its state: a first run leaves it in `draft` with no rule, and a rerun keeps
     the rule it had.
   - The audience call does not stream, so the attempt number is not shown while it
     runs.
   - The response carries the number of attempts the rule needed (`attempts`, 1-3). The
-    panel shows it as a small note, for example "2. denemede doğrulandı".
+    panel keeps it as secondary information, under "Ayrıntılar" (closed by default):
+    "Kural 2. denemede kontrolden geçti."
 - Tests: `TestAudience_CancelStopsLLMCallAndKeepsCampaignDraft`,
   `TestAudienceAPI_ReturnsAttemptsUsed`, vitest
   `AudiencePanel shows elapsed time and cancels the request`, vitest
-  `AudiencePanel shows the attempt count as a note`
-- Code: `internal/campaign`, `web/src/components/AudiencePanel.vue`
+  `AudiencePanel shows the attempt count under its details`
+- Code: `internal/campaign`, `web/src/components/AudiencePanel.vue`,
+  `web/src/composables/useElapsed.ts`, `web/src/components/ui/UiDetails.vue`
 
 ### 6.3 Content (FR-CNT)
 **FR-CNT-01 Content is structured JSON, decoded strictly.**
@@ -529,18 +543,26 @@ attempts.**
 **FR-CNT-09 Streaming with field-level deltas.**
 - Accept:
   - SSE events: `attempt{n,of,render_context}`, `delta{field,text}`, `invalid{errors}`,
-    `validated{content,content_hash}`, `failed{code,message}`, `superseded`.
+    `validated{content,content_hash}`, `failed{code,message}`, `superseded`. Each of
+    `errors` is `{field, code, message}` (D-21): `message` is the repair note our
+    validator writes for the model, and `code` (one of `content.Codes`, listed for both
+    sides in `web/src/testdata/problem_codes.json`) is what the screen words for the
+    marketer. The screen never shows `message`.
   - `render_context` arrives with every attempt, before the first delta, so the live
     counters have their inputs from the start. It holds what the worst-case render
     needs, the counters then measure the copy themselves: the longest name, the
     fallback, the sample link of each channel and each footer as it is appended. (The
     SMS budgets with and without a link go into the prompt, FR-CNT-03; the screen does
     not need them.)
-  - Approval stays locked until `validated`.
+  - Approval is not offered until `validated`: "Onaya geç" appears only with checked
+    copy.
   - A client disconnect cancels the LLM call.
   - Progress and cancel:
     - The `attempt` event also carries the stage time limit (FR-LLM-03).
-    - The panel shows the attempt number and the elapsed time against that limit.
+    - The status says the moment: "Mesajlar yazılıyor", from the second attempt
+      "Mesajlar yeniden yazılıyor". Beside it, muted, the attempt from the second
+      one on and the elapsed time against that limit, in words ("2. deneme · 1 dk 12 sn
+      · en fazla 3 dakika"), so the work stays visible without reading like a log.
     - "İptal" closes the stream, so the backend cancels the LLM call. The campaign goes
       back to `audience_ready` with no content.
   - The fields arrive in a fixed order, SMS body, email subject, email body: the schema
@@ -552,24 +574,32 @@ attempts.**
   - The incremental parser is our own. Besides the chunk-boundary tests, a Go fuzz
     target checks it against `encoding/json` on any input split at any points: the
     fields it reports must equal the decoded strings, and it must never panic.
-  - Honest failure (the user's requirement, slice 2). The user is never left with an
-    empty panel or half-written copy that looks usable:
-    - At `invalid`, the streamed text stays with its field errors in red until the next
-      `attempt` starts; then the fields are cleared.
+  - Honest failure (the user's requirement, slice 2, changed by the user after it). The
+    user is never left with an empty panel or half-written copy that looks usable, and
+    is never shown an error they cannot act on:
+    - At `invalid`, the streamed text stays, dimmed, and the status reads "Mesajlar
+      kurallara uymadı, yeniden yazılıyor" in the info tone. Each box says "Bu
+      taslak kullanılmayacak.", and the legend that explains the marks of usable copy
+      (muted text = added by the app) is hidden. Nothing is red and the problems are
+      not listed: Claude repairs them on the next attempt, and the marketer cannot. When
+      the next `attempt` starts, the fields are cleared.
+    - "Yeniden üret" next to checked copy says, under the buttons, that it clears the
+      saved messages (A-26: a new run clears them at once, so a failed run leaves
+      none).
     - On `failed`, on "İptal", and when the stream ends without `validated` or `failed`
       (the connection broke), the partial text is cleared. The panel says what happened,
-      that nothing was saved, and the next action: "Yeniden üret"; "Brief'i düzenle" for
+      that nothing was saved, and the next action, primary first: "Yeniden üret" (with
+      "Brief'i düzenle" beside it for `generation_failed`); "Brief'i düzenle" for
       `llm_refused` (with "Yeniden üret" beside it), and alone for `sms_budget_too_small`
       and `audience_blocked`, where the same audience gives the same answer; "Güncel
-      durumu yükle" for `brief_changed` and `audience_required`, which loads the campaign
-      as it is now and opens the step its status needs.
+      durumu yükle" for `brief_changed`, `audience_required` and `campaign_approved`,
+      which loads the campaign as it is now and opens the step its status needs.
     - A cancel that lands after the last answer still saves nothing.
-    - Each code has its own sentence: `generation_failed` (with the last attempt's field
-      errors, which are our validator's words), `llm_refused` (never the model's words),
-      `llm_timeout`, `llm_unavailable`, `sms_budget_too_small`, a broken connection, a
-      cancel, and `superseded` (the page loads the current state).
-    - The attempt number and the elapsed time stay on screen until the end; from the
-      second attempt the line starts with "Yeniden deneniyor".
+    - Each code has its own sentence, ending with a period: `generation_failed` (with
+      the last attempt's problems in the marketer's words, one sentence per code, never
+      the repair note), `llm_refused` (never the model's words), `llm_timeout`,
+      `llm_unavailable`, `sms_budget_too_small`, a broken connection, a cancel, and
+      `superseded` (the page loads the current state).
     - A stream from the LLM that breaks after it started is not retried: the SDK
       retries a request only until its response starts (SDK v2.15.0,
       `internal/requestconfig`), and the docs say the SDK ends the stream with an error
@@ -581,29 +611,49 @@ attempts.**
   `TestContentStream_EmitsInvalidThenNextAttempt`,
   `TestContentStream_ClientDisconnectCancelsLLMCall`,
   `TestGeneration_CancelLeavesCampaignWithoutContent`, vitest
-  `ContentEditor shows attempt number and elapsed time`, vitest
-  `ContentEditor cancel stops the stream`,
+  `ContentEditor shows the elapsed time and the attempt in words beside the status`,
+  vitest `ContentEditor fills the messages live as the recipient with the longest name gets them`,
+  vitest `ContentEditor cancel stops the stream`,
   `TestIncrementalJSON_ExtractsDeltasAcrossChunkBoundaries` (escaped quotes and
   `\u` escapes split across chunks), `FuzzIncrementalJSON_MatchesEncodingJSON`, vitest
-  `ContentEditor keeps approve disabled until validated`,
+  `ContentEditor offers approval only once the copy is validated`,
   `TestContentStream_EmitsFailedWithItsCode`,
   `TestContentStream_UpstreamBreakEndsWithUnavailable`,
   `TestAnthropicAdapter_SendsContentSchemaInStreamOrder`, vitest
   `ContentEditor explains each failure and clears the partial text`, vitest
   `ContentEditor treats a stream that ends without a result as failed`, vitest
-  `ContentEditor keeps a rejected answer in red until the next attempt clears it`, vitest
-  `ContentEditor shows what the campaign has after a newer generation supersedes it`,
-  `TestGeneration_CancelAfterTheLastAnswerSavesNothing` (integration)
+  `ContentEditor shows a rejected answer dimmed, not as an error, while it is rewritten`,
+  vitest `ContentEditor shows what the campaign has after a newer generation supersedes it`,
+  `TestGeneration_CancelAfterTheLastAnswerSavesNothing` (integration),
+  `TestProblemCodes_MatchTheListTheWebAppWordsForTheMarketer`,
+  `TestProblems_EveryCheckCarriesAKnownCode`, vitest
+  `every content problem code has a sentence written for the marketer`
 - Code: `internal/llm/jsondelta.go` (the parser, with its fuzz corpus in
   `internal/llm/testdata/fuzz`), `internal/llm/stream.go`, `internal/httpapi/sse.go`,
   `internal/campaign/content_http.go`, `internal/llm/anthropic` (the streamed call),
-  `web/src/composables/useContentStream.ts`, `web/src/components/ContentEditor.vue`
+  `internal/content/schema.go` (the problem codes), `web/src/api/problems.ts`,
+  `web/src/testdata/problem_codes.json`, `web/src/composables/useContentStream.ts`,
+  `web/src/components/ContentEditor.vue`
 
 **FR-CNT-10 Live counters and SMS segment info.**
 - Accept:
-  - Counters show the worst-case render length.
-  - SMS shows the encoding and part count of the same worst-case render, the text the
-    counter counts (the newline and the footer included). The first encoding that holds
+  - What the screen says (the user's rule after slice 2; ui-taste "Writing for the
+    marketer"): the marketer reads the cost, not the counting. "152 / 160" looked fine
+    for an SMS that goes out as two messages, so:
+    - the SMS leads with how many messages its worst-case render goes out as, and for
+      whom it was counted, "En uzun isimle 2 SMS olarak gidecek.", in the text colour
+      when it is more than one; no total for the audience, which the check does not
+      count;
+    - its "SMS ayrıntıları" holds the worst-case length against the limit ("En uzun isimle
+      152 karakter, sınır 160."), why it takes more than one message, in plain words
+      (Turkish letters take two characters; a character the SMS does not support), and
+      that a recipient with a shorter name may get fewer; the email's holds the subject
+      and body lengths against their limits;
+    - the encoding names, units and parts per message are never shown;
+    - the count is shown for the checked copy only, since it changes with every word
+      while Claude writes.
+  - The counts are of the worst-case render, the text the recipient with the longest
+    name gets (the newline and the footer included). The first encoding that holds
     every character wins (S-09, accepted 2026-11-29):
     - GSM-7: the default alphabet and its extension table, 160 septets in one part and
       153 per part when split; an extension character counts 2;
@@ -665,10 +715,19 @@ attempts.**
   - A `<script>` in the copy renders literally.
   - The font draws no ligatures, so the screen shows the characters that are sent:
     Geist would draw the footer's "->" as one arrow, which the SMS does not hold.
+  - The message shows as the recipient gets it (the user's rule after slice 2): the
+    variables rendered with the audience's longest name (the name every count refers
+    to, and the screen says so) and the sample link, the legal footer appended. What
+    the app adds is marked (the name and link dotted-underlined, the footer muted), and
+    the email's subject stands apart from its body. The raw template with
+    `{{first_name}}` is not shown before the edit field of slice 4. While Claude
+    writes, a placeholder cut in the middle ("{{first_na") is held back until complete.
 - Tests: vitest `ContentPreview renders markup as literal text`, vitest
-  `copy renders without ligatures so the screen shows the characters sent`. Proof:
-  `web/eslint.config.js#vue/no-v-html`
-- Code: `web/src/components/ContentPreview.vue`, `web/src/styles/base.css`
+  `copy renders without ligatures so the screen shows the characters sent`, vitest
+  `ContentEditor fills the messages live as the recipient with the longest name gets them`.
+  Proof: `web/eslint.config.js#vue/no-v-html`
+- Code: `web/src/components/ContentPreview.vue`, `web/src/composables/useLimits.ts`
+  (`segments`), `web/src/styles/base.css`
 
 **FR-CNT-14 Legal footer on every commercial message.**
 - Why:
@@ -1109,8 +1168,10 @@ attempts.**
     theme-specific value.
   - Shared components live in `web/src/components/ui/`. Slice 1 has UiButton, UiField,
     UiSection, UiFigure, UiStatus, UiBanner, UiSteps, UiIcon and ThemeToggle; later
-    slices add a Counter (S2) and a Dialog on the native `<dialog>` (S4). Views compose
-    them and do not restyle them.
+    slices add UiDetails (after S2, for secondary information), a counter for the edit
+    field and a Dialog on the native `<dialog>` (S4). Views compose them and do not
+    restyle them. (S2's UiCounter left the content step after S2, when the SMS began to
+    lead with its message count; S4 brings a counter back with the edit field.)
   - No UI component library (D-11).
   - A colour, font, spacing or duration literal outside `tokens.css` fails the check.
   - The visual direction is "Tezgah" (the user's choice, D-11): the flow as steps, no
@@ -1119,14 +1180,21 @@ attempts.**
     brief, and from the content step on a short audience summary, sit in a narrow
     reference column on the left; the current step's work fills the wide column on the
     right. The content step stacks SMS above email, the order in which they stream. On a
-    narrow screen the columns stack, with the brief on top.
+    narrow screen the columns stack, with the brief on top; on a phone the reference is
+    compact (the brief in two lines with "Tamamını göster", the audience as its counts
+    alone), so the step's work starts on the first screen (changed after S2).
+  - The page title is the step's name ("Kitle", "Mesajlar"), above both columns. The
+    reference column recedes through its labels (small muted labels, link-style
+    "Düzenle", a small audience summary), so the work column carries the page (ui-taste
+    "Hierarchy, spacing and alignment"). The brief stays at body size: the marketer
+    checks the copy's numbers against it (the user's rule).
 - Tests: vitest `styles use only design tokens outside tokens.css`, vitest
   `shipped font files carry every Turkish letter` (the woff2 files the build bundles,
   circumflexed letters included; the user asked in slice 2), e2e
   `brief stays in view beside the content`
 - Code: `web/src/styles/` (`tokens.css`, `base.css`, the checks in `tokenMath.ts` and
   `styleLiterals.ts`, the font check in `fonts.test.ts`), `web/src/components/ui/`
-  (`UiCounter.vue` since slice 2), `web/src/views/StatusView.vue`,
+  (`UiDetails.vue` since after S2), `web/src/views/StatusView.vue`,
   `web/src/views/CampaignView.vue` (the two columns), `web/e2e/campaign.spec.ts`
 
 **FR-UI-02 Light and dark themes, following the system with a manual toggle.**
@@ -1630,6 +1698,26 @@ is verified.
   Proof: `CLAUDE.md#Branches and pull requests`, `.github/workflows/ci.yml#pull_request:`
 - Code: `.claude/settings.json`, `.claude/hooks/block-push-main.sh`, `CLAUDE.md`,
   `scripts/test/hooks_test.sh`, `scripts/test/claude_settings_test.sh`
+
+**TOOL-11 Independent read-only screen reviewer, from the marketer's side (D-20).**
+- Accept:
+  - `.claude/agents/ux-reviewer.md` lists only Read, Grep and Glob, like TOOL-09's
+    reviewer, so it can neither change a file nor run a command.
+  - It judges screenshots and a manifest of the states they show, never the code or the
+    diff, as the marketer who uses the app (CASE, SPEC §4.1): the point of each screen,
+    language, truth, hierarchy and rhythm, alignment, each width on its own, the
+    states, and the dark theme. A finding the ui-taste skill has no rule for says "no
+    rule yet", so the skill can grow from it.
+  - It reports findings by severity (blocker, major, minor), what works, and what it
+    could not check, such as a state missing from the manifest. It fixes nothing.
+  - It runs whenever a slice or a pull request changes a screen, once the screens are
+    built and screenshotted in both widths and themes, before the slice-reviewer and
+    before the pull request is marked ready. The main agent fixes each finding or
+    records why not, and posts them with their outcome on the pull request (PLAN §2).
+- Tests: `test_ux_reviewer_agent_is_read_only`,
+  `test_ux_reviewer_prompt_judges_screens_for_the_marketer`. Proof:
+  `docs/PLAN.md#ux-reviewer`
+- Code: `.claude/agents/ux-reviewer.md`, `scripts/test/claude_settings_test.sh`
 
 ## 9. Deliverables and evaluation
 **DEL-01 `docker compose up` with seed data and the mock provider.**
@@ -2163,4 +2251,5 @@ https://mevzuat.gov.tr/anasayfa/MevzuatFihristDetayIframe?MevzuatNo=20914&Mevzua
 | Scope note (unfinished items in README) | §2.3, DEL-03 |
 | Bonus CI | DEL-07 |
 | (Beyond CASE) every change through a pull request the user merges | TOOL-10 |
+| (Beyond CASE) screens reviewed from the marketer's side before a pull request is ready | TOOL-11 |
 | Other bonuses | §10 |

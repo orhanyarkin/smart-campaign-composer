@@ -119,6 +119,9 @@ type FieldError struct {
 	Field   string
 	Message string
 	Kind    ErrorKind
+	// Code names the kind of problem for the screen, such as content.CodeTooLong (D-21).
+	// The model never sees it, and the screen never shows Message. It may be empty.
+	Code string
 }
 
 // Validator checks the raw JSON of one answer and returns every problem it finds, or

@@ -83,8 +83,33 @@ function button(wrapper: VueWrapper, text: string) {
   return found
 }
 
+function hasButton(wrapper: VueWrapper, text: string) {
+  return wrapper.findAll('button').some((b) => b.text() === text)
+}
+
 function liveRegion(wrapper: VueWrapper) {
   return wrapper.get('[aria-live="polite"]')
+}
+
+// The words written for the model or for us, which the marketer must never see on the
+// content step (ui-taste "Writing for the marketer").
+const INTERNAL = [
+  '{{',
+  'GSM',
+  'Unicode',
+  'birim',
+  'parça',
+  'Deneme',
+  'Doğrulan',
+  '/ 3:00',
+  // The model comes from the configuration; the screen names no model or assistant.
+  'Claude',
+]
+
+function expectNoInternalWords(text: string, context: string) {
+  for (const word of INTERNAL) {
+    expect(text, `${context}: "${word}"`).not.toContain(word)
+  }
 }
 
 afterEach(() => {
@@ -95,7 +120,7 @@ afterEach(() => {
 })
 
 // Covers: FR-CNT-09
-it('ContentEditor shows attempt number and elapsed time', async () => {
+it('ContentEditor shows the elapsed time and the attempt in words beside the status', async () => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
   const stream = sse()
   serve(stream)
@@ -103,37 +128,46 @@ it('ContentEditor shows attempt number and elapsed time', async () => {
   await button(wrapper, 'Mesajları üret').trigger('click')
   stream.send('attempt', attempt(1))
   await flushPromises()
-  expect(wrapper.text()).toContain('Deneme 1/3 · 0:00 / 3:00')
+  const status = () => wrapper.get('.content-status').text()
+  expect(status()).toContain('Mesajlar yazılıyor')
+  expect(status()).toContain('0 sn · en fazla 3 dakika')
 
   await vi.advanceTimersByTimeAsync(72_000)
   stream.send('invalid', {
     n: 1,
-    errors: [{ field: 'sms.body', message: "brief'te olmayan bir oran var: %35" }],
+    errors: [{ field: 'sms.body', code: 'percent_not_in_brief', message: 'x' }],
   })
   stream.send('attempt', attempt(2))
   await flushPromises()
-  expect(wrapper.text()).toContain('Yeniden deneniyor · Deneme 2/3 · 1:12 / 3:00')
-  expect(wrapper.text()).toContain('Doğrulanıyor')
+  expect(status()).toContain('Mesajlar yeniden yazılıyor')
+  expect(status()).toContain('2. deneme · 1 dk 12 sn · en fazla 3 dakika')
+  expectNoInternalWords(wrapper.text(), 'second attempt')
 })
 
-// Covers: FR-CNT-09, FR-CNT-10
-it('ContentEditor fills the fields live with worst-case counters', async () => {
+// Covers: FR-CNT-09, FR-CNT-13
+it('ContentEditor fills the messages live as the recipient with the longest name gets them', async () => {
   const stream = sse()
   serve(stream)
   const wrapper = render()
   await button(wrapper, 'Mesajları üret').trigger('click')
   stream.send('attempt', attempt(1))
-  stream.send('delta', { field: 'sms.body', text: '{{first_name}}, sepetin' })
+  // A placeholder cut in the middle is held back until it is complete.
+  stream.send('delta', { field: 'sms.body', text: '{{first_name}}, sepetin {{campa' })
   await flushPromises()
-  const sms = wrapper.get('[aria-label="SMS"]')
-  expect(sms.text()).toContain('{{first_name}}, sepetin')
-  // "Değerli müşterimiz" (18) is longer than "Muhammed Emin" (13): 18 + 9 + 40 footer.
-  expect(sms.text()).toContain('67 / 160')
-  stream.send('delta', { field: 'sms.body', text: ' seni bekliyor' })
-  await flushPromises()
-  expect(wrapper.get('[aria-label="SMS"]').text()).toContain(
-    '{{first_name}}, sepetin seni bekliyor',
+  const sms = () => wrapper.get('[aria-label="SMS"]')
+  // "Değerli müşterimiz" (18 runes) is longer than "Muhammed Emin" (13).
+  expect(sms().text()).toContain('Değerli müşterimiz, sepetin')
+  expect(sms().text()).not.toContain('{{')
+  // The name the app fills in is marked apart from the written text.
+  expect(sms().get('.content-preview-added').text()).toBe('Değerli müşterimiz')
+  expect(wrapper.get('.content-legend').text()).toContain(
+    'Örnek alıcı: adı kayıtlı olmayan bir kişi, "Değerli müşterimiz" diye hitap edilir.',
   )
+  stream.send('delta', { field: 'sms.body', text: 'ign_url}}' })
+  await flushPromises()
+  expect(sms().text()).toContain('Değerli müşterimiz, sepetin http://localhost:8080/r/xxxxxxxx')
+  // How many messages it goes out as waits for the checked copy.
+  expect(sms().find('[data-testid="sms-parts"]').exists()).toBe(false)
 })
 
 // Covers: FR-CNT-10
@@ -147,19 +181,27 @@ it('ContentEditor shows the SMS parts the shared vectors expect', async () => {
       ...attempt(1),
       render_context: { ...vectors.screen.render_context, longest_name: c.longest_name },
     })
-    stream.send('delta', { field: 'sms.body', text: c.copy })
+    stream.send('validated', {
+      content: { ...copy, sms: { body: c.copy } },
+      content_hash: 'h',
+      attempts: 1,
+      campaign: {},
+    })
     await flushPromises()
     const sms = wrapper.get('[aria-label="SMS"]')
-    expect(sms.text(), c.name).toContain(`${c.length} / 160`)
-    expect(sms.get('[data-testid="sms-parts"]').text(), c.name).toContain(`${c.parts} SMS parçası`)
-    expect(sms.get('[data-testid="sms-parts"]').text(), c.name).toContain(` ${c.units} birim;`)
+    expect(sms.get('[data-testid="sms-parts"]').text(), c.name).toBe(
+      `En uzun isimle ${c.parts} SMS olarak gidecek.`,
+    )
+    expect(sms.text(), c.name).toContain(`En uzun isimle ${c.length} karakter, sınır 160.`)
+    expectNoInternalWords(sms.text(), c.name)
     wrapper.unmount()
     mounted = undefined
     vi.unstubAllGlobals()
   }
-  // The first case is the demo copy for the CASE brief with the seed's 30-rune name.
+  // The demo copy for the CASE brief with the seed's 30-rune name: 152 of 160
+  // characters, but two messages, and the screen leads with that and says why.
   const first = vectors.screen.cases[0]!
-  expect(first.parts).toBe(2)
+  expect([first.length, first.parts]).toEqual([152, 2])
   const stream = sse()
   serve(stream)
   const wrapper = render()
@@ -168,19 +210,27 @@ it('ContentEditor shows the SMS parts the shared vectors expect', async () => {
     ...attempt(1),
     render_context: { ...vectors.screen.render_context, longest_name: first.longest_name },
   })
-  stream.send('delta', { field: 'sms.body', text: first.copy })
+  stream.send('validated', {
+    content: { ...copy, sms: { body: first.copy } },
+    content_hash: 'h',
+    attempts: 1,
+    campaign: {},
+  })
   await flushPromises()
-  expect(wrapper.get('[data-testid="sms-parts"]').text()).toBe(
-    '2 SMS parçası: Türkçe GSM-7 ile 156 birim; tek parça 155 birim.',
+  const sms = wrapper.get('[aria-label="SMS"]')
+  expect(sms.get('[data-testid="sms-parts"]').classes()).toContain('content-cost')
+  expect(sms.text()).toContain(
+    "ç, ğ, ı ve ş gibi harfler SMS'te iki karakter yer tuttuğu için metin tek SMS'e sığmıyor.",
   )
+  expect(sms.text()).toContain('Daha kısa isimli kişilere daha az SMS gidebilir.')
 })
 
 // Covers: FR-CNT-09
-it('ContentEditor keeps approve disabled until validated', async () => {
+it('ContentEditor offers approval only once the copy is validated', async () => {
   const stream = sse()
   serve(stream)
   const wrapper = render()
-  expect(button(wrapper, 'Onaya geç').attributes('disabled')).toBeDefined()
+  expect(hasButton(wrapper, 'Onaya geç')).toBe(false)
   await button(wrapper, 'Mesajları üret').trigger('click')
   stream.send('attempt', attempt(1))
   stream.send('delta', { field: 'sms.body', text: copy.sms.body })
@@ -188,7 +238,7 @@ it('ContentEditor keeps approve disabled until validated', async () => {
   stream.send('delta', { field: 'email.body', text: copy.email.body })
   await flushPromises()
   // Every field is full, but the backend has not said valid yet.
-  expect(button(wrapper, 'Onaya geç').attributes('disabled')).toBeDefined()
+  expect(hasButton(wrapper, 'Onaya geç')).toBe(false)
   stream.send('validated', {
     content: copy,
     content_hash: 'h',
@@ -197,11 +247,35 @@ it('ContentEditor keeps approve disabled until validated', async () => {
   })
   await flushPromises()
   expect(button(wrapper, 'Onaya geç').attributes('disabled')).toBeUndefined()
-  expect(wrapper.text()).toContain('1. denemede doğrulandı.')
+  // The primary action comes first in its row.
+  expect(wrapper.findAll('.content-actions button').map((b) => b.text())).toEqual([
+    'Onaya geç',
+    'Yeniden üret',
+  ])
+  expect(wrapper.get('.content-status').text()).toContain('Kontrolden geçti')
+  expect(wrapper.get('.content-status').text()).toContain('1. denemede geçti ve kaydedildi.')
   expect(wrapper.emitted('updated')).toHaveLength(1)
-  // The preview shows the message as the worst-case recipient gets it.
-  expect(wrapper.text()).toContain(
+  // The message as the worst-case recipient gets it, footer included.
+  expect(wrapper.get('[aria-label="SMS"]').text()).toContain(
     'Değerli müşterimiz, sepetin seni bekliyor: %30 indirim! http://localhost:8080/r/xxxxxxxx',
+  )
+  expect(wrapper.get('[aria-label="SMS"] .content-preview-footer').text()).toBe(
+    'RET:ORNEK->0000 MERSIS:0000000000000000',
+  )
+  // The email's subject stands apart from its body.
+  const subject = wrapper.get('[aria-label="E-posta"] .content-preview-subject')
+  expect(subject.get('.t-label').text()).toBe('Konu')
+  expect(subject.get('.content-preview-subject-text').text()).toBe(
+    'Değerli müşterimiz, %30 indirim seni bekliyor',
+  )
+  expectNoInternalWords(wrapper.text(), 'validated')
+  // One plain label says the messages were written by AI, and only once.
+  expect(wrapper.findAll('.content-origin').map((p) => p.text())).toEqual([
+    'Yapay zekâ ile hazırlandı',
+  ])
+  // Regenerating clears the saved copy at once, and the screen says so beside the button.
+  expect(wrapper.get('.content-warning').text()).toBe(
+    'Yeniden üretirseniz kayıtlı mesajlar silinir; yenileri kontrolden geçmezse mesaj kalmaz.',
   )
 })
 
@@ -218,9 +292,9 @@ it('ContentEditor cancel stops the stream', async () => {
   await flushPromises()
   const signal = fetchMock.mock.calls[0]?.[1]?.signal
   expect(signal?.aborted).toBe(true)
-  expect(wrapper.text()).toContain('Üretim durduruldu. Kaydedilen içerik yok.')
+  expect(wrapper.text()).toContain('Durduruldu. Hiçbir şey kaydedilmedi.')
   expect(wrapper.text()).not.toContain('yarım met')
-  expect(button(wrapper, 'Onaya geç').attributes('disabled')).toBeDefined()
+  expect(hasButton(wrapper, 'Onaya geç')).toBe(false)
 })
 
 // Covers: NFR-A11Y-01
@@ -232,23 +306,23 @@ it('ContentEditor announces attempt and validation through aria-live', async () 
   stream.send('attempt', attempt(1))
   stream.send('delta', { field: 'sms.body', text: 'Mer' })
   await flushPromises()
-  expect(liveRegion(wrapper).text()).toBe('Claude mesajları yazıyor, deneme 1/3.')
+  expect(liveRegion(wrapper).text()).toBe('Mesajlar yazılıyor.')
   // A delta of the same field changes nothing; the next field completes the SMS.
   stream.send('delta', { field: 'sms.body', text: 'haba' })
   await flushPromises()
-  expect(liveRegion(wrapper).text()).toBe('Claude mesajları yazıyor, deneme 1/3.')
+  expect(liveRegion(wrapper).text()).toBe('Mesajlar yazılıyor.')
   stream.send('delta', { field: 'email.subject', text: 'Konu' })
   await flushPromises()
-  expect(liveRegion(wrapper).text()).toBe('Claude mesajları yazıyor, deneme 1/3. SMS tamamlandı.')
-  stream.send('invalid', { n: 1, errors: [{ field: 'sms.body', message: 'x' }] })
+  expect(liveRegion(wrapper).text()).toBe('Mesajlar yazılıyor. SMS tamamlandı.')
+  stream.send('invalid', { n: 1, errors: [{ field: 'sms.body', code: 'too_long', message: 'x' }] })
   await flushPromises()
-  expect(liveRegion(wrapper).text()).toContain('Metin kurallara uymadı: 1 sorun.')
+  expect(liveRegion(wrapper).text()).toBe('Mesajlar kurallara uymadı, yeniden yazılıyor.')
   stream.send('attempt', attempt(2))
   await flushPromises()
-  expect(liveRegion(wrapper).text()).toBe('Yeniden deneniyor, deneme 2/3.')
+  expect(liveRegion(wrapper).text()).toBe('Mesajlar yeniden yazılıyor.')
   stream.send('validated', { content: copy, content_hash: 'h', attempts: 2, campaign: {} })
   await flushPromises()
-  expect(liveRegion(wrapper).text()).toBe('Mesajlar doğrulandı. Onaya geçebilirsiniz.')
+  expect(liveRegion(wrapper).text()).toBe('Mesajlar kontrolden geçti. Onaya geçebilirsiniz.')
 })
 
 // Covers: FR-CNT-09, FR-CNT-08
@@ -256,33 +330,46 @@ it('ContentEditor explains each failure and clears the partial text', async () =
   const cases = [
     {
       code: 'generation_failed',
-      title: 'Claude 3 denemede kurallara uyan bir metin yazamadı',
-      errors: [{ field: 'sms.body', message: 'SMS 172 karakter; sınır 160' }],
-      action: 'Yeniden üret',
+      title: '3 denemede kurallara uyan mesajlar yazılamadı.',
+      errors: [
+        { field: 'sms.body', code: 'too_long', message: 'SMS 172 karakter; sınır 160' },
+        { field: 'sms.body', code: 'sms_circumflex', message: "SMS'te 1 şapkalı harf var; yazın" },
+        { field: 'email.subject', code: 'something_new', message: 'yeni bir kural' },
+      ],
+      problems: [
+        'SMS 160 karakteri aşıyordu.',
+        "SMS'te şapkalı bir harf (â, î, û) vardı; bu, SMS sayısını artırır.",
+        'E-posta konusu bir kurala uymuyordu.',
+      ],
+      actions: ['Yeniden üret', "Brief'i düzenle"],
     },
     {
       code: 'llm_refused',
-      title: 'Claude bu brief için mesaj yazmayı reddetti',
+      title: 'Bu brief için mesaj yazma isteği reddedildi.',
       errors: [],
-      action: "Brief'i düzenle",
+      problems: [],
+      actions: ["Brief'i düzenle", 'Yeniden üret'],
     },
     {
       code: 'llm_timeout',
-      title: 'Claude süresi içinde bitiremedi',
+      title: 'Yanıt süresi içinde gelmedi.',
       errors: [],
-      action: 'Yeniden üret',
+      problems: [],
+      actions: ['Yeniden üret'],
     },
     {
       code: 'llm_unavailable',
-      title: "Claude'a ulaşılamadı ya da yanıtı yarıda kesildi",
+      title: 'Yapay zekâ hizmetine ulaşılamadı ya da yanıt yarıda kesildi.',
       errors: [],
-      action: 'Yeniden üret',
+      problems: [],
+      actions: ['Yeniden üret'],
     },
     {
       code: 'brief_changed',
-      title: 'Brief bu sırada değişti',
+      title: 'Brief bu sırada değişti.',
       errors: [],
-      action: 'Güncel durumu yükle',
+      problems: [],
+      actions: ['Güncel durumu yükle'],
     },
   ]
   for (const c of cases) {
@@ -297,19 +384,19 @@ it('ContentEditor explains each failure and clears the partial text', async () =
     stream.close()
     await flushPromises()
     const text = wrapper.text()
-    expect(text, c.code).toContain(c.title)
+    expect(wrapper.get('[role="alert"]').text(), c.code).toContain(c.title)
     expect(text, c.code).toContain('Hiçbir şey kaydedilmedi.')
     expect(text, c.code).not.toContain('YARIM METİN')
+    // The problems in the marketer's words; the notes written for the model never show.
+    expect(wrapper.findAll('[role="alert"] li').map((li) => li.text())).toEqual(c.problems)
     for (const e of c.errors) {
-      expect(text, c.code).toContain(`SMS: ${e.message}`)
+      expect(text, c.code).not.toContain(e.message)
     }
-    expect(wrapper.get('[role="alert"]').text()).toContain(c.title)
-    const action = button(wrapper, c.action)
+    expect(wrapper.findAll('.content-actions button').map((b) => b.text())).toEqual(c.actions)
     if (c.code === 'brief_changed') {
-      await action.trigger('click')
+      await button(wrapper, 'Güncel durumu yükle').trigger('click')
       expect(wrapper.emitted('reload')).toHaveLength(1)
     }
-    expect(button(wrapper, 'Onaya geç').attributes('disabled'), c.code).toBeDefined()
     mounted?.unmount()
     mounted = undefined
   }
@@ -336,16 +423,17 @@ it('ContentEditor explains each failure and clears the partial text', async () =
   const wrapper = render()
   await button(wrapper, 'Mesajları üret').trigger('click')
   await flushPromises()
-  expect(wrapper.text()).toContain("SMS'te metne yer kalmıyor")
+  expect(wrapper.text()).toContain("SMS'te metne yer kalmıyor.")
   expect(wrapper.text()).toContain('24 karakter kalıyor')
-  expect(wrapper.text()).toContain("Claude'a istek gönderilmedi.")
+  expect(wrapper.text()).toContain('Mesaj yazımı başlatılmadı.')
   // The same audience gives the same answer, so only editing the brief can help.
-  button(wrapper, "Brief'i düzenle")
-  expect(wrapper.findAll('button').some((b) => b.text() === 'Yeniden üret')).toBe(false)
+  expect(wrapper.findAll('.content-actions button').map((b) => b.text())).toEqual([
+    "Brief'i düzenle",
+  ])
 })
 
 // Covers: FR-CNT-09
-it('ContentEditor keeps a rejected answer in red until the next attempt clears it', async () => {
+it('ContentEditor shows a rejected answer dimmed, not as an error, while it is rewritten', async () => {
   const stream = sse()
   serve(stream)
   const wrapper = render()
@@ -354,19 +442,36 @@ it('ContentEditor keeps a rejected answer in red until the next attempt clears i
   stream.send('delta', { field: 'sms.body', text: '{{first_name}}, %35 indirim! {{campaign_url}}' })
   stream.send('invalid', {
     n: 1,
-    errors: [{ field: 'sms.body', message: "brief'te olmayan bir oran var: %35" }],
+    errors: [
+      {
+        field: 'sms.body',
+        code: 'percent_not_in_brief',
+        message: "brief'te olmayan bir oran var: %35; yalnızca brief'teki oranları kullanın",
+      },
+    ],
   })
   await flushPromises()
   const sms = () => wrapper.get('[aria-label="SMS"]')
+  // The text stays, dimmed, and the status says Claude is on it; nothing is red, and
+  // the repair note written for the model is not shown.
   expect(sms().text()).toContain('%35 indirim')
-  expect(sms().find('.content-field-text--invalid').exists()).toBe(true)
-  expect(sms().text()).toContain("brief'te olmayan bir oran var: %35")
+  expect(sms().find('.content-preview--dimmed').exists()).toBe(true)
+  expect(wrapper.get('.content-status').text()).toContain(
+    'Mesajlar kurallara uymadı, yeniden yazılıyor',
+  )
+  expect(wrapper.get('.content-status .ui-status').classes()).toContain('ui-status--info')
+  expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  // Muted text keeps one meaning (added by the app): the legend goes, and each box says
+  // in words that its draft will not be used.
+  expect(wrapper.find('.content-legend').exists()).toBe(false)
+  expect(sms().text()).toContain('Bu taslak kullanılmayacak.')
+  expect(wrapper.text()).not.toContain('yalnızca brief')
 
   stream.send('attempt', attempt(2))
   await flushPromises()
   expect(sms().text()).not.toContain('%35')
-  expect(sms().find('.content-field-text--invalid').exists()).toBe(false)
-  expect(wrapper.text()).toContain('Deneme 2/3')
+  expect(sms().find('.content-preview--dimmed').exists()).toBe(false)
+  expect(wrapper.get('.content-status').text()).toContain('2. deneme')
 })
 
 // Covers: FR-CNT-09
@@ -398,15 +503,17 @@ it('ContentEditor shows what the campaign has after a newer generation supersede
     stream.close()
     await flushPromises()
     const text = wrapper.text()
-    expect(text).toContain('Bu üretimin yerini daha yeni bir üretim aldı')
+    expect(text).toContain('Mesajlar başka bir yerde yeniden üretildi.')
     expect(text).not.toContain('YARIM METİN')
     if (saved) {
       expect(text).toContain('Kampanyanın kayıtlı mesajları gösteriliyor.')
-      expect(wrapper.get('[aria-label="SMS"]').text()).toContain(copy.sms.body)
+      expect(wrapper.get('[aria-label="SMS"]').text()).toContain(
+        'Değerli müşterimiz, sepetin seni bekliyor',
+      )
       expect(button(wrapper, 'Onaya geç').attributes('disabled')).toBeUndefined()
     } else {
       expect(text).toContain('Yeni üretim başka bir sekmede sürüyor')
-      expect(button(wrapper, 'Onaya geç').attributes('disabled')).toBeDefined()
+      expect(hasButton(wrapper, 'Onaya geç')).toBe(false)
     }
     mounted?.unmount()
     mounted = undefined
@@ -425,7 +532,7 @@ it('ContentEditor treats a stream that ends without a result as failed', async (
   stream.raw('event: delta\ndata: {"field":"sms.bo') // half an event, then the end
   stream.close()
   await flushPromises()
-  expect(wrapper.text()).toContain('Bağlantı koptu')
+  expect(wrapper.text()).toContain('Bağlantı koptu.')
   expect(wrapper.text()).toContain('Hiçbir şey kaydedilmedi.')
   expect(wrapper.text()).not.toContain('YARIM')
   button(wrapper, 'Yeniden üret')
@@ -434,7 +541,15 @@ it('ContentEditor treats a stream that ends without a result as failed', async (
 // Covers: FR-CNT-13
 it('ContentPreview renders markup as literal text', () => {
   const hostile = '<script>alert(1)</script><img src=x onerror=alert(2)> <b>kalın</b>'
-  const wrapper = mount(ContentPreview, { props: { label: 'SMS', text: hostile } })
+  const wrapper = mount(ContentPreview, {
+    props: {
+      subject: [{ kind: 'text', text: hostile }],
+      body: [
+        { kind: 'text', text: hostile },
+        { kind: 'name', text: hostile },
+      ],
+    },
+  })
   expect(wrapper.find('script').exists()).toBe(false)
   expect(wrapper.find('img').exists()).toBe(false)
   expect(wrapper.find('b').exists()).toBe(false)

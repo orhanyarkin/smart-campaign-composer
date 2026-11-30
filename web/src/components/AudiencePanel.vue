@@ -2,11 +2,14 @@
 // The audience step (SPEC §4.1 step 2). "Kitleyi çıkar" asks Claude for a rule, which the
 // backend validates and counts. The panel shows, in this order: the rule as one plain
 // Turkish sentence, the conditions to check one by one, then the count per channel at a
-// moderate size (Tezgah). While Claude works it shows the elapsed time against the stage
-// limit and "İptal", which aborts the request and with it the LLM call (FR-AUD-11). A
-// brief the whitelist cannot fully express is blocked with what was not understood and
-// the supported fields (FR-AUD-05). A campaign that already has a rule shows it again on
-// load, counted anew without the LLM, so a reload keeps the result.
+// moderate size with when it was counted (Tezgah). The time window and the attempt the
+// rule needed are kept, as secondary information, under "Ayrıntılar" (ui-taste "Primary
+// and secondary information"). While Claude works it shows the elapsed time and the
+// limit in words, and "İptal", which aborts the request and with it the LLM call
+// (FR-AUD-11). A brief the whitelist cannot fully express is blocked with what was not
+// understood and the criteria that can be used (FR-AUD-05). A campaign that already has
+// a rule shows it again on load, counted anew without the LLM, so a reload keeps the
+// result.
 //
 // Screen readers hear one short sentence per state change, from a visually hidden live
 // region: never the timer, which changes every second, and never a banner, which is an
@@ -19,21 +22,26 @@ import {
   type Campaign,
   type Preview,
 } from '../api/campaigns'
-import { formatDuration, useElapsed } from '../composables/useElapsed'
+import { formatElapsed, formatLimit, useElapsed } from '../composables/useElapsed'
 import UiBanner from './ui/UiBanner.vue'
 import UiButton from './ui/UiButton.vue'
+import UiDetails from './ui/UiDetails.vue'
 import UiFigure from './ui/UiFigure.vue'
+import UiStatus from './ui/UiStatus.vue'
 
 const {
   campaignId,
   stageSeconds,
   hasRule = false,
+  hasContent = false,
 } = defineProps<{
   campaignId: string
   stageSeconds: number
   hasRule?: boolean
+  /** The campaign has saved messages, which a new audience clears (A-26). */
+  hasContent?: boolean
 }>()
-const emit = defineEmits<{ updated: [campaign: Campaign]; editBrief: [] }>()
+const emit = defineEmits<{ updated: [campaign: Campaign]; editBrief: []; next: [] }>()
 
 type State =
   | { kind: 'idle'; note?: string }
@@ -83,7 +91,7 @@ async function run() {
     emit('updated', preview.campaign)
   } catch (error) {
     if (request.signal.aborted) {
-      state.value = { kind: 'idle', note: 'İptal edildi. Kampanya olduğu gibi kaldı.' }
+      state.value = { kind: 'idle', note: 'Durduruldu. Kampanya olduğu gibi kaldı.' }
     } else {
       state.value = {
         kind: 'failed',
@@ -115,7 +123,7 @@ function dateTime(iso: string, zone: string) {
 }
 
 const progress = computed(
-  () => `${formatDuration(elapsed.seconds.value)} / ${formatDuration(stageSeconds)}`,
+  () => `${formatElapsed(elapsed.seconds.value)} · en fazla ${formatLimit(stageSeconds)}`,
 )
 
 // What the live region says. Blocked and failed are left to their banners, which are
@@ -124,7 +132,7 @@ const announcement = computed(() => {
   const s = state.value
   switch (s.kind) {
     case 'running':
-      return 'Claude kuralı çıkarıyor.'
+      return 'Kitle çıkarılıyor.'
     case 'ready':
       return s.preview.counts
         ? `Kitle hazır: SMS ${counts.format(s.preview.counts.sms)} kişi, e-posta ${counts.format(s.preview.counts.email)} kişi.`
@@ -135,6 +143,11 @@ const announcement = computed(() => {
       return ''
   }
 })
+
+/** "meslek" -> "Meslek": the criteria are list items, labels that start with a capital. */
+function capitalize(text: string) {
+  return text.charAt(0).toLocaleUpperCase('tr-TR') + text.slice(1)
+}
 </script>
 
 <template>
@@ -143,18 +156,21 @@ const announcement = computed(() => {
     <div class="audience-live">
       <template v-if="state.kind === 'idle'">
         <p class="t-body t-muted audience-intro">
-          Claude brief'ten bir kitle kuralı çıkarır. Kural, kanal başına kişi sayısıyla birlikte
-          burada görünür.
+          Brief'ten kitle çıkarılır ve her kanalda kaç kişiye ulaşılacağı sayılır. Bu en fazla
+          {{ formatLimit(stageSeconds) }} sürer.
         </p>
         <p v-if="state.note" class="t-sm t-muted">{{ state.note }}</p>
       </template>
 
       <p v-else-if="state.kind === 'loading'" class="t-sm t-muted">Kayıtlı kitle yükleniyor…</p>
 
-      <p v-else-if="state.kind === 'running'" class="t-body audience-running">
-        <span>Claude kuralı çıkarıyor</span>
-        <span class="t-num t-muted">{{ progress }}</span>
-      </p>
+      <!-- "İptal" sits on the status line, where it does not move; as a link it adds no
+           height, so the line is the same in every state. -->
+      <div v-else-if="state.kind === 'running'" class="audience-running">
+        <UiStatus tone="info">Kitle çıkarılıyor</UiStatus>
+        <span class="t-sm t-num t-muted">{{ progress }}</span>
+        <UiButton variant="link" class="t-sm" @click="cancel">İptal</UiButton>
+      </div>
 
       <template
         v-else-if="state.kind === 'ready' && state.preview.description && state.preview.counts"
@@ -163,50 +179,63 @@ const announcement = computed(() => {
         <ul class="audience-conditions t-body">
           <li v-for="(line, i) in state.preview.description.conditions" :key="i">{{ line }}</li>
         </ul>
-        <dl class="audience-counts">
-          <UiFigure label="SMS" :value="counts.format(state.preview.counts.sms)" unit="kişi">
-            izinli, telefonu kayıtlı
-          </UiFigure>
-          <UiFigure label="E-posta" :value="counts.format(state.preview.counts.email)" unit="kişi">
-            izinli, e-postası kayıtlı
-          </UiFigure>
-        </dl>
-        <div class="audience-meta t-sm t-muted">
-          <p v-if="state.preview.as_of">
+        <div class="audience-count-block">
+          <dl class="audience-counts">
+            <UiFigure label="SMS" :value="counts.format(state.preview.counts.sms)" unit="kişi">
+              izinli, telefonu kayıtlı
+            </UiFigure>
+            <UiFigure
+              label="E-posta"
+              :value="counts.format(state.preview.counts.email)"
+              unit="kişi"
+            >
+              izinli, e-postası kayıtlı
+            </UiFigure>
+          </dl>
+          <p v-if="state.preview.as_of" class="t-sm t-muted">
             {{ dateTime(state.preview.as_of, state.preview.zone) }} itibarıyla sayıldı. Onayda
             yeniden sayılır.
           </p>
-          <p v-for="w in state.preview.windows ?? []" :key="w.days">
-            Son {{ w.days }} gün: {{ dateTime(w.start, state.preview.zone) }} ile
-            {{ dateTime(w.end, state.preview.zone) }} arası ({{ state.preview.zone }}).
-          </p>
-          <p v-if="state.preview.attempts > 0">
-            {{ state.preview.attempts }}. denemede doğrulandı.
-          </p>
-          <p v-else>Kayıtlı kural, şimdi yeniden sayıldı.</p>
+          <UiDetails>
+            <p v-for="w in state.preview.windows ?? []" :key="w.days">
+              Son {{ w.days }} gün: {{ dateTime(w.start, state.preview.zone) }} ile
+              {{ dateTime(w.end, state.preview.zone) }} arası.
+            </p>
+            <p v-if="state.preview.attempts > 0">
+              Kural {{ state.preview.attempts }}. denemede kontrolden geçti.
+            </p>
+            <p v-else>Kayıtlı kural, şimdi yeniden sayıldı.</p>
+          </UiDetails>
         </div>
       </template>
 
       <template v-else-if="state.kind === 'blocked'">
-        <UiBanner tone="warning" title="Brief'in bir kısmı kitle kuralına çevrilemedi">
-          <ul class="audience-unsupported">
-            <li v-for="(item, i) in state.preview.unsupported_criteria" :key="i">{{ item }}</li>
+        <UiBanner tone="warning" title="Brief'in bir kısmı kitleye çevrilemedi.">
+          <p>Uygulama şu ölçütleri hedefleyemiyor:</p>
+          <ul>
+            <li v-for="(item, i) in state.preview.unsupported_criteria" :key="i">
+              {{ capitalize(item) }}
+            </li>
           </ul>
-          <p>Brief'i aşağıdaki alanlarla yeniden yazın; kitle yeniden çıkarılabilir.</p>
+          <p>Brief'i aşağıdaki ölçütlerle yeniden yazın; kitle yeniden çıkarılabilir.</p>
         </UiBanner>
-        <div class="audience-catalog-block">
-          <p class="t-label">Kullanılabilen alanlar</p>
+        <!-- The one action comes right under the banner, before the reference list. -->
+        <div class="audience-actions">
+          <UiButton variant="primary" @click="emit('editBrief')">Brief'i düzenle</UiButton>
+        </div>
+        <section class="audience-catalog-block" aria-labelledby="audience-catalog-title">
+          <h2 id="audience-catalog-title" class="t-h2">Kullanılabilen ölçütler</h2>
           <dl class="audience-catalog">
             <div
               v-for="f in state.preview.catalog ?? []"
               :key="f.field"
               class="audience-catalog-row"
             >
-              <dt class="t-label">{{ f.label }}</dt>
+              <dt class="audience-catalog-label">{{ f.label }}</dt>
               <dd class="t-sm t-muted">{{ f.description }}</dd>
             </div>
           </dl>
-        </div>
+        </section>
       </template>
 
       <UiBanner v-else-if="state.kind === 'failed'" tone="danger" :title="state.message">
@@ -214,17 +243,21 @@ const announcement = computed(() => {
       </UiBanner>
     </div>
 
-    <div class="audience-actions">
-      <UiButton v-if="state.kind === 'running'" variant="ghost" @click="cancel">İptal</UiButton>
-      <UiButton v-else-if="state.kind === 'idle'" variant="primary" @click="run"
-        >Kitleyi çıkar</UiButton
-      >
-      <UiButton v-else-if="state.kind === 'blocked'" variant="primary" @click="emit('editBrief')"
-        >Brief'i düzenle</UiButton
-      >
-      <UiButton v-else-if="state.kind !== 'loading'" icon="refresh-cw" @click="run"
-        >Kitleyi yeniden çıkar</UiButton
-      >
+    <div v-if="state.kind === 'idle'" class="audience-actions">
+      <UiButton variant="primary" @click="run">Kitleyi çıkar</UiButton>
+    </div>
+    <div v-else-if="state.kind === 'failed'" class="audience-actions">
+      <UiButton variant="primary" @click="run">Kitleyi yeniden çıkar</UiButton>
+    </div>
+    <div v-else-if="state.kind === 'ready'" class="audience-actions-block">
+      <div class="audience-actions">
+        <UiButton variant="primary" @click="emit('next')">Mesajlara geç</UiButton>
+        <UiButton icon="refresh-cw" @click="run">Kitleyi yeniden çıkar</UiButton>
+      </div>
+      <!-- A new audience clears the saved messages (A-26); a failed run keeps both. -->
+      <p v-if="hasContent" class="t-sm t-muted audience-warning">
+        Kitleyi yeniden çıkarırsanız kayıtlı mesajlar silinir.
+      </p>
     </div>
   </div>
 </template>
@@ -232,7 +265,7 @@ const announcement = computed(() => {
 <style scoped>
 .audience-panel {
   display: grid;
-  gap: var(--space-6);
+  gap: var(--space-8);
 }
 
 .audience-live {
@@ -247,26 +280,26 @@ const announcement = computed(() => {
 
 .audience-running {
   display: flex;
-  gap: var(--space-3);
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
   align-items: baseline;
 }
 
-.audience-conditions,
-.audience-unsupported {
+.audience-conditions {
   display: grid;
   gap: var(--space-2);
   margin: 0;
   padding-left: var(--space-6);
 }
 
-.audience-counts {
+.audience-count-block {
+  display: grid;
+  gap: var(--space-3);
   max-width: var(--measure);
-  margin: 0;
 }
 
-.audience-meta {
-  display: grid;
-  gap: var(--space-1);
+.audience-counts {
+  margin: 0;
 }
 
 .audience-catalog-block {
@@ -278,6 +311,7 @@ const announcement = computed(() => {
   display: grid;
   gap: var(--space-3);
   margin: 0;
+  max-width: var(--measure);
 }
 
 .audience-catalog-row {
@@ -287,12 +321,33 @@ const announcement = computed(() => {
   gap: var(--space-4);
 }
 
+.audience-catalog-label {
+  font-weight: var(--font-weight-medium);
+}
+
 .audience-catalog-row dd {
   margin: 0;
 }
 
+@media (max-width: 40rem) {
+  .audience-catalog-row {
+    grid-template-columns: 1fr;
+    gap: var(--space-1);
+  }
+}
+
 .audience-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-3);
+}
+
+.audience-actions-block {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.audience-warning {
+  max-width: var(--measure);
 }
 </style>

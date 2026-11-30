@@ -21,13 +21,13 @@ func checkTemplate(c Content) []Problem {
 	for _, f := range Fields {
 		text := c.Text(f)
 		if !placeholdersWellFormed(text) {
-			out = append(out, Problem{f, "yalnızca {{first_name}} ve {{campaign_url}} yer tutucuları, tam bu yazımla kullanılabilir; başka bir süslü parantez olamaz"})
+			out = append(out, Problem{f, CodePlaceholder, "yalnızca {{first_name}} ve {{campaign_url}} yer tutucuları, tam bu yazımla kullanılabilir; başka bir süslü parantez olamaz"})
 		}
 		if f == FieldEmailSubject && strings.Contains(text, VarCampaignURL) {
-			out = append(out, Problem{f, "konuda {{campaign_url}} kullanılamaz; bağlantı yalnızca gövdede olabilir"})
+			out = append(out, Problem{f, CodeLinkInSubject, "konuda {{campaign_url}} kullanılamaz; bağlantı yalnızca gövdede olabilir"})
 		}
 		if suffixAfterFirstName(text) {
-			out = append(out, Problem{f, "{{first_name}} yalnızca hitap olarak kullanılabilir; hemen ardından ek, kesme işareti ya da harf gelemez (\"{{first_name}},\" gibi yazın)"})
+			out = append(out, Problem{f, CodeNameSuffix, "{{first_name}} yalnızca hitap olarak kullanılabilir; hemen ardından ek, kesme işareti ya da harf gelemez (\"{{first_name}},\" gibi yazın)"})
 		}
 	}
 	return out

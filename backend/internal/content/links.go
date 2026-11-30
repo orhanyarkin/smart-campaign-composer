@@ -58,7 +58,7 @@ func checkLinks(c Content) []Problem {
 	var out []Problem
 	for _, f := range Fields {
 		if hasRawLink(c.Text(f)) {
-			out = append(out, Problem{f, "bağlantı, alan adı ya da e-posta adresi yazılamaz; bağlantı için yalnızca {{campaign_url}} kullanın (noktadan sonra boşluk bırakın)"})
+			out = append(out, Problem{f, CodeRawLink, "bağlantı, alan adı ya da e-posta adresi yazılamaz; bağlantı için yalnızca {{campaign_url}} kullanın (noktadan sonra boşluk bırakın)"})
 		}
 	}
 	return out

@@ -27,8 +27,11 @@ type deltaEvent struct {
 	Text  string `json:"text"`
 }
 
+// fieldError is one problem of a rejected answer. The screen shows a sentence for its
+// code, never the message, which is the repair note written for the model (D-21).
 type fieldError struct {
 	Field   string `json:"field"`
+	Code    string `json:"code"`
 	Message string `json:"message"`
 }
 
@@ -54,7 +57,13 @@ type failedEvent struct {
 func fieldErrors(errs []llm.FieldError) []fieldError {
 	out := make([]fieldError, 0, len(errs))
 	for _, e := range errs {
-		out = append(out, fieldError{Field: e.Field, Message: e.Message})
+		code := e.Code
+		// An answer the loop itself refused (cut off, not JSON) has the content shape's
+		// problem, from the marketer's side.
+		if code == "" && e.Kind == llm.KindSchema {
+			code = content.CodeShape
+		}
+		out = append(out, fieldError{Field: e.Field, Code: code, Message: e.Message})
 	}
 	return out
 }
@@ -113,13 +122,13 @@ func (a *API) failure(r *http.Request, err error, attempts int) failedEvent {
 	}
 	switch code := runCode(err); {
 	case code == llm.CodeGenerationFailed:
-		f.Code, f.Message = string(code), "Claude 3 denemede kurallara uyan bir metin yazamadı."
+		f.Code, f.Message = string(code), "3 denemede kurallara uyan mesajlar yazılamadı."
 	case code == llm.CodeRefused:
-		f.Code, f.Message, f.Errors = string(code), "Claude bu brief için mesaj yazmayı reddetti.", []fieldError{}
+		f.Code, f.Message, f.Errors = string(code), "Bu brief için mesaj yazma isteği reddedildi.", []fieldError{}
 	case code == llm.CodeTimeout:
-		f.Code, f.Message = string(code), "Claude süresi içinde bitiremedi."
+		f.Code, f.Message = string(code), "Yanıt süresi içinde gelmedi."
 	case code == llm.CodeUnavailable:
-		f.Code, f.Message = string(code), "Claude'a ulaşılamadı ya da yanıtı yarıda kesildi."
+		f.Code, f.Message = string(code), "Yapay zekâ hizmetine ulaşılamadı ya da yanıt yarıda kesildi."
 	case errors.Is(err, ErrBriefChanged):
 		f.Code, f.Message = "brief_changed", "Brief bu sırada değişti; mesajları yeniden üretin."
 	case errors.Is(err, ErrApproved):

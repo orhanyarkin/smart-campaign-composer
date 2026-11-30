@@ -51,6 +51,10 @@ export const icons = {
     circles: [],
     paths: ['M20 6 9 17l-5-5'],
   },
+  'chevron-right': {
+    circles: [],
+    paths: ['m9 18 6-6-6-6'],
+  },
   'circle-check': {
     circles: [{ cx: 12, cy: 12, r: 10 }],
     paths: ['m16 9-5.5 5.5L8 12'],

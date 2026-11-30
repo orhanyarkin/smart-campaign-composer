@@ -6,7 +6,7 @@ import UiSteps, { type Step } from './UiSteps.vue'
 const steps: Step[] = [
   { name: 'Brief', state: 'done', to: '/brief' },
   { name: 'Kitle', state: 'current' },
-  { name: 'İçerik', state: 'upcoming' },
+  { name: 'Mesajlar', state: 'upcoming' },
   { name: 'Onay', state: 'upcoming' },
   { name: 'Gönderim', state: 'upcoming' },
 ]
@@ -28,7 +28,7 @@ it('UiSteps shows progress: a link back, the current step, and closed later step
   expect(items.map(text)).toEqual([
     '1 Brief',
     '2 Kitle',
-    '3 İçerik, henüz açılmadı',
+    '3 Mesajlar, henüz açılmadı',
     '4 Onay, henüz açılmadı',
     '5 Gönderim, henüz açılmadı',
   ])
@@ -48,4 +48,9 @@ it('UiSteps shows progress: a link back, the current step, and closed later step
   for (const li of items.slice(2)) {
     expect(li.find('a, button, [tabindex]').exists()).toBe(false)
   }
+  // The phone's one line says where the marketer is and what comes next; the list
+  // already says it to screen readers, so the line is hidden from them.
+  const caption = wrapper.get('.ui-steps-caption')
+  expect(caption.text()).toBe('Adım 2/5, sonra Mesajlar')
+  expect(caption.attributes('aria-hidden')).toBe('true')
 })

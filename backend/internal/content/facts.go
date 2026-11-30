@@ -133,22 +133,22 @@ func checkFacts(c Content, brief Facts) []Problem {
 	var out []Problem
 	for _, field := range Fields {
 		if strings.ContainsFunc(factText(c.Text(field)), otherDigit) {
-			out = append(out, Problem{field, "0-9 dışında rakam var; sayıları 0-9 rakamlarıyla yazın"})
+			out = append(out, Problem{field, CodeOtherDigit, "0-9 dışında rakam var; sayıları 0-9 rakamlarıyla yazın"})
 		}
 		got := ExtractFacts(c.Text(field))
 		for _, p := range got.percents {
 			if !slices.Contains(brief.percents, p) {
-				out = append(out, Problem{field, "brief'te olmayan bir oran var: %" + strings.ReplaceAll(p, ".", ",") + "; yalnızca brief'teki oranları kullanın"})
+				out = append(out, Problem{field, CodePercentNotInBrief, "brief'te olmayan bir oran var: %" + strings.ReplaceAll(p, ".", ",") + "; yalnızca brief'teki oranları kullanın"})
 			}
 		}
 		for _, a := range got.amounts {
 			if !slices.Contains(brief.amounts, a) {
-				out = append(out, Problem{field, "brief'te olmayan bir tutar var: " + formatKurus(a) + "; yalnızca brief'teki tutarları kullanın"})
+				out = append(out, Problem{field, CodeAmountNotInBrief, "brief'te olmayan bir tutar var: " + formatKurus(a) + "; yalnızca brief'teki tutarları kullanın"})
 			}
 		}
 		for _, d := range got.dates {
 			if !slices.ContainsFunc(brief.dates, d.matches) {
-				out = append(out, Problem{field, "brief'te olmayan bir tarih var: " + d.String() + "; yalnızca brief'teki tarihleri kullanın"})
+				out = append(out, Problem{field, CodeDateNotInBrief, "brief'te olmayan bir tarih var: " + d.String() + "; yalnızca brief'teki tarihleri kullanın"})
 			}
 		}
 	}

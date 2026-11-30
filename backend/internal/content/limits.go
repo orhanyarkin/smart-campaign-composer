@@ -131,7 +131,7 @@ func checkLimits(c Content, rc RenderContext) []Problem {
 	var out []Problem
 	over := func(field string, got, limit int, what string) {
 		if got > limit {
-			out = append(out, Problem{field, what + " " + strconv.Itoa(got) + " karakter; sınır " + strconv.Itoa(limit) +
+			out = append(out, Problem{field, CodeTooLong, what + " " + strconv.Itoa(got) + " karakter; sınır " + strconv.Itoa(limit) +
 				", " + strconv.Itoa(got-limit) + " karakter kısaltın"})
 		}
 	}
