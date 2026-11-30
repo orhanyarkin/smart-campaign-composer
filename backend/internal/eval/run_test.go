@@ -376,6 +376,9 @@ func TestEval_WritesRecordReportAndLedgerRow(t *testing.T) {
 	if rec.Header.Commit != "abc1234" {
 		t.Errorf("commit %q", rec.Header.Commit)
 	}
+	if !strings.Contains(string(rec.Header.Schemas["audience"]), `"anyOf"`) || !strings.Contains(string(rec.Header.Schemas["content"]), `"sms"`) {
+		t.Errorf("the header does not hold the schemas sent: %s", rec.Header.Schemas)
+	}
 	// Every attempt keeps its raw answer, usage, latency and served model.
 	a := rec.Calls[0].Attempts[0]
 	if a.Raw == "" || a.Usage.Usage() != oneCall || a.LatencyMS != 1000 || a.ServedModel != "claude-haiku-5-5" {

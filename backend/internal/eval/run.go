@@ -2,6 +2,7 @@ package eval
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -141,8 +142,15 @@ func (r *Runner) execute(ctx context.Context, plan Plan, est Estimate, o Options
 		MaxRetries: r.MaxRetries, Prices: r.Prices.Models, Commit: r.Commit, Prefixes: map[string]string{},
 	}
 	env := newCallEnv(header)
+	header.Schemas = map[string]json.RawMessage{}
 	for _, cfg := range plan.Configs {
-		header.Prefixes[promptKey(cfg)] = env.task(cfg, plan.Cases[0], r).Prefix
+		task := env.task(cfg, plan.Cases[0], r)
+		header.Prefixes[promptKey(cfg)] = task.Prefix
+		schema, err := json.Marshal(task.Schema)
+		if err != nil {
+			return Result{}, err
+		}
+		header.Schemas[string(cfg.Stage)] = schema
 	}
 	if err := w.write(header); err != nil {
 		return Result{}, err

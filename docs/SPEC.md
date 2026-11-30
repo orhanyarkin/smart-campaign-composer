@@ -261,11 +261,21 @@ by one newline.
   - an unknown enum value;
   - a string where a number is expected;
   - truncated or invalid JSON.
+- The structured-output schema (A-05) gives each condition one of the whitelist's
+  shapes, as an `anyOf`: each shape has exactly its operator's parameters, all
+  required, in the order field, op, then the parameters, and the shapes come from the
+  whitelist table (S3, the user's decision of 2026-11-30). The eval's Haiku sample
+  showed why: under one shape with every parameter optional, Haiku 5.5 left out
+  `count`, `min` and `max` and wrote cities into ages, and 15 of 26 briefs got no
+  valid rule in three attempts. Structured outputs support `anyOf`, alone in its
+  object (the structured outputs page, checked 2026-11-30). Decode and Validate do
+  not change, and Validate still checks every bound.
 - Tests: `TestRuleDecode_RejectsUnknownField`, `TestRuleDecode_RejectsUnsupportedVersion`,
   `TestRuleDecode_RejectsUnknownEnum`, `TestRuleDecode_RejectsStringForInteger`,
   `TestRuleDecode_RejectsTruncatedJSON`, `TestRuleDecode_AcceptsSampleBriefRule`,
-  `TestRuleSchema_MatchesTheDecoder`
-- Code: `internal/segment/rule.go`, `internal/segment/schema.go`
+  `TestRuleSchema_MatchesTheDecoder`,
+  `TestRuleSchema_GivesEachOperatorOnlyItsOwnRequiredParameters`
+- Code: `internal/segment/rule.go`, `internal/segment/schema.go`, `internal/jsonschema`
 
 **FR-AUD-02 Whitelisted fields, operators and values.**
 - Whitelist v1:
@@ -1885,7 +1895,8 @@ is verified.
       latency. The graders read only this record, so `make eval-report RUN=<file>`
       grades a run again without a call, for example after a grader fix. Its first
       line pins what was measured: the git revision, marked dirty when `backend/` had
-      changes, and the fixed prompt of each call and form, in full;
+      changes, the fixed prompt of each call and form, in full, and each call's
+      structured-output schema as sent;
     - `<date>-<label>.md`, the report, with one row per (call, model, effort, prompt
       form):
       - the EVAL-02 accuracy metrics;
