@@ -25,6 +25,7 @@ import {
 import { formatElapsed, formatLimit, useElapsed } from '../composables/useElapsed'
 import UiBanner from './ui/UiBanner.vue'
 import UiButton from './ui/UiButton.vue'
+import UiSkeleton from './ui/UiSkeleton.vue'
 import UiDetails from './ui/UiDetails.vue'
 import UiFigure from './ui/UiFigure.vue'
 import UiStatus from './ui/UiStatus.vue'
@@ -162,7 +163,11 @@ function capitalize(text: string) {
         <p v-if="state.note" class="t-sm t-muted">{{ state.note }}</p>
       </template>
 
-      <p v-else-if="state.kind === 'loading'" class="t-sm t-muted">Kayıtlı kitle yükleniyor…</p>
+      <UiSkeleton
+        v-else-if="state.kind === 'loading'"
+        label="Kayıtlı kitle yükleniyor"
+        :lines="4"
+      />
 
       <!-- "İptal" sits on the status line, where it does not move; as a link it adds no
            height, so the line is the same in every state. -->

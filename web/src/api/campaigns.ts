@@ -10,8 +10,15 @@ export interface Campaign {
   requested_channels: string[]
   content: ContentCopy | null
   content_hash?: string
+  /** The marketer edited the copy after it was generated (FR-CNT-11). */
+  content_edited: boolean
   /** How long an audience run may take (LLM_STAGE_TIMEOUT). */
   audience_stage_seconds: number
+}
+
+/** A campaign that is approved or past it: nothing approved can change any more. */
+export function isApproved(c: Pick<Campaign, 'status'>): boolean {
+  return c.status === 'approved' || c.status === 'sending' || c.status === 'completed'
 }
 
 export interface FieldInfo {
@@ -40,6 +47,64 @@ export interface Preview {
   as_of?: string
   zone: string
   windows?: AudienceWindow[]
+  /** Set once approved: the counts are then the frozen ones, as of the approval. */
+  approval?: Approval
+}
+
+export type Channel = 'sms' | 'email'
+export const CHANNELS: readonly Channel[] = ['sms', 'email']
+
+/** One count per selected channel. */
+export type ChannelCounts = Partial<Record<Channel, number>>
+
+/** The approval record (FR-APR-01). */
+export interface Approval {
+  id: string
+  /** RFC 3339 in the display zone. */
+  approved_at: string
+  zone: string
+  channels: Channel[]
+  preview_counts: ChannelCounts
+  frozen_counts: ChannelCounts
+  content_hash: string
+  rule_hash: string
+  content: ContentCopy
+}
+
+export interface ApproveAnswer {
+  approval: Approval
+  campaign: Campaign
+}
+
+/**
+ * Approves the copy named by `contentHash` for `channels`, with the count of each the
+ * marketer saw (FR-APR-01, FR-APR-05). A 409 or 422 is an ApiError whose details carry
+ * what the screen needs: the current campaign, both counts, or the problems.
+ */
+export function approve(
+  id: string,
+  contentHash: string,
+  channels: Channel[],
+  previewCounts: ChannelCounts,
+): Promise<ApproveAnswer> {
+  return call('POST', `/api/campaigns/${encodeURIComponent(id)}/approve`, {
+    body: { content_hash: contentHash, channels, preview_counts: previewCounts },
+  })
+}
+
+/** The approval of an approved campaign, for a reloaded page. */
+export function getApproval(id: string, signal?: AbortSignal): Promise<Approval> {
+  return call('GET', `/api/campaigns/${encodeURIComponent(id)}/approval`, { signal })
+}
+
+/**
+ * Saves the marketer's copy over the copy named by `baseHash` (FR-CNT-11). 422
+ * `invalid_content` carries the problems; 409 `content_changed` the current campaign.
+ */
+export function editContent(id: string, baseHash: string, content: ContentCopy): Promise<Campaign> {
+  return call('PUT', `/api/campaigns/${encodeURIComponent(id)}/content`, {
+    body: { base_content_hash: baseHash, content },
+  })
 }
 
 /** An error answer from the API, or no answer at all (status 0). */

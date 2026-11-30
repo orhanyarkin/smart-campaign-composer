@@ -250,6 +250,13 @@ export function useContentStream(campaignId: () => string) {
     controller?.abort()
   }
 
+  /** Forgets the last run's outcome, once the copy it saved has been edited. */
+  function reset() {
+    if (state.value.kind !== 'running') {
+      state.value = { kind: 'idle' }
+    }
+  }
+
   onScopeDispose(cancel)
-  return { state, elapsed, start, cancel }
+  return { state, elapsed, start, cancel, reset }
 }

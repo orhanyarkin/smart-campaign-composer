@@ -1,9 +1,11 @@
 <script setup lang="ts">
-// The audience in short, in the reference column of the content step (D-11): the rule
-// sentence and the count per channel, from the stored rule, counted anew without the
-// LLM. The audience step itself is one click away.
-import { shallowRef } from 'vue'
+// The audience in short, in the reference column from the content step on (D-11): the
+// rule sentence and the count per channel, from the stored rule, counted anew without
+// the LLM. Once approved, the counts are the frozen ones of the selected channels, as of
+// the approval, and nothing is counted again (FR-APR-01).
+import { computed, shallowRef } from 'vue'
 import { showAudience, type Preview } from '../api/campaigns'
+import UiSkeleton from './ui/UiSkeleton.vue'
 
 const { campaignId } = defineProps<{ campaignId: string }>()
 
@@ -21,21 +23,33 @@ function time(iso: string, zone: string) {
     new Date(iso),
   )
 }
+
+const line = computed(() => {
+  const p = preview.value
+  if (!p?.counts) {
+    return ''
+  }
+  const at = p.as_of ? `, ${time(p.as_of, p.zone)}` : ''
+  if (p.approval) {
+    const parts = p.approval.channels.map((ch) =>
+      ch === 'sms'
+        ? `SMS ${counts.format(p.counts?.sms ?? 0)} kişi`
+        : `e-posta ${counts.format(p.counts?.email ?? 0)} kişi`,
+    )
+    return `Onayda donduruldu: ${parts.join(', ')}${at}.`
+  }
+  return `İzinli ve iletişim bilgisi kayıtlı: SMS ${counts.format(p.counts.sms)} kişi, e-posta ${counts.format(p.counts.email)} kişi${at ? `${at} itibarıyla` : ''}.`
+})
 </script>
 
 <template>
   <div class="audience-summary">
     <template v-if="preview?.description && preview.counts">
       <p class="t-sm audience-summary-sentence">{{ preview.description.sentence }}</p>
-      <p class="t-sm t-muted t-num">
-        İzinli ve iletişim bilgisi kayıtlı: SMS {{ counts.format(preview.counts.sms) }} kişi,
-        e-posta {{ counts.format(preview.counts.email) }} kişi<template v-if="preview.as_of"
-          >, {{ time(preview.as_of, preview.zone) }} itibarıyla</template
-        >.
-      </p>
+      <p class="t-sm t-muted t-num">{{ line }}</p>
     </template>
     <p v-else-if="failed" class="t-sm t-muted">Kitle yüklenemedi.</p>
-    <p v-else class="t-sm t-muted">Kitle yükleniyor…</p>
+    <UiSkeleton v-else label="Kitle yükleniyor" :lines="2" />
   </div>
 </template>
 

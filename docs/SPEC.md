@@ -747,9 +747,11 @@ attempts.**
   `TestSMSSegments_MatchSharedLimitVectors`,
   `TestSMSSegments_CountTheWorstCaseRenderLikeTheScreen`,
   vitest `counter matches shared limit vectors`,
-  vitest `ContentEditor shows the SMS parts the shared vectors expect`
-- Code: `internal/content/sms.go`, `web/src/composables/useLimits.ts`,
-  `web/src/components/ContentEditor.vue`, `web/src/testdata/limits_vectors.json`
+  vitest `ContentEditor shows the SMS parts the shared vectors expect`,
+  vitest `MessageEdit shows the SMS cost and the characters that cause it while the marketer types`
+- Code: `internal/content/sms.go`, `web/src/composables/useLimits.ts` (`smsCost`,
+  `smsCostReasons`), `web/src/components/ContentMessages.vue`,
+  `web/src/components/MessageEdit.vue`, `web/src/testdata/limits_vectors.json`
 
 **FR-CNT-11 Manual edits use the same validator.**
 - Accept:
@@ -774,7 +776,8 @@ attempts.**
   `TestEditContent_RejectedAfterApproval`, `TestEditContent_MarksCopyEditedUntilRegenerated`,
   vitest `MessageEdit shows each problem under its field in the marketer's words`,
   vitest `ContentEditor asks before regenerating edited messages`
-- Code: `internal/campaign/edit.go`, `internal/content`
+- Code: `internal/campaign/edit.go`, `internal/content`, `web/src/components/MessageEdit.vue`,
+  `web/src/api/problems.ts` (`EDIT_PROBLEM_SENTENCES`), `web/src/components/ContentEditor.vue`
 
 **FR-CNT-12 A new generation supersedes the running one.**
 - Accept:
@@ -806,10 +809,12 @@ attempts.**
     without a name (the fallback), so the marketer can read both (§4.1 step 4).
 - Tests: vitest `ContentPreview renders markup as literal text`, vitest
   `copy renders without ligatures so the screen shows the characters sent`, vitest
-  `ContentEditor fills the messages live as the recipient with the longest name gets them`.
+  `ContentEditor fills the messages live as the recipient with the longest name gets them`,
+  vitest `ContentEditor renders the messages for the fallback name when the marketer picks it`.
   Proof: `web/eslint.config.js#vue/no-v-html`
-- Code: `web/src/components/ContentPreview.vue`, `web/src/composables/useLimits.ts`
-  (`segments`), `web/src/styles/base.css`
+- Code: `web/src/components/ContentPreview.vue`, `web/src/components/ContentMessages.vue`
+  (the recipient switch), `web/src/composables/useLimits.ts` (`segments`),
+  `web/src/styles/base.css`
 
 **FR-CNT-14 Legal footer on every commercial message.**
 - Why:

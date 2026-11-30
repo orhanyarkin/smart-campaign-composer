@@ -126,6 +126,7 @@ copy) is the main thing on the page; numbers support it and line up.
   --dur-fast: 120ms;
   --dur-base: 200ms;
   --dur-moderate: 300ms;
+  --dur-pulse: 1200ms;
   --ease-out: cubic-bezier(0, 0, 0.2, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
@@ -155,6 +156,7 @@ copy) is the main thing on the page; numbers support it and line up.
     --dur-fast: 0ms;
     --dur-base: 0ms;
     --dur-moderate: 0ms;
+    --dur-pulse: 0ms;
   }
 }
 ```
@@ -173,7 +175,10 @@ region, no frame; `quiet` for the reference column), `UiFigure` (a count row ins
 `<dl>`), `UiStatus`, `UiBanner` (blocking messages and warnings before a destructive
 action only), `UiDetails` ("Ayrıntılar": secondary information, closed by default),
 `UiSteps`, `UiIcon` (lucide shapes copied into `icons.ts`, with their ISC notice),
-`ThemeToggle`. Views compose them and do not restyle them; a new need becomes a
+`ThemeToggle`, `UiSkeleton` (a placeholder in the shape of what loads, see "Waiting"),
+`UiSegmented` (toggle buttons with `aria-pressed` for one choice of what is shown, such
+as the recipient a message is rendered for) and `UiCheckbox` (a checkbox row with a
+figure on the right, such as a channel and its count). Views compose them and do not restyle them; a new need becomes a
 component here first.
 
 ## Motion (Vue)
@@ -182,6 +187,22 @@ component here first.
   banner appearing). Nothing animates on load for its own sake.
 - Under `prefers-reduced-motion: reduce` every duration token is 0, so the end state must
   be the real state.
+
+## Waiting
+The user's rule for slice 4: waits may move a little, empty places show a skeleton, and
+nothing looks like a template (2026-11-30).
+- **A place whose content is loading shows `UiSkeleton`** in that content's shape: text
+  lines, or the framed box of a message. The page keeps its final layout, and nothing
+  below jumps when the content arrives. Its `label` says once, to screen readers, what is
+  loading.
+- **The one repeating motion is the skeleton's pulse**: opacity only, `--dur-pulse`,
+  ease-in-out, back and forth. No shimmer sweep, gradient, glow or spinner on a page.
+  Under reduced motion it stands still.
+- **A button that sends a request says what it is doing** ("Kaydediliyor…",
+  "Onaylanıyor…") and is disabled until the answer; the rest of the screen stays as it
+  is.
+- **A result that arrives may fade in** with `<Transition>` and `--dur-base`, when it
+  replaces what the marketer was looking at; nothing animates for its own sake.
 
 ## Accessibility (NFR-A11Y-01)
 - Every step works from the keyboard, in visual order. Native `button`, `a` and form
@@ -205,6 +226,8 @@ component here first.
 - Red for something the marketer does not have to fix.
 - The same text twice on one screen (a template and its preview, a heading and a title
   that repeat each other).
+- A shimmer or gradient sweeping over a skeleton; a spinner where the layout is known;
+  "Yükleniyor…" text standing in for content whose shape is known.
 
 ## Data UI rules
 - Tabular figures on every number; numeric columns right-aligned.
@@ -284,7 +307,12 @@ voice and what an SMS costs, not encodings, APIs or prompts (the user's rule aft
 - A message is shown as the customer gets it: the name rendered with the audience's
   longest name (every count on the screen refers to it, and the screen says so), the
   link and the legal footer included, and what the app adds (name, link, footer)
-  visibly marked. The raw template appears only in an edit field (slice 4).
+  visibly marked. A switch above the messages renders them for a recipient without a
+  name too; the cost line keeps counting the worst case and says so.
+- The raw template appears only in an edit field. "Düzenle" turns the message's box into
+  its field in place, so the template and its preview are never on screen together; the
+  cost of the SMS follows the typing right under the field, with the characters that
+  cause it when they are the marketer's own (slice 4).
 
 ## Hierarchy, spacing and alignment
 - **Two weights of column.** The work column carries the page: `h1` above, content at
@@ -329,7 +357,9 @@ Score pass or fail, with the fix for every fail. Do not ship with a fail.
 6. Type: one family; real scale contrast; body within the measure?
 7. Colour: one accent, used little; statuses only as information?
 8. Contrast and focus: text ≥ 4.5:1, controls and ring ≥ 3:1, ring visible on every control?
-9. States: hover, focus, loading, empty, error and blocked all designed?
+9. States: hover, focus, loading, empty, error and blocked all designed? Does a wait
+   keep the final layout (a skeleton in the content's shape, a button saying what it
+   does)?
 10. Dark theme: graphite and re-balanced, no glowing surfaces?
 11. Phone: at 390x844 the title, the step and the primary action are reachable without
     sideways scrolling of the page, and the step's work starts on the first screen?
