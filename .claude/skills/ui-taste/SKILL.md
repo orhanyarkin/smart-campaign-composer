@@ -252,6 +252,10 @@ voice and what an SMS costs, not encodings, APIs or prompts (the user's rule aft
   and every button, heading and sentence uses those names ("Mesajlara geç",
   "Mesajları üret"). One verb for one action ("Düzenle"). The same event reads the same
   everywhere: a timeout is "Yanıt süresi içinde gelmedi." in every step.
+- **Spelling follows TDK.** Interface text (labels, statuses, errors, hints) is written
+  as TDK writes it, circumflex included: "Yapay zekâ ile hazırlandı". The no-circumflex
+  rule (rule A, D-19, FR-CNT-17) binds only the messages the model writes, the SMS and
+  the email; it never applies to the interface (the user's rule).
 - **Numbers, ranges, durations.** tr-TR digits everywhere ("2.000"); ranges as "1 ile
   100 arası", never "1-100"; durations in words ("12 sn", "en fazla 3 dakika").
 - **The status says this moment.** "Mesajlar yazılıyor" while text arrives,
