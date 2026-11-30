@@ -166,12 +166,34 @@ func sameRule(got, gold segment.Rule) bool {
 func canonical(conds []segment.Condition) []string {
 	out := make([]string, 0, len(conds))
 	for _, c := range conds {
-		c.Values = slices.Sorted(slices.Values(c.Values))
+		c = normalize(c)
 		b, _ := json.Marshal(c) // a struct of strings and ints always marshals
 		out = append(out, string(b))
 	}
 	slices.Sort(out)
 	return out
+}
+
+// normalize writes a condition in one form among those that select the same users:
+// a city as a sorted "in" list, so `eq X` is `in [X]`; an age as "between", with the
+// open end at the whitelist's bound (A-38), so `lte 29` is `between 18 29`.
+func normalize(c segment.Condition) segment.Condition {
+	switch {
+	case c.Field == segment.FieldCity && c.Op == segment.OpEq && c.Value != nil:
+		c = segment.Condition{Field: c.Field, Op: segment.OpIn, Values: []string{*c.Value}}
+	case c.Field == segment.FieldCity:
+		c.Values = slices.Sorted(slices.Values(c.Values))
+	case c.Field == segment.FieldAge && (c.Op == segment.OpGte || c.Op == segment.OpLte):
+		lo, hi := segment.MinAge, segment.MaxAge
+		if c.Min != nil {
+			lo = *c.Min
+		}
+		if c.Max != nil {
+			hi = *c.Max
+		}
+		c = segment.Condition{Field: c.Field, Op: segment.OpBetween, Min: &lo, Max: &hi}
+	}
+	return c
 }
 
 func channels(cs []segment.Channel) []segment.Channel {

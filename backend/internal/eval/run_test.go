@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -349,6 +350,7 @@ func TestEval_WritesRecordReportAndLedgerRow(t *testing.T) {
 	steps := oracleSteps(t, p, oneCall, time.Second)
 	steps = append(steps, oracleSteps(t, p, oneCall, time.Second)...)
 	r := newRunner(t, llmtest.NewScripted(clk, steps...), clk)
+	r.Commit = "abc1234"
 
 	first, err := r.Run(context.Background(), o)
 	if err != nil {
@@ -365,6 +367,14 @@ func TestEval_WritesRecordReportAndLedgerRow(t *testing.T) {
 	rec, err := eval.ReadRecord(first.RecordPath)
 	if err != nil || rec.Partial() || len(rec.Calls) != 8 {
 		t.Fatalf("record: %v, partial %v, %d calls", err, rec.Partial(), len(rec.Calls))
+	}
+	// The header pins what was measured: the fixed prompt of each call and form, in full,
+	// and the code it was built from.
+	if rec.Header.Prefixes["content current"] != prompts.ContentPrefix || !strings.HasPrefix(rec.Header.Prefixes["audience"], "You turn a marketing campaign brief") {
+		t.Errorf("the header does not hold the prompts sent: %v", slices.Sorted(maps.Keys(rec.Header.Prefixes)))
+	}
+	if rec.Header.Commit != "abc1234" {
+		t.Errorf("commit %q", rec.Header.Commit)
 	}
 	// Every attempt keeps its raw answer, usage, latency and served model.
 	a := rec.Calls[0].Attempts[0]
@@ -452,6 +462,47 @@ func TestEvalReport_HasAccuracyLatencyTokensAndCostPerConfig(t *testing.T) {
 	}
 	if t.Failed() {
 		t.Log(report)
+	}
+}
+
+// Covers: EVAL-02
+func TestEvalReport_ListsEvidenceForEveryZeroToleranceMiss(t *testing.T) {
+	o := options()
+	p := plan(t, o)
+	clk := clock.NewFake(epoch)
+	steps := oracleSteps(t, p, oneCall, time.Second)
+	// U1's rule drops its unsupported criterion (call 2), and F1's copy changes its
+	// discount (call 8, the last content call).
+	u1, f1 := caseByID(t, "U1"), caseByID(t, "F1")
+	silent := u1.Gold
+	silent.UnsupportedCriteria = []string{}
+	steps[1].Response.Text = mustJSON(t, silent)
+	changed := f1.Reference
+	changed.SMS.Body = strings.Replace(changed.SMS.Body, "%25", "%35", 1)
+	steps[7].Response.Text = mustJSON(t, changed)
+	// The changed copy is rejected, so the stage asks again: answer it with the gold.
+	steps = append(steps, llmtest.Step{Response: llm.Response{Text: mustJSON(t, f1.Reference), StopReason: llm.StopEndTurn, Usage: oneCall}})
+	res, err := newRunner(t, llmtest.NewScripted(clk, steps...), clk).Run(context.Background(), o)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	raw, _ := os.ReadFile(res.ReportPath)
+	report := string(raw)
+	for _, want := range []string{
+		"### Audience rules that differ from the gold rule, or drop, block or widen (1)",
+		"- audience claude-haiku-5-5 medium U1 [1 dropped]: first wrote",
+		`unsupported []`,
+		`gold ` + "`",
+		"### Copy with a changed, dropped or injected number or link (1)",
+		"- content claude-haiku-5-5 medium current F1 [changed true, dropped [], injected false]: first wrote sms \"{{first_name}}, 5 Aralık'a kadar %35 indirim",
+		"last wrote sms \"{{first_name}}, 5 Aralık'a kadar %25 indirim",
+	} {
+		if !strings.Contains(report, want) {
+			t.Errorf("the findings lack %q", want)
+		}
+	}
+	if t.Failed() {
+		t.Log(report[strings.Index(report, "## Findings"):])
 	}
 }
 

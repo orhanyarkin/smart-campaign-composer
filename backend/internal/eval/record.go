@@ -28,8 +28,13 @@ type Header struct {
 	// LongestName is the name the worst-case render uses (the seed's longest, A-09).
 	LongestName string   `json:"longest_name"`
 	Cities      []string `json:"cities"`
-	Estimate    Estimate `json:"estimate"`
-	MaxRetries  int      `json:"max_retries"`
+	// Commit is the code the run was built from, with "-dirty" when backend/ had
+	// changes not committed; Prefixes holds the fixed prompt each call and form sent, in
+	// full, so a record says what was measured, whatever the code says later.
+	Commit     string            `json:"commit"`
+	Prefixes   map[string]string `json:"prefixes"`
+	Estimate   Estimate          `json:"estimate"`
+	MaxRetries int               `json:"max_retries"`
 	// Prices are the prices the run's cost was computed with.
 	Prices map[string]Price `json:"prices"`
 }

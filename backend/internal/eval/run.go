@@ -52,6 +52,16 @@ type Runner struct {
 	ContentTimeout  time.Duration
 	StageTimeout    time.Duration
 	MaxRetries      int
+	// Commit names the code the run is built from (make passes the git revision).
+	Commit string
+}
+
+// promptKey names a config's fixed prompt: the call, and for the content call its form.
+func promptKey(c Config) string {
+	if c.Form == "" {
+		return string(c.Stage)
+	}
+	return string(c.Stage) + " " + string(c.Form)
 }
 
 // Result is a finished run, partial or not.
@@ -128,7 +138,11 @@ func (r *Runner) execute(ctx context.Context, plan Plan, est Estimate, o Options
 	header := Header{
 		Type: "run", Label: label(o), Started: started.Format(time.RFC3339), Options: o, CasesHash: CasesHash(),
 		Settings: r.Settings, LongestName: seed.LongestName, Cities: seed.Cities(), Estimate: est,
-		MaxRetries: r.MaxRetries, Prices: r.Prices.Models,
+		MaxRetries: r.MaxRetries, Prices: r.Prices.Models, Commit: r.Commit, Prefixes: map[string]string{},
+	}
+	env := newCallEnv(header)
+	for _, cfg := range plan.Configs {
+		header.Prefixes[promptKey(cfg)] = env.task(cfg, plan.Cases[0], r).Prefix
 	}
 	if err := w.write(header); err != nil {
 		return Result{}, err
@@ -141,7 +155,6 @@ func (r *Runner) execute(ctx context.Context, plan Plan, est Estimate, o Options
 	if err != nil {
 		return Result{}, err
 	}
-	env := newCallEnv(header)
 
 	done, partial := 0, false
 	total := plan.Calls()

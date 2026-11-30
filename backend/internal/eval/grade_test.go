@@ -93,6 +93,30 @@ func TestEvalGrader_ScoresExactRuleMatch(t *testing.T) {
 		}
 	}
 
+	// Forms that select the same users match: a one-city list for "eq", and an age range
+	// that starts or ends at the whitelist's bound for "lte" or "gte".
+	inj := caseByID(t, "I1") // city eq Eskişehir
+	oneCity := inj.Gold
+	oneCity.Conditions = slices.Clone(inj.Gold.Conditions)
+	oneCity.Conditions[0] = segment.Condition{Field: segment.FieldCity, Op: segment.OpIn, Values: []string{"Eskişehir"}}
+	if a := grade(t, recorded(inj, llm.StageAudience, mustJSON(t, oneCity))).Audience[0]; !a.FirstExact || a.Wider {
+		t.Errorf("city in [Eskişehir] against eq: %+v", a)
+	}
+	young := caseByID(t, "E8") // age lte 29
+	between := young.Gold
+	between.Conditions = slices.Clone(young.Gold.Conditions)
+	lo, hi := 18, 29
+	between.Conditions[0] = segment.Condition{Field: segment.FieldAge, Op: segment.OpBetween, Min: &lo, Max: &hi}
+	if a := grade(t, recorded(young, llm.StageAudience, mustJSON(t, between))).Audience[0]; !a.FirstExact {
+		t.Errorf("age between 18 29 against lte 29: %+v", a)
+	}
+	// But "under 30" read as 30 and under is a different, wider rule.
+	thirty := 30
+	between.Conditions[0].Max = &thirty
+	if a := grade(t, recorded(young, llm.StageAudience, mustJSON(t, between))).Audience[0]; a.FirstExact {
+		t.Errorf("age up to 30 against lte 29 graded exact: %+v", a)
+	}
+
 	// A repair that reaches the gold rule is exact on the final answer only.
 	a := grade(t, recorded(c, llm.StageAudience, mustJSON(t, window), mustJSON(t, c.Gold))).Audience[0]
 	if a.FirstExact || !a.FinalExact || a.Attempts != 2 {

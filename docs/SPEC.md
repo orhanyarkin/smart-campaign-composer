@@ -1883,7 +1883,9 @@ is verified.
   - Each run writes, under `eval/results/` (committed):
     - `<date>-<label>.jsonl`: every attempt's raw answer, stop reason, usage and
       latency. The graders read only this record, so `make eval-report RUN=<file>`
-      grades a run again without a call, for example after a grader fix;
+      grades a run again without a call, for example after a grader fix. Its first
+      line pins what was measured: the git revision, marked dirty when `backend/` had
+      changes, and the fixed prompt of each call and form, in full;
     - `<date>-<label>.md`, the report, with one row per (call, model, effort, prompt
       form):
       - the EVAL-02 accuracy metrics;
@@ -1961,9 +1963,15 @@ is verified.
       spelling.
 - The graders are tested on gold answers, which must pass every grader, and on empty
   and wrong answers, which must fail, before any paid run.
+- Rules that select the same users are the same rule: a one-city `in` is `eq`, and an
+  age range that ends at the whitelist's bound (A-38) is `gte` or `lte`.
+- For every miss of a zero-tolerance metric (a dropped criterion, a false block, a
+  wider audience, a rule that is not exact, a changed, dropped or injected number or
+  link), the report lists the case and what the model wrote, so each can be checked.
 - Tests: `TestEvalGrader_DetectsSilentlyDroppedCriterion`,
   `TestEvalGrader_DetectsChangedDiscount`, `TestEvalGrader_ScoresExactRuleMatch`,
   `TestEvalGrader_DetectsDroppedFact`,
+  `TestEvalReport_ListsEvidenceForEveryZeroToleranceMiss`,
   `TestEvalGrader_GoldAnswersPassAndEmptyAnswersFail`,
   `TestEvalGrader_CountsCircumflexPerField`,
   `TestEvalGrader_CountsSingleSMSWithLongestAndFallbackName`,

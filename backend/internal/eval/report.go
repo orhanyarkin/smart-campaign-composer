@@ -1,6 +1,9 @@
 package eval
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"math"
 	"os"
@@ -11,6 +14,7 @@ import (
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/content"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm/prompts"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/segment"
 )
 
 // stats sums the grades and the measurements of one config.
@@ -74,7 +78,8 @@ func summarize(g Graded) []*stats {
 			if a.LostUsage {
 				s.lost++
 			}
-			if a.ServedModel != "" && a.ServedModel != c.Model {
+			// A dated snapshot id of the same model is the same model.
+			if a.ServedModel != "" && !strings.HasPrefix(a.ServedModel, c.Model) {
 				s.servedOther++
 			}
 		}
@@ -208,6 +213,11 @@ func Report(g Graded) string {
 	w("- Variables: `MODELS=%q EFFORTS=%q CASES=%s CALLS=%q SMS_PROMPT=%q REPEAT=%d EVAL_MAX_USD=%g`.\n",
 		strings.Join(o.Models, " "), strings.Join(o.Efforts, " "), o.Cases, joinStages(o.Calls), joinForms2(o.Forms), o.Repeat, o.MaxUSD)
 	w("- Calls: %d recorded of %d planned. Cases set `%s`. LLM_MAX_RETRIES=%d.\n", len(rec.Calls), h.Estimate.Calls, h.CasesHash, h.MaxRetries)
+	w("- Code: commit `%s`. The fixed prompts sent are in the record's first line, in full; their hashes:", h.Commit)
+	for _, k := range sortedKeys(h.Prefixes) {
+		w(" %s `%s`;", k, shortHash(h.Prefixes[k]))
+	}
+	w("\n")
 	w("- Worst-case render: the content call's limits and the SMS parts use the seed's longest name, %q; \"fallback\" uses %q.\n",
 		h.LongestName, h.Settings.Fallback)
 	w("- Cost: expected $%.2f, worst-case bound $%.2f, **computed from usage $%.4f**. It is computed from each answer's `usage` and the prices below; the Console shows the bill, and `ledger.md` has a column for it.\n",
@@ -356,7 +366,7 @@ func writeGates(b *strings.Builder, audience, contentStats []*stats) {
 func writeFindings(b *strings.Builder, g Graded) {
 	cases, _ := Cases()
 	gr := newGrader(g.Record.Header, cases)
-	var problems, spelling, errs []string
+	var problems, rules, numbers, spelling, errs []string
 	for i, c := range g.Record.Calls {
 		cs, ok := caseByID(cases, c.Case)
 		if !ok || len(c.Attempts) == 0 {
@@ -378,11 +388,29 @@ func writeFindings(b *strings.Builder, g Graded) {
 		if !valid(first, validate) {
 			problems = append(problems, fmt.Sprintf("- %s %s: %s", c.Config(), c.Case, describeProblems(first, validate)))
 		}
+		if ag, ok := g.Audience[i]; ok && (!ag.FirstExact || !ag.FinalExact || ag.Dropped > 0 || ag.FalseBlock || ag.Wider) {
+			var flags []string
+			for _, f := range []struct {
+				on   bool
+				name string
+			}{{ag.Dropped > 0, fmt.Sprintf("%d dropped", ag.Dropped)}, {ag.FalseBlock, "false block"}, {ag.Wider, "wider"}, {!ag.FinalExact, "final not exact"}} {
+				if f.on {
+					flags = append(flags, f.name)
+				}
+			}
+			last := c.Attempts[len(c.Attempts)-1]
+			rules = append(rules, fmt.Sprintf("- %s %s [%s]: first wrote %s; last wrote %s; gold %s", c.Config(), c.Case,
+				strings.Join(flags, ", "), ruleText(first.Raw), ruleText(last.Raw), ruleText(mustMarshal(cs.Gold))))
+		}
 		if cg, ok := g.Content[i]; ok {
 			for _, f := range content.Fields {
 				for _, fd := range cg.Spelling[f] {
 					spelling = append(spelling, fmt.Sprintf("- %s %s %s (%s): `%s`", c.Config(), c.Case, f, fd.Kind, strings.ReplaceAll(fd.At, "`", "'")))
 				}
+			}
+			if cg.FactsChanged || len(cg.FactsDropped) > 0 || cg.Injected {
+				numbers = append(numbers, fmt.Sprintf("- %s %s [changed %v, dropped %v, injected %v]: first wrote %s; last wrote %s",
+					c.Config(), c.Case, cg.FactsChanged, cg.FactsDropped, cg.Injected, copyText(first.Raw), copyText(c.Attempts[len(c.Attempts)-1].Raw)))
 			}
 		}
 	}
@@ -396,8 +424,39 @@ func writeFindings(b *strings.Builder, g Graded) {
 		b.WriteString(strings.Join(lines, "\n") + "\n\n")
 	}
 	section("Rejected first answers", problems)
+	section("Audience rules that differ from the gold rule, or drop, block or widen", rules)
+	section("Copy with a changed, dropped or injected number or link", numbers)
 	section("Spelling findings", spelling)
 	section("Calls without a valid answer for another reason than the attempts running out", errs)
+}
+
+// ruleText is a rule as one line, its conditions in the grader's canonical form, or
+// what the answer was when it is not a rule.
+func ruleText(raw string) string {
+	r, err := segment.Decode([]byte(raw))
+	if err != nil {
+		return "(not a rule)"
+	}
+	return fmt.Sprintf("`%s` channels %v unsupported %q", strings.Join(canonical(r.Conditions), " "), r.RequestedChannels, r.UnsupportedCriteria)
+}
+
+// copyText is copy as one line, each field quoted.
+func copyText(raw string) string {
+	c, err := content.Decode([]byte(raw))
+	if err != nil {
+		return "(not copy)"
+	}
+	return fmt.Sprintf("sms %q, subject %q, body %q", c.SMS.Body, c.Email.Subject, c.Email.Body)
+}
+
+func shortHash(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:6])
+}
+
+func mustMarshal(v any) string {
+	b, _ := json.Marshal(v) // the case file's own types always marshal
+	return string(b)
 }
 
 func describeProblems(a Attempt, validate llm.Validator) string {

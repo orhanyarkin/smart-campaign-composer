@@ -110,6 +110,7 @@ EVAL := $(COMPOSE) --profile eval run --rm --build --user "$$(id -u):$$(id -g)" 
 eval: ## Real Claude API, spends money: compare models and efforts (EVAL-01); YES=1 runs it
 	$(EVAL) run -models "$(MODELS)" -efforts "$(EFFORTS)" -repeat "$(REPEAT)" -cases "$(CASES)" \
 	  -calls "$(CALLS)" -sms-prompt "$(SMS_PROMPT)" -max-usd "$(EVAL_MAX_USD)" -label "$(LABEL)" \
+	  -commit "$$(git rev-parse --short HEAD)$$(git diff --quiet HEAD -- backend || echo -dirty)" \
 	  $(if $(filter 1,$(YES)),-yes,)
 
 eval-report: ## Grade a recorded eval run again, with no API call: RUN=eval/results/<file>.jsonl

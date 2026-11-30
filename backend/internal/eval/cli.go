@@ -50,6 +50,7 @@ func Main(args []string, env config.Lookup, stdout, stderr io.Writer, newClient 
 	maxUSD := fs.Float64("max-usd", 5, "EVAL_MAX_USD: the cap of this run")
 	yes := fs.Bool("yes", false, "YES=1: run it; without it, only the estimate is printed")
 	label := fs.String("label", "", "LABEL: names the run's files (default: sample or run)")
+	commit := fs.String("commit", "", "the git revision the run is built from (make passes it)")
 	pricesPath := fs.String("prices", "/eval/prices.json", "the price file")
 	results := fs.String("results", "/eval/results", "the results directory")
 	if err := fs.Parse(args); err != nil {
@@ -78,7 +79,7 @@ func Main(args []string, env config.Lookup, stdout, stderr io.Writer, newClient 
 		NewClient: func() (llm.Streamer, error) { return newClient(cfg) },
 		KeySet:    cfg.AnthropicAPIKey.IsSet(), Clock: clk, Out: stdout, ResultsDir: *results, Prices: prices,
 		Settings: cfg.Content.Settings(), AudienceTimeout: cfg.AudienceTimeout, ContentTimeout: cfg.ContentTimeout,
-		StageTimeout: cfg.StageTimeout, MaxRetries: cfg.MaxRetries,
+		StageTimeout: cfg.StageTimeout, MaxRetries: cfg.MaxRetries, Commit: *commit,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
