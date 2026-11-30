@@ -977,7 +977,7 @@ attempts.**
   `TestApprove_DatabaseRefusesChangesToAnApprovedCampaign`,
   `TestApprove_ViewsShowTheFrozenAudienceAfterApproval` (integration)
 - Code: `internal/campaign/approve.go`, `internal/store/migrate/sql/0005_approval.sql`
-  (the record and the guard trigger)
+  (the record and the guard triggers), `0006_approval_delete_guard.sql` (no delete)
 
 **FR-APR-02 The audience is frozen at approval, in one transaction.**
 - Accept:

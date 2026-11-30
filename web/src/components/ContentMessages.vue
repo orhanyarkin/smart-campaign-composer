@@ -222,40 +222,42 @@ const show = (ch: Channel) => channels.includes(ch)
           >Düzenle</UiButton
         >
       </div>
-      <MessageEdit
-        v-if="editing === 'sms' && edit"
-        channel="sms"
-        :campaign-id="edit.campaignId"
-        :copy="edit.copy"
-        :content-hash="edit.contentHash"
-        :render-context="renderContext"
-        :notice="notice"
-        @saved="onSaved"
-        @cancel="close"
-        @conflict="onConflict"
-      />
-      <template v-else>
-        <ContentPreview :body="preview.sms" :dimmed="mode === 'rejected'" />
-        <template v-if="sms">
-          <div class="content-cost-block">
-            <p
-              class="t-sm t-num"
-              :class="sms.parts > 1 ? 'content-cost' : 't-muted'"
-              data-testid="sms-parts"
-            >
-              {{ sms.sentence }}
-            </p>
-            <p v-for="reason in sms.ownReasons" :key="reason" class="t-sm">{{ reason }}</p>
-          </div>
-          <UiDetails summary="SMS ayrıntıları">
-            <p class="t-num">{{ sms.length }}</p>
-            <p v-for="reason in sms.reasons" :key="reason">
-              {{ reason }} Daha kısa isimli kişilere daha az SMS gidebilir.
-            </p>
-            <p>Bağlantı ve yasal metin otomatik eklenir ve sayıma dahildir.</p>
-          </UiDetails>
-        </template>
-      </template>
+      <Transition name="message-swap" mode="out-in">
+        <MessageEdit
+          v-if="editing === 'sms' && edit"
+          channel="sms"
+          :campaign-id="edit.campaignId"
+          :copy="edit.copy"
+          :content-hash="edit.contentHash"
+          :render-context="renderContext"
+          :notice="notice"
+          @saved="onSaved"
+          @cancel="close"
+          @conflict="onConflict"
+        />
+        <div v-else class="content-message-view">
+          <ContentPreview :body="preview.sms" :dimmed="mode === 'rejected'" />
+          <template v-if="sms">
+            <div class="content-cost-block">
+              <p
+                class="t-sm t-num"
+                :class="sms.parts > 1 ? 'content-cost' : 't-muted'"
+                data-testid="sms-parts"
+              >
+                {{ sms.sentence }}
+              </p>
+              <p v-for="reason in sms.ownReasons" :key="reason" class="t-sm">{{ reason }}</p>
+            </div>
+            <UiDetails summary="SMS ayrıntıları">
+              <p class="t-num">{{ sms.length }}</p>
+              <p v-for="reason in sms.reasons" :key="reason">
+                {{ reason }} Daha kısa isimli kişilere daha az SMS gidebilir.
+              </p>
+              <p>Bağlantı ve yasal metin otomatik eklenir ve sayıma dahildir.</p>
+            </UiDetails>
+          </template>
+        </div>
+      </Transition>
     </section>
 
     <section v-if="show('email')" class="content-message" aria-label="E-posta">
@@ -271,30 +273,32 @@ const show = (ch: Channel) => channels.includes(ch)
           >Düzenle</UiButton
         >
       </div>
-      <MessageEdit
-        v-if="editing === 'email' && edit"
-        channel="email"
-        :campaign-id="edit.campaignId"
-        :copy="edit.copy"
-        :content-hash="edit.contentHash"
-        :render-context="renderContext"
-        :notice="notice"
-        @saved="onSaved"
-        @cancel="close"
-        @conflict="onConflict"
-      />
-      <template v-else>
-        <ContentPreview
-          :subject="preview.subject"
-          :body="preview.email"
-          :dimmed="mode === 'rejected'"
-          :reserve="mode === 'running'"
+      <Transition name="message-swap" mode="out-in">
+        <MessageEdit
+          v-if="editing === 'email' && edit"
+          channel="email"
+          :campaign-id="edit.campaignId"
+          :copy="edit.copy"
+          :content-hash="edit.contentHash"
+          :render-context="renderContext"
+          :notice="notice"
+          @saved="onSaved"
+          @cancel="close"
+          @conflict="onConflict"
         />
-        <UiDetails v-if="email" summary="E-posta ayrıntıları">
-          <p class="t-num">{{ email.subject }}</p>
-          <p class="t-num">{{ email.body }}</p>
-        </UiDetails>
-      </template>
+        <div v-else class="content-message-view">
+          <ContentPreview
+            :subject="preview.subject"
+            :body="preview.email"
+            :dimmed="mode === 'rejected'"
+            :reserve="mode === 'running'"
+          />
+          <UiDetails v-if="email" summary="E-posta ayrıntıları">
+            <p class="t-num">{{ email.subject }}</p>
+            <p class="t-num">{{ email.body }}</p>
+          </UiDetails>
+        </div>
+      </Transition>
     </section>
   </div>
 </template>
@@ -307,6 +311,7 @@ const show = (ch: Channel) => channels.includes(ch)
 
 .content-about,
 .content-message,
+.content-message-view,
 .content-cost-block {
   display: grid;
   gap: var(--space-2);
@@ -332,6 +337,17 @@ const show = (ch: Channel) => channels.includes(ch)
 .content-cost-block {
   gap: var(--space-1);
   max-width: var(--measure);
+}
+
+/* The box and its edit field swap with a short fade (ui-taste "Waiting"). */
+.message-swap-enter-active,
+.message-swap-leave-active {
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+
+.message-swap-enter-from,
+.message-swap-leave-to {
+  opacity: 0;
 }
 
 .content-cost {

@@ -327,6 +327,7 @@ const longBrief = computed(() => runeCount(campaign.value?.brief ?? '') > 90)
           @edit-brief="startEditing"
           @reload="reload"
           @approve="goTo('approval')"
+          @open-spent="openEdit = null"
         />
         <ApprovalPanel
           v-else

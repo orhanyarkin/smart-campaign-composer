@@ -358,7 +358,8 @@ results and its acceptance come from `ai-sessions/06b-eval`.
     - the approval row also stores the approved copy and rule themselves, read inside
       the transaction, and the sender renders from it;
     - a database trigger refuses a change to the brief, the rule or the copy of an
-      approved campaign, behind the API's 409s;
+      approved campaign, behind the API's 409s, and another refuses changing or
+      deleting the approval row (and so the approved campaign);
     - after approval the screens show the frozen counts, never a live recount.
   - Only the approval transaction creates deliveries, and the worker claims only
     deliveries whose campaign has an approval row.

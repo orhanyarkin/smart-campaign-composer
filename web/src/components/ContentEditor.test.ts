@@ -663,6 +663,8 @@ it('ContentEditor opens the message edit the approval asks for, once', async () 
       stageSeconds: 180,
       hasContent: true,
       openEdit: { channel: 'sms', notice },
+      // The page that owns the edit drops it once it is spent.
+      onOpenSpent: () => mounted?.setProps({ openEdit: null }),
     },
     attachTo: document.body,
   })
@@ -676,6 +678,8 @@ it('ContentEditor opens the message edit the approval asks for, once', async () 
   // Once closed it is spent: a new generation does not open it again, and "İptal" is there.
   await button(wrapper, 'Vazgeç').trigger('click')
   expect(wrapper.find('textarea').exists()).toBe(false)
+  // Closing spends it at once, so a remount (the brief edit and back) does not reopen it.
+  expect(wrapper.emitted('openSpent')).toHaveLength(1)
   await button(wrapper, 'Yeniden üret').trigger('click')
   stream.send('attempt', attempt(1))
   await flushPromises()

@@ -69,6 +69,8 @@ const emit = defineEmits<{
   editBrief: []
   approve: []
   reload: []
+  /** The edit the approval asked for was used; the page drops it. */
+  openSpent: []
 }>()
 
 const LABELS: Record<ContentField, string> = {
@@ -97,7 +99,9 @@ if (hasContent) {
 }
 
 async function generate() {
-  openNow.value = null
+  if (openEdit) {
+    emit('openSpent')
+  }
   confirming.value = false
   justEdited.value = false
   conflict.value = ''
@@ -374,13 +378,12 @@ function onConflict(campaign: Campaign, code: string) {
 }
 
 // The edit the approval asked for opens once (the slice review's M1): when it closes, or
-// a new generation starts, it is spent, so a later remount of the messages does not
-// open it again with an old notice.
-const openNow = shallowRef(openEdit)
+// a new generation starts, it is spent, and the page that owns it drops it, so no
+// later mount of the messages opens it again with an old notice.
 function onEditing(open: boolean) {
   editingMessage.value = open
-  if (!open) {
-    openNow.value = null
+  if (!open && openEdit) {
+    emit('openSpent')
   }
 }
 
@@ -491,7 +494,7 @@ const attemptsNote = computed(() => {
           ? { campaignId, copy: current.content, contentHash: current.hash }
           : null
       "
-      :open="openNow"
+      :open="openEdit"
       @saved="onSaved"
       @conflict="onConflict"
       @editing="onEditing"
