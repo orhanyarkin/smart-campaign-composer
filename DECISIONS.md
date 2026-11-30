@@ -634,7 +634,13 @@ and D-19.
       subject (a case suffix the verb does not take), so the cause is the prompt, not
       the effort. The prompt got a general principle for it (FR-CNT-18: every case
       suffix as its verb asks, every sentence correct Turkish on its own), and `low`
-      is measured again on that prompt.
+      was measured again on that prompt
+      ([report](eval/results/2026-11-30-copy-content-opus-low-2.md), $0.50): first
+      valid fell to 85% (22/26), under the 90% gate, and the stage p95 rose to 17.1 s,
+      because "correct Turkish" made the model write TDK's "hâlâ" in four emails, which
+      rule A refuses; E1's first subject was right, but its repair wrote the same error
+      again. The principle now says grammar only, with spelling left to rule A, and
+      `low` is measured once more on that wording.
     - This replaces the 2026-11-30 deviation above: `low` is now what the A-41 rule
       picks, and the default.
   - **Why no `xhigh` or `max`:** phase 2 runs only the efforts below the winner's

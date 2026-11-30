@@ -1031,9 +1031,12 @@ attempts.**
       warning not to miss it; one link;
     - short, everyday words: two short words before one suffix-stacked word, short
       sentences, each thing said once;
-    - correct Turkish in every sentence: each case suffix as its verb asks, every
-      sentence (the subject too) correct on its own (the user's point, 2026-12-01, after
-      "sepetine %30 indirim seni bekliyor" in a subject; no word pattern in the prompt);
+    - correct grammar in every sentence: each case suffix as its verb asks, every
+      sentence (the subject too) grammatical on its own (the user's point, 2026-12-01,
+      after "sepetine %30 indirim seni bekliyor" in a subject; no word pattern in the
+      prompt). It says grammar only, and that spelling follows rule A: worded as
+      "correct Turkish", it made the model write TDK's "hâlâ", which rule A refuses (4
+      of 26 first answers, `eval/results/2026-11-30-copy-content-opus-low-2.md`);
     - the customer's words: no word for the marketer's work (kampanya, segment, hedef
       kitle, dönüşüm);
     - no capitals for shouting, at most one exclamation mark;
