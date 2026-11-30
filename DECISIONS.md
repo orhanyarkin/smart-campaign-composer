@@ -445,7 +445,9 @@ and D-19.
     - our own `/r/{code}` redirect (32 runes) with a 39-rune footer. **(chosen)**
 - **Decision:**
   - The backend appends a configured footer after a newline. SMS: the ret instruction
-    and MERSİS. Email: the sender identity and an unsubscribe link.
+    and MERSİS. Email: the sender's name as the signature (`SENDER_NAME`, added
+    2026-11-30 in `07b-marketing-copy`: the copy's own "Sevgiler" named no sender, so
+    the model writes no closing), then the sender identity and an unsubscribe link.
     - The LLM never writes it, and the UI cannot edit it.
     - The config values are obviously fake (A-39).
     - The unsubscribe link asks before it acts (the user's decision, 2026-11-30, slice

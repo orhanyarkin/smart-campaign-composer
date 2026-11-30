@@ -318,7 +318,12 @@ Not every screen is the marketer's: a link in a message opens a page for the cus
 them as plain HTML; `web/src/styles/recipient.css` gives them the app's tokens, type and
 primary button, built under the stable name `/assets/recipient.css` (slice 4, the
 ux-reviewer's U9).
-- The sender comes first, so the customer knows whose list or link it is.
+- The sender comes first, so the customer knows whose list or link it is: its name
+  (`SENDER_NAME`, the name that signs the emails) at the top, prominent; the question
+  or the answer in the middle of the page; the sender's legal identity at the bottom,
+  quiet (the user's decision, 2026-11-30).
+- The page speaks the customer's words: "bu listeden e-posta", never "kampanya", which
+  is the marketer's word. Its title is a heading, without a period unless it asks.
 - One question, one primary button; the answer page says what happened to which
   address (masked: "u***@example.com").
 - A page for a link that does not work says so without telling more, and gives the one

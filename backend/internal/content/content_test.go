@@ -13,8 +13,9 @@ import (
 func settings() Settings {
 	return Settings{
 		Footer: Footer{
-			SMS:   "RET:ORNEK->0000 MERSIS:0000000000000000",
-			Email: "Örnek Gönderici (örnek veri) · MERSİS 0000000000000000",
+			SMS:    "RET:ORNEK->0000 MERSIS:0000000000000000",
+			Email:  "Örnek Gönderici (örnek veri) · MERSİS 0000000000000000",
+			Sender: "Örnek Mağaza",
 		},
 		PublicBaseURL:   "http://localhost:8080",
 		CampaignBaseURL: "https://shop.example.com",
@@ -648,5 +649,32 @@ func TestRender_AppendsLegalFooterToEverySMSAndEmail(t *testing.T) {
 	}
 	if strings.Contains(m.EmailSubject, f.Email) {
 		t.Fatalf("the subject got the footer: %q", m.EmailSubject)
+	}
+}
+
+// The copy has no closing of its own: the system signs every email with the sender's
+// name, after a blank line and above the legal footer, and the limits count it.
+//
+// Covers: FR-CNT-14
+func TestRender_SignsEveryEmailWithTheSenderAboveTheLegalFooter(t *testing.T) {
+	f := settings().Footer
+	links := Links{SMS: ShortLink("http://localhost:8080", SampleCode), Email: CampaignURL("https://shop.example.com", SampleCode, "email")}
+	for _, name := range []string{"Ayşe", ""} {
+		m := RenderMessage(good(), name, links, f, "U")
+		if want := "\n\nÖrnek Mağaza\n\n" + f.Email + "\n" + UnsubscribeLead + "U"; !strings.HasSuffix(m.EmailBody, want) {
+			t.Fatalf("name %q: email %q, want it to end with %q", name, m.EmailBody, want)
+		}
+		if strings.Contains(m.SMS, f.Sender) || strings.Contains(m.EmailSubject, f.Sender) {
+			t.Fatalf("name %q: the SMS or the subject got the signature: %+v", name, m)
+		}
+	}
+	rc := NewRenderContext(settings(), "")
+	if !strings.HasPrefix(rc.EmailFooter, "\n\nÖrnek Mağaza\n\n") {
+		t.Fatalf("the counted footer %q does not start with the signature", rc.EmailFooter)
+	}
+	// Without a configured name there is no empty signature line.
+	f.Sender = ""
+	if got := f.AppendEmail("Metin", "U"); got != "Metin\n\n"+f.Email+"\n"+UnsubscribeLead+"U" {
+		t.Fatalf("no sender: %q", got)
 	}
 }

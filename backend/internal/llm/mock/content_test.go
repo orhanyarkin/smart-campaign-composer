@@ -16,7 +16,7 @@ import (
 )
 
 var settings = content.Settings{
-	Footer:          content.Footer{SMS: "RET:ORNEK->0000 MERSIS:0000000000000000", Email: "Örnek Gönderici (örnek veri) · MERSİS 0000000000000000"},
+	Footer:          content.Footer{SMS: "RET:ORNEK->0000 MERSIS:0000000000000000", Email: "Örnek Gönderici (örnek veri) · MERSİS 0000000000000000", Sender: "Örnek Mağaza"},
 	PublicBaseURL:   "http://localhost:8080",
 	CampaignBaseURL: "https://shop.example.com",
 }

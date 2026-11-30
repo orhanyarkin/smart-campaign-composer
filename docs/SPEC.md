@@ -867,13 +867,18 @@ attempts.**
 - Accept:
   - The backend appends a configured footer after a newline:
     - SMS: the ret instruction and the MERSİS number.
-    - Email: the sender identity and the unsubscribe link (FR-CNT-15).
+    - Email: first the sender's name (`SENDER_NAME`) after a blank line, as the
+      signature, then the sender identity and the unsubscribe link (FR-CNT-15). The
+      user's decision, 2026-11-30: the copy ended in "Sevgiler" with no sender, so the
+      system signs every email, and the content prompt asks the model for no closing
+      or signature of its own.
   - The LLM never writes the footer, and the footer is not editable in the UI.
   - Footer config values are obviously fake (A-39).
   - The footer appears in every rendered message and counts toward the limits.
   - Startup fails if the SMS footer + SMS link leave fewer than 60 runes for the name and
     the copy (§4.5).
 - Tests: `TestRender_AppendsLegalFooterToEverySMSAndEmail`,
+  `TestRender_SignsEveryEmailWithTheSenderAboveTheLegalFooter`,
   `TestLimits_IncludeLegalFooter`, `TestConfig_DefaultFooterValuesAreObviousPlaceholders`,
   `TestConfig_RejectsSMSConfigLeavingUnder60RunesForCopy`,
   `TestConfig_RejectsFooterWithControlCharactersOrBraces`
@@ -899,8 +904,13 @@ attempts.**
     `application/x-www-form-urlencoded`), and needs no cookie, session or other context.
   - An unknown token -> 404 on both, with no information leak.
   - The pages have the app's look (`web/src/styles/recipient.css`, served as
-    `/assets/recipient.css`), name the sender first, and show the address masked
-    ("u***@example.com"); the page for an unknown link gives the one next step.
+    `/assets/recipient.css`) and show the address masked ("u***@example.com"); the page
+    for an unknown link gives the one next step. The sender's name (`SENDER_NAME`, the
+    name that signs the emails) opens them, prominent; the question or the answer
+    stands in the middle of the page; the sender's legal identity closes them, quiet.
+    Titles are headings without a period, unless they ask, and the text speaks the
+    customer's words ("bu listeden e-posta", not "kampanya") (the user's decisions,
+    2026-11-30).
   - Every email names the link twice: in the body's footer (FR-CNT-14), and in the
     headers `List-Unsubscribe: <{link}>` and `List-Unsubscribe-Post:
     List-Unsubscribe=One-Click` (RFC 8058 §3.1), which S5 puts in the provider payload
@@ -2381,6 +2391,9 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
     - The research covered sender identity for SMS only (8(3)). Putting it in email too
       is an assumption.
   - Config: `LEGAL_SMS_FOOTER` and `LEGAL_EMAIL_FOOTER`.
+  - Sender name: `Örnek Mağaza` (`SENDER_NAME`, at most 60 characters), the name that
+    signs every email and opens the customer pages (FR-CNT-14, FR-CNT-15). S5 may use it
+    as the email's display name too.
 - **A-40 Unsubscribe token:** random, 128-bit, base64url (22 characters), stored on the
   email delivery at approval. The link is `{PUBLIC_BASE_URL}/api/unsubscribe/{token}`:
   a GET shows the page that asks, a POST unsubscribes (FR-CNT-15). No signing secret is

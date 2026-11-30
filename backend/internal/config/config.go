@@ -85,6 +85,9 @@ type Content struct {
 	// The legal footers. The defaults are obviously fake (A-39).
 	SMSFooter   string
 	EmailFooter string
+	// SenderName is the name customers know the sender by: it signs every email and
+	// opens the pages a customer reaches from a link (FR-CNT-14, FR-CNT-15).
+	SenderName string
 	// PublicBaseURL is where recipients reach this app: the SMS short link and the
 	// unsubscribe link. CampaignBaseURL is the shop's site a campaign links to. Both are
 	// http(s) with a host only.
@@ -92,18 +95,19 @@ type Content struct {
 	CampaignBaseURL string
 }
 
-// The default footers (A-39): obviously placeholders, so nothing real is ever sent by
-// accident. A recipient without a first name gets no stand-in name: the message leaves
-// out the form of address (D-23).
+// The default footers and sender name (A-39): obviously placeholders, so nothing real
+// is ever sent by accident. A recipient without a first name gets no stand-in name: the
+// message leaves out the form of address (D-23).
 const (
 	DefaultSMSFooter   = "RET:ORNEK->0000 MERSIS:0000000000000000"
 	DefaultEmailFooter = "Örnek Gönderici (örnek veri) · MERSİS 0000000000000000"
+	DefaultSenderName  = "Örnek Mağaza"
 )
 
 // Settings returns the content settings in the form the content checks use.
 func (c Content) Settings() content.Settings {
 	return content.Settings{
-		Footer:          content.Footer{SMS: c.SMSFooter, Email: c.EmailFooter},
+		Footer:          content.Footer{SMS: c.SMSFooter, Email: c.EmailFooter, Sender: c.SenderName},
 		PublicBaseURL:   c.PublicBaseURL,
 		CampaignBaseURL: c.CampaignBaseURL,
 	}
@@ -236,6 +240,7 @@ func Load(lookup Lookup) (Config, error) {
 		Content: Content{
 			SMSFooter:       r.line("LEGAL_SMS_FOOTER", DefaultSMSFooter, 100),
 			EmailFooter:     r.line("LEGAL_EMAIL_FOOTER", DefaultEmailFooter, 300),
+			SenderName:      r.line("SENDER_NAME", DefaultSenderName, 60),
 			PublicBaseURL:   r.baseURL("PUBLIC_BASE_URL", "http://localhost:8080"),
 			CampaignBaseURL: r.baseURL("CAMPAIGN_BASE_URL", "https://shop.example.com"),
 		},
@@ -309,6 +314,7 @@ func LoadEval(lookup Lookup) (Eval, error) {
 		Content: Content{
 			SMSFooter:       r.line("LEGAL_SMS_FOOTER", DefaultSMSFooter, 100),
 			EmailFooter:     r.line("LEGAL_EMAIL_FOOTER", DefaultEmailFooter, 300),
+			SenderName:      r.line("SENDER_NAME", DefaultSenderName, 60),
 			PublicBaseURL:   r.baseURL("PUBLIC_BASE_URL", "http://localhost:8080"),
 			CampaignBaseURL: r.baseURL("CAMPAIGN_BASE_URL", "https://shop.example.com"),
 		},

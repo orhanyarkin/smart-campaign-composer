@@ -22,6 +22,13 @@ func TestConfig_DefaultFooterValuesAreObviousPlaceholders(t *testing.T) {
 	if c.CampaignBaseURL != "https://shop.example.com" {
 		t.Errorf("campaign base URL %q is not an example domain", c.CampaignBaseURL)
 	}
+	if c.SenderName != "Örnek Mağaza" {
+		t.Errorf("sender name %q does not read as a placeholder", c.SenderName)
+	}
+	// The sender signs every email, above the legal footer (FR-CNT-14).
+	if f := c.Settings().Footer; f.Sender != c.SenderName {
+		t.Errorf("the footer signs with %q, want %q", f.Sender, c.SenderName)
+	}
 }
 
 // Covers: FR-CNT-14
