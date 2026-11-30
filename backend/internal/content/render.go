@@ -41,11 +41,12 @@ func Render(text, name, link string) string {
 // DropName is a text as a recipient without a first name gets it (FR-CNT-05, D-23):
 // each {{first_name}} goes, together with what ties it to the sentence, and no word
 // stands in for it.
-//   - Where the name opens a sentence, the comma or exclamation mark after it and the
+//   - Where the name opens a sentence, the mark that closed the address and the
 //     spaces go too, and the next letter becomes a capital, the Turkish way:
 //     "{{first_name}}, sepetinde ..." becomes "Sepetinde ...". A line that held only the
 //     name goes with its line break.
-//   - Inside a sentence the spaces before it go, and a comma before it:
+//   - Inside a sentence the spaces before it go, and a comma before it, or the comma
+//     after it when no word comes before it ("Müjde - {{first_name}}, ..."):
 //     "Merhaba {{first_name}}," becomes "Merhaba,", and "senin için, {{first_name}}!"
 //     becomes "senin için!".
 //
@@ -62,9 +63,9 @@ func DropName(text string) string {
 		head, tail := text[:i], text[i+len(VarFirstName):]
 		before := strings.TrimRight(head, " \t")
 		if opensSentence(before) {
-			if tail != "" && (tail[0] == ',' || tail[0] == '!') {
-				tail = tail[1:]
-			}
+			// The mark that closed the address goes with it, whichever it was: a comma,
+			// an exclamation mark, a full stop, a colon, a dash (the slice-reviewer, 07b).
+			tail = strings.TrimLeft(strings.TrimLeft(tail, " \t"), addressMarks)
 			tail = strings.TrimLeft(tail, " \t")
 			switch {
 			case tail == "":
@@ -91,6 +92,10 @@ func DropName(text string) string {
 	}
 }
 
+// addressMarks are the marks that close an address opening a sentence ("{{first_name}},"
+// "{{first_name}}!" "{{first_name}}:" "{{first_name}} -"); without the name they go too.
+const addressMarks = ",!.:;?-–—"
+
 // opensSentence reports whether a name after this text starts a sentence: at the start,
 // after a line break, or after a sentence mark or a colon.
 func opensSentence(before string) bool {
@@ -107,7 +112,9 @@ func endsInWord(s string) bool {
 }
 
 // upperFirst makes the first letter after any leading white space a capital, with
-// Turkish rules ("i" becomes "İ"), when it is a lower-case letter.
+// Turkish rules ("i" becomes "İ"), when it is a lower-case letter whose capital is one
+// letter. It uses the full case mapping, as the screen's toLocaleUpperCase('tr') does,
+// so a letter whose capital is two letters ("ß", "ᾳ") stays as it is on both sides.
 func upperFirst(s string) string {
 	i := strings.IndexFunc(s, func(r rune) bool { return !unicode.IsSpace(r) })
 	if i < 0 {
@@ -117,7 +124,11 @@ func upperFirst(s string) string {
 	if !unicode.IsLower(r) {
 		return s
 	}
-	return s[:i] + string(unicode.TurkishCase.ToUpper(r)) + s[i+size:]
+	upper := cases.Upper(language.Turkish).String(string(r))
+	if utf8.RuneCountInString(upper) != 1 {
+		return s
+	}
+	return s[:i] + upper + s[i+size:]
 }
 
 // Message is one channel's message as the recipient gets it: the copy rendered, then

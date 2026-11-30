@@ -157,7 +157,8 @@ func TestPrompt_StatesTheCopyPrinciplesInGeneralWords(t *testing.T) {
 	prefix := prompts.ContentPrefixFor(prompts.FormOnePart)
 	for _, principle := range []string{
 		"The benefit first.", "One action.", "a verb in the imperative right before {{campaign_url}}",
-		"Short, everyday words.", "The customer's words, not the marketer's.", "kampanya",
+		"Short, everyday words.", "Correct Turkish in every sentence.", "the one its verb asks for",
+		"The customer's words, not the marketer's.", "kampanya",
 		"No shouting", "The email has no closing and no signature",
 		"A recipient without a first name gets the message without the form of address",
 	} {

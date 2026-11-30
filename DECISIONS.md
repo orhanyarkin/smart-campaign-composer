@@ -560,7 +560,7 @@ and D-19.
     | Call | Model env | Model | Effort env | Effort | Status |
     |---|---|---|---|---|---|
     | audience | `LLM_AUDIENCE_MODEL` | `claude-sonnet-5-5` | `LLM_AUDIENCE_EFFORT` | `medium` | accepted |
-    | content | `LLM_CONTENT_MODEL` | `claude-opus-5-5` | `LLM_CONTENT_EFFORT` | `medium` | accepted |
+    | content | `LLM_CONTENT_MODEL` | `claude-opus-5-5` | `LLM_CONTENT_EFFORT` | `low` | accepted |
 
   - The app sends the content prompt in its one-part form (`campaign.AppContentForm`,
     FR-CNT-03), the user's pick from phase 1.
@@ -614,6 +614,29 @@ and D-19.
       only at the SMS (one SMS with the name), not at first-attempt validity, the
       email, or the stage time with repairs. A later eval that changes a default
       should judge those as well.
+  - **Changed by the copy work, the user's decision (2026-12-01,
+    `07b-marketing-copy`): the content call runs at `low`.** The copy principles of
+    FR-CNT-18 made Opus think longer. On that prompt, one-part, 26 cases:
+
+    | Content call | First valid | First text p50 / p95 | Stage p50 / p95 | Action before the link | Per call | Gates |
+    |---|---|---|---|---|---|---|
+    | Opus 5.5 `medium` ([report](eval/results/2026-11-30-copy-content.md)) | 100% | 9.5 / 12.6 s | 11.0 / 14.2 s | 100% | $0.0240 | fail: first text over 10 s |
+    | Opus 5.5 `low` ([report](eval/results/2026-11-30-copy-content-opus-low.md)) | 96% | 4.8 / 8.7 s | 7.3 / 12.4 s | 100% | $0.0162 | pass |
+    | Sonnet 5.5 `medium` ([report](eval/results/2026-11-30-copy-content-sonnet-medium.md)) | 92% | 5.3 / 7.3 s | 6.7 / 9.6 s | 100% ("Gez:", "Gir:" were missing from the list) | $0.0082 | pass |
+
+    - The user's rule for the choice: the one that keeps the reader waiting less, on
+      the first text and on the whole stage, and keeps the quality; if none passed
+      the gates, `medium` would stay. Both `low` and Sonnet pass; Sonnet's 92% first
+      validity is the level the user turned down in phase 2.
+    - The eval measures the rules, not whether the Turkish is right. The user read the
+      SMS and subjects of the same cases side by side and found no difference in
+      quality between `medium` and `low`: both had the same kind of error in one
+      subject (a case suffix the verb does not take), so the cause is the prompt, not
+      the effort. The prompt got a general principle for it (FR-CNT-18: every case
+      suffix as its verb asks, every sentence correct Turkish on its own), and `low`
+      is measured again on that prompt.
+    - This replaces the 2026-11-30 deviation above: `low` is now what the A-41 rule
+      picks, and the default.
   - **Why no `xhigh` or `max`:** phase 2 runs only the efforts below the winner's
     default. The winner already passes there, and the rule picks the lowest effort
     that passes, so a higher one cannot be picked. More effort also means more thinking

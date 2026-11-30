@@ -41,7 +41,7 @@ function upperFirst(s: string): string {
   }
   const first = String.fromCodePoint(s.codePointAt(at) ?? 0)
   const upper = first.toLocaleUpperCase('tr')
-  // Only a lower-case letter with a one-letter capital, as the backend's unicode.ToUpper.
+  // Only a lower-case letter with a one-letter capital, as the backend's full mapping.
   if (first === upper || [...upper].length !== 1 || !/\p{Ll}/u.test(first)) {
     return s
   }
@@ -52,9 +52,10 @@ function upperFirst(s: string): string {
  * A text as a recipient without a first name gets it (FR-CNT-05, D-23), the same rule as
  * the backend's DropName in internal/content/render.go, pinned for both by
  * src/testdata/name_vectors.json: each {{first_name}} goes with what ties it to the
- * sentence. Where it opened a sentence, the comma or exclamation mark after it goes too
- * and the next letter becomes a capital ("Sepetinde ..."); inside a sentence the spaces
- * and a comma before it go ("Merhaba,").
+ * sentence. Where it opened a sentence, the mark that closed the address goes too (a
+ * comma, an exclamation mark, a full stop, a colon, a dash) and the next letter becomes a
+ * capital ("Sepetinde ..."); inside a sentence the spaces and a comma before it go
+ * ("Merhaba,"), or the comma after it when no word comes before it.
  */
 export function dropName(text: string): string {
   let out = text
@@ -67,10 +68,7 @@ export function dropName(text: string): string {
     let tail = out.slice(i + NAME.length)
     let before = head.replace(/[ \t]+$/u, '')
     if (opensSentence(before)) {
-      if (tail.startsWith(',') || tail.startsWith('!')) {
-        tail = tail.slice(1)
-      }
-      tail = tail.replace(/^[ \t]+/u, '')
+      tail = tail.replace(/^[ \t]*[,!.:;?\-–—]*[ \t]*/u, '')
       if (tail === '') {
         out = before.replace(/[ \t\n]+$/u, '')
       } else if (tail.startsWith('\n')) {

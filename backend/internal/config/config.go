@@ -188,7 +188,7 @@ const (
 	defaultAudienceModel  = "claude-sonnet-5-5"
 	defaultAudienceEffort = "medium"
 	defaultContentModel   = "claude-opus-5-5"
-	defaultContentEffort  = "medium"
+	defaultContentEffort  = "low"
 )
 
 // Postgres holds the database connection settings.

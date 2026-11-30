@@ -552,12 +552,15 @@ attempts.**
     decision 2026-11-30): the recipient gets the copy without the form of address.
   - Without a name, each `{{first_name}}` goes with what ties it to the sentence:
     - where it opens a sentence (at the start, after a line break, `.`, `!`, `?` or
-      `:`), the comma or exclamation mark after it and the spaces go too, and the next
-      letter becomes a capital with Turkish rules: `{{first_name}}, sepetinde %30
+      `:`), the mark that closed the address (`,` `!` `.` `:` `;` `?` or a dash) and the
+      spaces go too, and the next letter becomes a capital with Turkish rules, unless its
+      capital is two letters (`ß`): `{{first_name}}, sepetinde %30
       indirim seni bekliyor` -> `Sepetinde %30 indirim seni bekliyor`; a line that held
       only the name goes with its line break;
     - inside a sentence the spaces before it go, and a comma before it: `Merhaba
-      {{first_name}},` -> `Merhaba,`, `senin için, {{first_name}}!` -> `senin için!`.
+      {{first_name}},` -> `Merhaba,`, `senin için, {{first_name}}!` -> `senin için!`; with
+      no word before it, the comma after it goes instead: `Müjde - {{first_name}},
+      sepetinde` -> `Müjde - sepetinde`.
   - The rule never adds a rune. The backend (`DropName`) and the screen (`dropName`)
     share `web/src/testdata/name_vectors.json`, written by hand from the rule.
   - The preview's "Adı kayıtlı olmayana" shows the messages this way, and the edit
@@ -1020,6 +1023,9 @@ attempts.**
       warning not to miss it; one link;
     - short, everyday words: two short words before one suffix-stacked word, short
       sentences, each thing said once;
+    - correct Turkish in every sentence: each case suffix as its verb asks, every
+      sentence (the subject too) correct on its own (the user's point, 2026-12-01, after
+      "sepetine %30 indirim seni bekliyor" in a subject; no word pattern in the prompt);
     - the customer's words: no word for the marketer's work (kampanya, segment, hedef
       kitle, dönüşüm);
     - no capitals for shouting, at most one exclamation mark;
@@ -2239,13 +2245,17 @@ is verified.
 **EVAL-03 Defaults are chosen from the eval and recorded.**
 - Accept: for each call, the default (model, effort) is chosen by the rule in A-41 from a
   committed results file. Where the user departs from the rule, D-09 and A-41 record the
-  departure and its reason; on 2026-11-30 that is the content call's effort (`medium`
-  where the rule picks `low`).
+  departure and its reason; from 2026-11-30 to 2026-12-01 that was the content call's
+  effort (`medium` where the rule picked `low`).
   - DECISIONS.md records the choice, the numbers and a link to that file.
   - `.env.example`, the compose defaults and the config defaults match it.
   - Chosen on 2026-11-30 (D-09): the audience call `claude-sonnet-5-5` at `medium`, the
     content call `claude-opus-5-5` at `medium` with the one-part prompt. Until then both
     calls used `claude-opus-5-5` at `medium`, labelled provisional.
+  - Changed on 2026-12-01 (D-09, `07b-marketing-copy`): the content call runs at
+    `low`. With the copy principles of FR-CNT-18, `medium` took 12.6 s to the first
+    text at p95, over the 10 s gate; `low` passes, and the user found no difference in
+    the quality of the copy.
 - Tests: `TestConfig_DefaultModelsMatchDecisionsRecord` (parses the DECISIONS.md entry),
   `TestEvalReport_AppliesTheA41Gates`,
   `TestEvalReport_CountsAFalseBlockAgainstTheExactRuleGate`,

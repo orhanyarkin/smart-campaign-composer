@@ -175,7 +175,7 @@ func TestConfig_EachCallUsesItsOwnModelAndEffort(t *testing.T) {
 	}
 	want := LLM{
 		Audience:     LLMCall{Model: "claude-sonnet-5-5", Effort: "medium", Timeout: 60 * time.Second},
-		Content:      LLMCall{Model: "claude-opus-5-5", Effort: "medium", Timeout: 120 * time.Second},
+		Content:      LLMCall{Model: "claude-opus-5-5", Effort: "low", Timeout: 120 * time.Second},
 		MaxRetries:   2,
 		StageTimeout: 180 * time.Second,
 	}

@@ -107,6 +107,26 @@
       "nameless": "Sana özel: %30 indirim"
     },
     {
+      "name": "a colon after the address goes",
+      "text": "{{first_name}}: %30 indirim seni bekliyor.",
+      "nameless": "%30 indirim seni bekliyor."
+    },
+    {
+      "name": "a dash after the address goes",
+      "text": "{{first_name}} - sepetinde indirim var.",
+      "nameless": "Sepetinde indirim var."
+    },
+    {
+      "name": "a full stop after the address goes",
+      "text": "{{first_name}}. Sepetinde indirim var.",
+      "nameless": "Sepetinde indirim var."
+    },
+    {
+      "name": "a letter whose capital is two letters stays",
+      "text": "{{first_name}}, ßa ve ᾳ",
+      "nameless": "ßa ve ᾳ"
+    },
+    {
       "name": "copy without the name stays as it is",
       "text": "Sepetinde %30 indirim var. Hemen al: {{campaign_url}}",
       "nameless": "Sepetinde %30 indirim var. Hemen al: {{campaign_url}}"

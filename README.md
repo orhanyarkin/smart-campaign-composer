@@ -187,7 +187,8 @@ asks for an action right before the SMS link, the circumflex,
 and a closed list of Turkish spelling checks. The calls are built by the app's own
 code, and the content call streams as it does in the app. The defaults the app uses
 are picked from its results (EVAL-03, D-09): Sonnet 5.5 at `medium` for the audience
-call, and Opus 5.5 at `medium` with the one-part prompt for the content call.
+call, and Opus 5.5 at `low` with the one-part prompt for the content call (`medium`
+until the copy principles of FR-CNT-18 made it slower than the 10 s gate).
 
 It is not in CI and not in `make verify`: it calls the real API, so it spends money,
 needs a key, and gives different answers on every run. CI and every test use the mock
