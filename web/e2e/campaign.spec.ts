@@ -68,10 +68,10 @@ test('marketer runs sample brief to completed dashboard', async ({ page }) => {
   const field = sms.getByLabel('Metin')
   await expect(field).toBeFocused()
   await field.fill('{{first_name}}, sepetin seni bekliyor: %30 indirim! {{campaign_url}}')
-  await expect(page.getByTestId('sms-cost')).toContainText('1 SMS olarak gidecek.')
+  await expect(page.getByTestId('sms-cost')).toContainText('En uzun isimle 1 SMS olarak gidecek.')
   await page.getByRole('button', { name: 'Kaydet', exact: true }).click()
   await expect(page.getByText('Yapay zekâ ile hazırlandı, elle düzenlendi')).toBeVisible()
-  await expect(sms.getByTestId('sms-parts')).toHaveText('1 SMS olarak gidecek.')
+  await expect(sms.getByTestId('sms-parts')).toHaveText('En uzun isimle 1 SMS olarak gidecek.')
 
   // Approval (slice 4): the channels with their counts made again, the messages that go
   // out, and the approval, which freezes the audience.
@@ -83,9 +83,12 @@ test('marketer runs sample brief to completed dashboard', async ({ page }) => {
   // What the approval does is said beside the button, with the numbers.
   // ... and the SMS it sends at most (FR-CNT-10): this copy is one SMS for everyone.
   await expect(
-    page.getByText('Onaylarsanız 246 kişiye birer SMS ve 286 kişiye birer e-posta', {
-      exact: false,
-    }),
+    page.getByText(
+      'Onaylarsanız 246 kişiye SMS (en uzun isimle kişi başı 1, yaklaşık 246 SMS) ve 286 kişiye birer e-posta',
+      {
+        exact: false,
+      },
+    ),
   ).toBeVisible()
   await page.getByRole('button', { name: 'Onayla', exact: true }).click()
   // The approval is done; the send is the step now.
@@ -119,7 +122,7 @@ async function expectSampleContent(page: Page) {
     'Şükriye Gülçiçek Ayşegül Özlem, sepetinde %30 indirim seni bekliyor. Hemen al:',
   )
   await expect(sms).not.toContainText('{{')
-  await expect(sms.getByTestId('sms-parts')).toHaveText('1 SMS olarak gidecek.')
+  await expect(sms.getByTestId('sms-parts')).toHaveText('En uzun isimle 1 SMS olarak gidecek.')
   await expect(page.getByText('Kontrolden geçti', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Onaya geç' })).toBeEnabled()
 }

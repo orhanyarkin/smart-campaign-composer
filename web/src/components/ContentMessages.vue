@@ -26,6 +26,7 @@ import {
   segments,
   smsCost,
   smsCostReasons,
+  smsNamelessSentence,
   smsPartsSentence,
   worstLength,
 } from '../composables/useLimits'
@@ -118,7 +119,9 @@ const sms = computed(() => {
   const cost = smsCost(texts['sms.body'], renderContext)
   return {
     parts: cost.parts,
-    sentence: smsPartsSentence(cost.parts),
+    sentence: smsPartsSentence(cost, hasNames.value),
+    // A recipient without a name may take more than the longest name (a capital İ).
+    nameless: smsNamelessSentence(cost),
     // The marketer's own characters are said at once; the letters of the language wait in
     // the details.
     ownReasons: cost.outside.length > 0 ? smsCostReasons(cost) : [],
@@ -231,12 +234,14 @@ const show = (ch: Channel) => channels.includes(ch)
               >
                 {{ sms.sentence }}
               </p>
+              <p v-if="sms.nameless" class="t-sm content-cost">{{ sms.nameless }}</p>
               <p v-for="reason in sms.ownReasons" :key="reason" class="t-sm">{{ reason }}</p>
             </div>
             <UiDetails summary="SMS ayrıntıları">
               <p class="t-num">{{ sms.length }}</p>
               <p v-for="reason in sms.reasons" :key="reason">
-                {{ reason }} Daha kısa isimli kişilere daha az SMS gidebilir.
+                {{ reason }} SMS sayısı kişinin ismine göre değişebilir; kesin sayı gönderimde belli
+                olur.
               </p>
               <p>{{ linkNote }}</p>
             </UiDetails>

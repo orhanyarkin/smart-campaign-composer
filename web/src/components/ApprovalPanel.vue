@@ -240,18 +240,16 @@ async function doApprove() {
 }
 
 // What "Onayla" does, with the numbers (the reviewer's U4), and what the SMS costs before
-// it is given (the user's decision, 2026-11-30): how many SMS go out at most, the people
-// times the worst case's parts (FR-CNT-10). A recipient with a shorter name, or without
-// one, may take fewer, so "en fazla"; with one part each, every recipient gets one.
+// it is given (the user's decisions, 2026-11-30 and 2026-12-01): the people times the
+// longest name's parts, said as an estimate counted on that name (FR-CNT-10). A shorter
+// name with Turkish letters can take one more part, so it is no bound; the exact count
+// is made per message at send, and the dashboard shows it (S5).
 const smsSentence = computed(() => {
   const people = counts.value.sms ?? 0
-  const each =
-    texts.value && view.value
-      ? smsCost(texts.value['sms.body'], view.value.render_context).parts
-      : 1
-  return each > 1
-    ? `${number.format(people)} kişiye en fazla ${number.format(people * each)} SMS`
-    : `${number.format(people)} kişiye birer SMS`
+  const rc = view.value?.render_context
+  const each = texts.value && rc ? smsCost(texts.value['sms.body'], rc).parts : 1
+  const whose = rc && rc.longest_name !== '' ? 'en uzun isimle kişi başı' : 'kişi başı'
+  return `${number.format(people)} kişiye SMS (${whose} ${number.format(each)}, yaklaşık ${number.format(people * each)} SMS)`
 })
 
 const outcome = computed(() => {

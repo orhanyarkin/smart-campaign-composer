@@ -132,7 +132,7 @@ gives the reason. trace-check enforces this, as described in §1.
    - A rejected answer stays, dimmed, while it is rewritten ("Mesajlar kurallara uymadı,
      yeniden yazılıyor"); it is not shown as an error. "İptal" stops the generation.
    - On success the status reads "Kontrolden geçti", the SMS says how many messages it
-     goes out as at most ("Kişi başına en fazla 2 SMS olarak gidecek."), and the
+     goes out as for the longest name ("En uzun isimle 2 SMS olarak gidecek."), and the
      campaign is `content_ready`.
 4. **Review:** a preview renders with the longest name and for a recipient without a
    name, who gets the messages without the form of address (D-23): a switch above the
@@ -741,10 +741,15 @@ attempts.**
   - What the screen says (the user's rule after slice 2; ui-taste "Writing for the
     marketer"): the marketer reads the cost, not the counting. "152 / 160" looked fine
     for an SMS that goes out as two messages, so:
-    - the SMS leads with how many messages its worst-case render goes out as, "Kişi
-      başına en fazla 2 SMS olarak gidecek." ("1 SMS olarak gidecek." for one), in the
-      text colour when it is more than one; the total for the audience is on the
-      approval step, before it is given;
+    - the SMS leads with how many messages it goes out as for the audience's longest
+      name, and says so: "En uzun isimle 2 SMS olarak gidecek." ("2 SMS olarak
+      gidecek." for an audience without names), in the text colour when it is more
+      than one. It is counted on one recipient and is no bound: a shorter name with
+      Turkish letters can take one more part. When a recipient without a name takes
+      more (a capital İ), a line of its own says so: "Adı kayıtlı olmayana 2 SMS
+      olarak gidecek." An estimate for the audience is on the approval step; the exact
+      count is made per message at send, and the dashboard shows it (S5, the user's
+      decision 2026-12-01);
     - its "SMS ayrıntıları" holds the worst-case length against the limit ("En uzun isimle
       152 karakter, sınır 160."), why it takes more than one message, in plain words
       (Turkish letters take two characters; a character the SMS does not support), and
@@ -760,11 +765,12 @@ attempts.**
       emoji, a typographic quote: they are the marketer's own, so the screen may quote
       them), and how many it would go out as without them. Cost never blocks a save; the
       160-rune limit does (FR-CNT-03).
-    - on the approval step, the sentence above "Onayla" says how many SMS the approval
-      sends at most, before it is given (the user's decision, 2026-11-30): the people
-      times the worst case's parts, "Onaylarsanız 246 kişiye en fazla 492 SMS ve 286
-      kişiye birer e-posta ...", or "246 kişiye birer SMS" when it is one part. "En fazla",
-      since a recipient with a shorter name, or without one, may take fewer.
+    - on the approval step, the sentence above "Onayla" estimates the SMS before the
+      approval is given (the user's decisions, 2026-11-30 and 2026-12-01): the people
+      times the longest name's parts, said as an estimate on that name, "Onaylarsanız
+      246 kişiye SMS (en uzun isimle kişi başı 2, yaklaşık 492 SMS) ve 286 kişiye birer
+      e-posta ...". It is no bound, for the reason above; the exact count is made at
+      send (S5).
   - The counts are of the worst-case render, the text the recipient with the longest
     name gets (the newline and the footer included). The first encoding that holds
     every character wins (S-09, accepted 2026-11-29):
@@ -794,10 +800,11 @@ attempts.**
   vitest `counter matches shared limit vectors`,
   vitest `ContentEditor shows the SMS parts the shared vectors expect`,
   vitest `MessageEdit shows the SMS cost and the characters that cause it while the marketer types`,
-  vitest `ApprovalPanel says how many SMS the approval sends at most before it is given`
-- Code: `internal/content/sms.go`, `web/src/composables/useLimits.ts` (`smsCost`,
-  `smsCostReasons`), `web/src/components/ContentMessages.vue`,
-  `web/src/components/MessageEdit.vue`, `web/src/testdata/limits_vectors.json`
+  vitest `ApprovalPanel estimates the SMS the approval sends on the longest name before it is given`
+- Code: `internal/content/sms.go`, `internal/content/limits.go` (`SMSParts`),
+  `web/src/composables/useLimits.ts` (`smsCost`, `smsCostReasons`, `smsPartsSentence`),
+  `web/src/components/ContentMessages.vue`, `web/src/components/MessageEdit.vue`,
+  `web/src/components/ApprovalPanel.vue` (`smsSentence`), `web/src/testdata/limits_vectors.json`
 
 **FR-CNT-11 Manual edits use the same validator.**
 - Accept:
@@ -858,8 +865,9 @@ attempts.**
   - One line above the boxes says what the marks mean, showing the mark it names:
     "Altı çizili ve gri yerleri uygulama ekler.", short enough for one line on a phone
     (the user's decision 2026-11-30: the three-line legend repeated on three screens).
-    It is hidden while a message is in its edit field, which has no marks. Where the
-    link comes from is in "SMS ayrıntıları".
+    It is hidden while a message is in its edit field, which has no marks. For an
+    audience without names it starts with "Kitlede kayıtlı isim yok, mesajlar hitapsız
+    gider." Where the link comes from is in "SMS ayrıntıları".
 - Tests: vitest `ContentPreview renders markup as literal text`, vitest
   `copy renders without ligatures so the screen shows the characters sent`, vitest
   `ContentEditor fills the messages live as the recipient with the longest name gets them`,

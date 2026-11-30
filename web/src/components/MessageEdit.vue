@@ -30,6 +30,7 @@ import {
   LIMITS,
   smsCost,
   smsCostReasons,
+  smsNamelessSentence,
   smsPartsSentence,
   worstLength,
 } from '../composables/useLimits'
@@ -73,9 +74,9 @@ const number = new Intl.NumberFormat('tr-TR')
 const HINT_BODY =
   '{{first_name}} alıcının adıyla değişir; adı kayıtlı değilse virgülüyle birlikte kalkar. {{campaign_url}} kampanya bağlantısıyla değişir. Yasal metin gönderilirken otomatik eklenir.'
 
-// The lengths name the longest name when the audience has one; the worst case is the
-// longer of that render and the one without a name (D-23).
-const longest = renderContext.longest_name !== ''
+// The counts name the longest name when the audience has one; the length is the longer
+// of that render and the one without a name (D-23). A computed, so it follows the prop.
+const longest = computed(() => renderContext.longest_name !== '')
 
 function fieldError(field: ContentField): string {
   return problems.value
@@ -101,14 +102,19 @@ const sms = computed(() => {
   const cost = smsCost(smsBody.value, renderContext)
   return {
     parts: cost.parts,
-    sentence: smsPartsSentence(cost.parts),
+    sentence: smsPartsSentence(cost, longest.value),
+    nameless: smsNamelessSentence(cost),
     reasons: smsCostReasons(cost),
-    length: lengthLine(longest ? 'En uzun isimle' : 'SMS', 'sms.body', smsBody.value),
+    length: lengthLine(longest.value ? 'En uzun isimle' : 'SMS', 'sms.body', smsBody.value),
   }
 })
 
 const email = computed(() => ({
-  subject: lengthLine(longest ? 'Konu en uzun isimle' : 'Konu', 'email.subject', subject.value),
+  subject: lengthLine(
+    longest.value ? 'Konu en uzun isimle' : 'Konu',
+    'email.subject',
+    subject.value,
+  ),
   body: lengthLine('Metin, bağlantı ve yasal metinle', 'email.body', emailBody.value),
 }))
 
@@ -185,6 +191,7 @@ onMounted(() => root.value?.querySelector<HTMLElement>('textarea, input')?.focus
               <p class="t-sm t-num" :class="sms.parts > 1 ? 'message-edit-strong' : 't-muted'">
                 {{ sms.sentence }}
               </p>
+              <p v-if="sms.nameless" class="t-sm message-edit-strong">{{ sms.nameless }}</p>
               <p v-for="reason in sms.reasons" :key="reason" class="t-sm">{{ reason }}</p>
             </template>
             <p

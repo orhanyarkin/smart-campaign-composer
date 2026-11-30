@@ -264,9 +264,16 @@ export function outsideSMSTables(text: string): string[] {
 }
 
 export interface SMSCost {
-  /** How many messages the worst-case render goes out as. */
+  /**
+   * How many messages the SMS goes out as for the audience's longest name, or without a
+   * name when the audience has none. It is counted on one recipient, so the screen says
+   * whom, and it is no bound: a shorter name with Turkish letters can take one more
+   * (FR-CNT-10). The exact count is made per message at send (S5).
+   */
   parts: number
   encoding: SMSEncoding
+  /** The parts without a name, when the audience has names and that render takes more. */
+  namelessParts: number | null
   /** The worst-case length in runes, against the 160 limit. */
   length: number
   /** The marketer's characters outside the tables (outsideSMSTables). */
@@ -293,7 +300,9 @@ export function worstSMS(text: string, rc: RenderContext): SMSParts {
 
 /** The cost of an SMS body in the worst case (worstSMS, worstLength). */
 export function smsCost(text: string, rc: RenderContext): SMSCost {
-  const p = worstSMS(text, rc)
+  const partsFor = (t: string) => countSMS(rendered('sms.body', t, rc, rc.longest_name))
+  const p = partsFor(text)
+  const nameless = rc.longest_name === '' ? 0 : countSMS(rendered('sms.body', text, rc, '')).parts
   const outside = outsideSMSTables(text)
   let partsWithout = p.parts
   if (outside.length > 0) {
@@ -301,11 +310,12 @@ export function smsCost(text: string, rc: RenderContext): SMSCost {
     for (const { segment } of graphemes.segment(text)) {
       stripped += outside.includes(segment) ? '' : segment
     }
-    partsWithout = worstSMS(stripped, rc).parts
+    partsWithout = partsFor(stripped).parts
   }
   return {
     parts: p.parts,
     encoding: p.encoding,
+    namelessParts: nameless > p.parts ? nameless : null,
     length: worstLength('sms.body', text, rc),
     outside,
     partsWithout,
@@ -315,13 +325,20 @@ export function smsCost(text: string, rc: RenderContext): SMSCost {
 const smsNumber = new Intl.NumberFormat('tr-TR')
 
 /**
- * How many messages the SMS goes out as, said once for the worst case (FR-CNT-10): a
- * recipient with a shorter name, or without one, may get fewer.
+ * How many messages the SMS goes out as, and for whom (FR-CNT-10): the longest name's,
+ * or, for an audience without names, everyone's. A number measured on one recipient
+ * says whom (ui-taste "Truth").
  */
-export function smsPartsSentence(parts: number): string {
-  return parts > 1
-    ? `Kişi başına en fazla ${smsNumber.format(parts)} SMS olarak gidecek.`
-    : '1 SMS olarak gidecek.'
+export function smsPartsSentence(cost: SMSCost, hasNames: boolean): string {
+  const n = smsNumber.format(cost.parts)
+  return hasNames ? `En uzun isimle ${n} SMS olarak gidecek.` : `${n} SMS olarak gidecek.`
+}
+
+/** The parts without a name when they are more than the longest name's, or ''. */
+export function smsNamelessSentence(cost: SMSCost): string {
+  return cost.namelessParts === null
+    ? ''
+    : `Adı kayıtlı olmayana ${smsNumber.format(cost.namelessParts)} SMS olarak gidecek.`
 }
 
 /**

@@ -295,11 +295,13 @@ voice and what an SMS costs, not encodings, APIs or prompts (the user's rule aft
 - **An action that is locked says why** in one line next to it, or is not shown while
   it cannot open on this screen.
 - **An action that cannot be undone says what it does, with its numbers, right above
-  its button**, at body size: "Onaylarsanız 246 kişiye en fazla 492 SMS ve 282 kişiye
-  birer e-posta gönderilmek üzere sıraya alınır. Sonra brief, kitle ve mesajlar
-  değiştirilemez." The SMS says how many messages at most, so the cost is seen before
-  the approval. A muted line under the buttons is for a secondary action only (slice
-  4, the ux-reviewer's U4).
+  its button**, at body size: "Onaylarsanız 246 kişiye SMS (en uzun isimle kişi başı 2,
+  yaklaşık 492 SMS) ve 282 kişiye birer e-posta gönderilmek üzere sıraya alınır. Sonra
+  brief, kitle ve mesajlar değiştirilemez." The SMS cost is seen before the approval,
+  as an estimate that says what it was counted on: a number measured on one recipient
+  is never shown as a bound for the audience (the slice-reviewer, 07b); the exact
+  count comes at send. A muted line under the buttons is for a secondary action only
+  (slice 4, the ux-reviewer's U4).
 - **An action that moves to another step shows the new step from its top.** Its button
   may sit at the bottom of a long page, and what says that it worked is at the top
   ("Onaylandı", "henüz hiçbir şey gönderilmedi"): the page goes to the top and the

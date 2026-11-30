@@ -186,12 +186,25 @@ it('ContentEditor shows the SMS parts the shared vectors expect', async () => {
     })
     await flushPromises()
     const sms = wrapper.get('[aria-label="SMS"]')
+    // The count says whom it was made on; a recipient without a name who takes more is
+    // said on a line of its own, and its cause too.
     expect(sms.get('[data-testid="sms-parts"]').text(), c.name).toBe(
-      c.parts > 1 ? `Kişi başına en fazla ${c.parts} SMS olarak gidecek.` : '1 SMS olarak gidecek.',
+      c.longest_name === ''
+        ? `${c.longest_parts} SMS olarak gidecek.`
+        : `En uzun isimle ${c.longest_parts} SMS olarak gidecek.`,
     )
+    if (c.longest_name !== '' && c.parts > c.longest_parts) {
+      expect(sms.text(), c.name).toContain(`Adı kayıtlı olmayana ${c.parts} SMS olarak gidecek.`)
+    }
     const lengthOf = c.longest_name === '' ? 'SMS' : 'En uzun isimle'
     expect(sms.text(), c.name).toContain(`${lengthOf} ${c.length} karakter, sınır 160.`)
     expectNoInternalWords(sms.text(), c.name)
+    // An audience without names: the legend says the messages go without an address.
+    if (c.longest_name === '') {
+      expect(wrapper.get('.content-legend').text(), c.name).toContain(
+        'Kitlede kayıtlı isim yok, mesajlar hitapsız gider.',
+      )
+    }
     wrapper.unmount()
     mounted = undefined
     vi.unstubAllGlobals()
@@ -220,7 +233,9 @@ it('ContentEditor shows the SMS parts the shared vectors expect', async () => {
   expect(sms.text()).toContain(
     "ç, ğ, ı ve ş gibi harfler SMS'te iki karakter yer tuttuğu için metin tek SMS'e sığmıyor.",
   )
-  expect(sms.text()).toContain('Daha kısa isimli kişilere daha az SMS gidebilir.')
+  expect(sms.text()).toContain(
+    'SMS sayısı kişinin ismine göre değişebilir; kesin sayı gönderimde belli olur.',
+  )
 })
 
 // Covers: FR-CNT-09
@@ -585,7 +600,7 @@ it('ContentEditor renders the messages without the address when the marketer pic
   )
   // The cost stays the worst case of both recipients.
   expect(sms().get('[data-testid="sms-parts"]').text()).toBe(parts)
-  expect(parts).toBe('1 SMS olarak gidecek.')
+  expect(parts).toBe('En uzun isimle 1 SMS olarak gidecek.')
 
   await button(wrapper, 'En uzun isimle').trigger('click')
   expect(sms().text()).toContain('Abdurrahman Muhammed Emin, sepetin')

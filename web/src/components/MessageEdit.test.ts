@@ -52,14 +52,16 @@ it('MessageEdit shows the SMS cost and the characters that cause it while the ma
   const wrapper = render('sms')
   const cost = () => wrapper.get('[data-testid="sms-cost"]').text()
   // The generated copy fits one SMS with the longest name and without a name.
-  expect(cost()).toContain('1 SMS olarak gidecek.')
+  expect(cost()).toContain('En uzun isimle 1 SMS olarak gidecek.')
+  // The hint says what the name becomes, also for a recipient without one (D-23).
+  expect(wrapper.text()).toContain('adı kayıtlı değilse virgülüyle birlikte kalkar')
 
   // A circumflex and an emoji are the marketer's to write; the screen says what they cost.
   const emoji = String.fromCodePoint(0x1f600)
   await wrapper
     .get('textarea')
     .setValue(`{{first_name}}, sepetin hâlâ seni bekliyor ${emoji} {{campaign_url}}`)
-  expect(cost()).toContain('Kişi başına en fazla 2 SMS olarak gidecek.')
+  expect(cost()).toContain('En uzun isimle 2 SMS olarak gidecek.')
   expect(cost()).toContain(`Metindeki â ve ${emoji} yüzünden her SMS'e daha az karakter sığıyor.`)
   expect(cost()).toContain('Bunlar olmadan 1 SMS olarak giderdi.')
   expect(cost()).toContain('En uzun isimle 107 karakter, sınır 160.')

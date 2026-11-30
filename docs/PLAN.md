@@ -434,6 +434,11 @@ order the work is done, what each slice closes, and when a slice counts as done.
     - the delivery count endpoint.
   - The campaign moves from `sending` to `completed`, and the campaign view shows the
     final counts.
+  - The exact SMS count (the user's decision, 2026-12-01, `07b-marketing-copy`): each
+    SMS is counted in parts as it is rendered for its recipient and sent, and the
+    campaign view and the dashboard show how many SMS actually went out. Before the
+    send the screens give an estimate on the longest name only ("yaklaşık 492 SMS",
+    FR-CNT-10), since a shorter name with Turkish letters can take one more part.
 - **Closes:** FR-SND-01, FR-SND-02, FR-SND-05, FR-SND-09, FR-MCK-02, FR-MCK-03,
   FR-MCK-05, FR-APR-02, FR-APR-04, FR-CNT-15, NFR-CON-02, NFR-REL-01.
 - **Starts:** FR-SND-03 (key and payload), FR-SND-04 (consent at send), FR-SND-06 (the
