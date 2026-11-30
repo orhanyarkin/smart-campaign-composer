@@ -56,6 +56,16 @@ func TestEvalSpelling_SkipsProperNounAfterComma(t *testing.T) {
 	check(t, "{{first_name}}, İstanbul'daki mağazamız seni bekliyor.")
 	check(t, "{{first_name}}, Black Friday indirimleri başladı.")
 	check(t, "Sepetinde ürün var, TL bazında %30 indirim.")
+	// A name the brief writes first, with an apostrophe, is a proper noun too; a
+	// capitalised first word without one is not.
+	sp := eval.NewSpeller("Trabzon'daki kullanıcılara bayram indirimini duyur.", seed.Cities())
+	if got := sp.Check("{{first_name}}, Trabzon'da bayram indirimi başladı."); len(got) != 0 {
+		t.Errorf("a city outside the catalog, written with a suffix in the brief: %v", got)
+	}
+	sp = eval.NewSpeller("Sadık müşterilerimize özel indirim gönder.", seed.Cities())
+	if got := kinds(sp.Check("{{first_name}}, Sadık müşterimiz olduğun için teşekkürler.")); !slices.Equal(got, []eval.SpellingKind{eval.SpellCapitalAfterName}) {
+		t.Errorf("a capital the brief has only at its start: %v", got)
+	}
 }
 
 // Covers: EVAL-02

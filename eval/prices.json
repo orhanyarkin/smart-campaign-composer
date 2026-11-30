@@ -2,45 +2,63 @@
   "unit": "USD per million tokens",
   "models": {
     "claude-haiku-5-5": {
-      "input": 0.10,
+      "input": 0.1,
       "cache_write_5m": 0.125,
       "cache_read": 0.01,
-      "output": 0.50,
+      "output": 0.5,
       "source": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching (Pricing table)",
       "checked": "2026-11-30",
       "note": "prompts up to 100,000 tokens; every eval prompt is far below"
     },
     "claude-sonnet-5-5": {
-      "input": 2.00,
-      "cache_write_5m": 2.50,
-      "cache_read": 0.10,
-      "output": 10.00,
+      "input": 2.0,
+      "cache_write_5m": 2.5,
+      "cache_read": 0.1,
+      "output": 10.0,
       "source": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching (Pricing table)",
       "checked": "2026-11-30"
     },
     "claude-opus-5-5": {
-      "input": 4.00,
-      "cache_write_5m": 5.00,
-      "cache_read": 0.20,
-      "output": 20.00,
+      "input": 4.0,
+      "cache_write_5m": 5.0,
+      "cache_read": 0.2,
+      "output": 20.0,
       "source": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching (Pricing table)",
       "checked": "2026-11-30"
     }
   },
   "estimate": {
-    "basis": "token sizes assumed before the sample run (A-42): about 1.5K input per call, 1-3K output with thinking",
+    "basis": "token sizes: Haiku measured in the sample-haiku run of 2026-11-30, Sonnet and Opus still assumed (A-42)",
     "per_call": {
       "claude-haiku-5-5": {
-        "audience": {"input": 1500, "output": 1000},
-        "content": {"input": 1600, "output": 2000}
+        "audience": {
+          "input": 2000,
+          "output": 300
+        },
+        "content": {
+          "input": 1700,
+          "output": 1700
+        }
       },
       "claude-sonnet-5-5": {
-        "audience": {"input": 1500, "output": 1500},
-        "content": {"input": 1600, "output": 3000}
+        "audience": {
+          "input": 2000,
+          "output": 1500
+        },
+        "content": {
+          "input": 1700,
+          "output": 3000
+        }
       },
       "claude-opus-5-5": {
-        "audience": {"input": 1500, "output": 1000},
-        "content": {"input": 1600, "output": 2000}
+        "audience": {
+          "input": 2000,
+          "output": 1000
+        },
+        "content": {
+          "input": 1700,
+          "output": 2000
+        }
       }
     }
   }

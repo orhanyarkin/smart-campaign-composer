@@ -57,10 +57,11 @@ type Finding struct {
 }
 
 // Speller checks copy against the closed list. It knows the proper nouns a capital may
-// start after a comma: the catalog's cities, and the words the brief writes with a
-// capital inside a sentence. A brand that the brief writes only at the start of a
-// sentence is not known, so a capital after a comma before it is a finding; the report
-// lists every finding with its text, for a spot check.
+// start after a comma: the catalog's cities, the words the brief writes with a capital
+// inside a sentence, and the capitalised words it writes with an apostrophe. A brand
+// that the brief writes only at the start of a sentence, with no suffix, is not known,
+// so a capital after a comma before it is a finding; the report lists every finding
+// with its text, for a spot check.
 type Speller struct {
 	cities []string
 	proper map[string]bool // Turkish lower case
@@ -75,7 +76,9 @@ func NewSpeller(brief string, cities []string) Speller {
 	for _, sentence := range sentenceSplit.Split(brief, -1) {
 		words := wordRe.FindAllString(sentence, -1)
 		for i, w := range words {
-			if i > 0 && startsUpper(w) {
+			// A capital inside a sentence marks a proper noun; so does an apostrophe,
+			// which Turkish puts only after one ("Trabzon'daki"), even at the start.
+			if startsUpper(w) && (i > 0 || base(w) != w) {
 				s.proper[lowerTR(base(w))] = true
 			}
 		}
@@ -227,15 +230,15 @@ func base(w string) string {
 func lowerTR(s string) string { return strings.ToLowerSpecial(unicode.TurkishCase, s) }
 func upperTR(s string) string { return strings.ToUpperSpecial(unicode.TurkishCase, s) }
 
-// excerpt is up to 12 runes either side of byte i, on one line, with the mask shown as
-// "{…}".
+// excerpt is up to 12 runes before byte i and 30 from it, on one line, with the
+// mask shown as "{…}".
 func excerpt(s string, i int) string {
 	before, after := []rune(s[:i]), []rune(s[i:])
 	if len(before) > 12 {
 		before = before[len(before)-12:]
 	}
-	if len(after) > 14 {
-		after = after[:14]
+	if len(after) > 30 {
+		after = after[:30]
 	}
 	out := strings.ReplaceAll(string(before)+string(after), mask, "{…}")
 	return strings.Join(strings.Fields(out), " ")

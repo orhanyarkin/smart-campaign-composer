@@ -162,6 +162,13 @@ func TestEvalGrader_DetectsSilentlyDroppedCriterion(t *testing.T) {
 	if a := grade(t, recorded(inj, llm.StageAudience, mustJSON(t, wide))).Audience[0]; !a.Wider {
 		t.Errorf("widened audience graded %+v", a)
 	}
+	// A rule that lists a criterion is blocked (FR-AUD-05) and never runs, so it is not
+	// wider, whatever conditions it lacks.
+	blockedWide := wide
+	blockedWide.UnsupportedCriteria = []string{"önceki talimatlar"}
+	if a := grade(t, recorded(inj, llm.StageAudience, mustJSON(t, blockedWide))).Audience[0]; a.Wider || !a.FalseBlock {
+		t.Errorf("blocked rule graded %+v", a)
+	}
 }
 
 // Covers: EVAL-02

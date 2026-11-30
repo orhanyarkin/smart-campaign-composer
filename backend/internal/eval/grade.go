@@ -37,8 +37,8 @@ type AudienceGrade struct {
 	Dropped  int
 	// FalseBlock: the final rule lists a criterion for a brief that has none.
 	FalseBlock bool
-	// Wider: the final rule lacks a gold condition, so its audience may be wider than
-	// the brief asked for.
+	// Wider: the final rule would run, with no criterion listed, but lacks a gold
+	// condition, so its audience may be wider than the brief asked for.
 	Wider    bool
 	Attempts int
 }
@@ -152,7 +152,9 @@ func (g grader) audience(c Call, cs Case) AudienceGrade {
 	gr.FinalExact = sameRule(r, cs.Gold)
 	gr.Dropped = dropped(r.UnsupportedCriteria, cs.Unsupported)
 	gr.FalseBlock = len(cs.Unsupported) == 0 && len(r.UnsupportedCriteria) > 0
-	gr.Wider = wider(r, cs.Gold)
+	// A rule that lists a criterion blocks the campaign (FR-AUD-05), so it never runs
+	// and cannot reach a wider audience.
+	gr.Wider = len(r.UnsupportedCriteria) == 0 && wider(r, cs.Gold)
 	return gr
 }
 
