@@ -7,7 +7,8 @@ the budget rules in D-09 come from the planning session (`ai-sessions/02-plan`).
 D-15 come from slice 0 (`ai-sessions/03-skeleton`), and its follow-up session
 (`ai-sessions/03b-skeleton`) changed D-13, added to D-11 and D-15, and added D-16. D-17
 and D-18 come from the work before slice 1 in `ai-sessions/04-audience`. D-19 comes from
-slice 2 (`ai-sessions/05-content`, built in `05b-content`).
+slice 2 (`ai-sessions/05-content`, built in `05b-content`). D-20 and D-21 come from the
+work after slice 2 in `ai-sessions/05c-marketer-ux`, which also changed D-11.
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -42,6 +43,8 @@ slice 2 (`ai-sessions/05-content`, built in `05b-content`).
 | D-17 | CI: each command runs once, Go caches in lint and test, Trivy in its own job, readme-smoke stays cold | accepted |
 | D-18 | Every change goes through a pull request that the user merges | accepted |
 | D-19 | Generated copy: GSM-7 characters in SMS, no circumflex in email (rule A) | accepted |
+| D-20 | Screens are reviewed from the marketer's side, by an agent of their own | accepted |
+| D-21 | Every content problem carries a code; the model and the marketer get their own text | accepted |
 
 ---
 
@@ -1395,3 +1398,69 @@ slice 2 (`ai-sessions/05-content`, built in `05b-content`).
   - A marketer's edit may bring the circumflex back; the SMS part line then shows the
     price.
 - **Spec:** FR-CNT-17, FR-CNT-10, FR-CNT-11, EVAL-02, S-09.
+
+## D-20 Screens are reviewed from the marketer's side, by an agent of their own
+- **Status:** accepted, 2026-11-30. After slice 2 (`ai-sessions/05c-marketer-ux`), the
+  user's request; the choice of a separate agent was left to Claude and accepted.
+- **Context:**
+  - The user and a non-technical tester looked at the S1 and S2 screens. They worked,
+    but read like a debug screen: encoding names, attempt counters, repair notes written
+    for the model, unfinished sentences, a counter that said "152 / 160" for an SMS
+    sent as two parts.
+  - The slice-reviewer (D-14) reads the diff and the SPEC. Nothing looked at the screens
+    as the person who uses them, and the agent that built them judged its own work.
+- **Options considered:**
+  - Widen the slice-reviewer's prompt to screens. *(raised, not chosen)*
+  - A separate, read-only agent for screens. **(chosen)**
+- **Decision:**
+  - `.claude/agents/ux-reviewer.md`, with only Read, Grep and Glob (TOOL-11).
+  - It gets screenshots of every state in both widths and themes, and a manifest that
+    says how each state was reached. It does not read the code or the diff: it judges
+    what the marketer sees, against CASE, SPEC §4.1 and the ui-taste skill. A finding
+    the skill has no rule for says so, and the skill grows from it.
+  - It runs when a slice or a pull request changes a screen, before the
+    slice-reviewer; its findings and their outcomes go on the pull request (PLAN §2).
+- **Why:**
+  - Its input, rubric and severity scale differ from the slice-reviewer's, and screens
+    would crowd out the context the diff needs.
+  - Not reading the code is the point: an agent that knows why the screen is so
+    excuses it.
+  - The first run, on the old screens and without the user's list, found 7 of the
+    user's 10 points and 2 in part, and added real ones: a stale error under a valid
+    brief, the phone's first screen filled by the reference column, a destructive
+    brief edit announced in the quietest text. It missed a 3-4 px baseline offset, so
+    the phone screens are now taken at twice the pixel density.
+- **Cost:** one more agent run per screen change, and one more table on the pull
+  request. It cannot take screenshots, so the main agent chooses the states; the
+  manifest and its "could not check" list make a missing state visible.
+- **Spec:** TOOL-11, TOOL-09, TOOL-08.
+
+## D-21 Every content problem carries a code; the model and the marketer get their own text
+- **Status:** accepted, 2026-11-30. After slice 2 (`ai-sessions/05c-marketer-ux`), the
+  user's choice (option A).
+- **Context:**
+  - A content problem had one text, written as a repair note for the model ("â, î, û
+    yerine a, i, u yazın"). The same text reached the screen on every rejected attempt,
+    in red, and the tester did not understand it; the marketer cannot act on it, since
+    Claude fixes it on the next attempt.
+- **Options considered:**
+  - A: each problem carries a stable code; the screen turns the code into a sentence
+    for the marketer, and the model's repair note stays as it is. **(chosen by the
+    user)**
+  - B: keep one text, and put it behind a closed "notes to Claude" disclosure. *(raised,
+    not chosen)*: the reader who opens it still meets the model's language.
+- **Decision:**
+  - `content.Problem` has `Code` beside `Field` and `Message`; the SSE `invalid` and
+    `failed` events carry it, and so will the 422 of a manual edit in S4. The codes are fixed
+    (`content.Code*`), and a test pins that every problem the validator can give has
+    one.
+  - `Message` stays the repair note, sent back to the model unchanged (FR-CNT-08).
+  - The screen never shows `Message`. It maps the code to a Turkish sentence and falls
+    back to a general one for a code it does not know. A rejected attempt that Claude
+    will repair shows no problem list at all, only that Claude is rewriting; the list
+    shows after the last attempt, when the marketer has to choose what to do.
+- **Why:** two readers need two texts. A code also lets the screen and S3's eval count
+  problems by kind without parsing a sentence.
+- **Cost:** a code and a sentence to add for each new check, in Go and in the web app;
+  an unknown code falls back to the general sentence instead of failing.
+- **Spec:** FR-CNT-09, FR-CNT-11, FR-CNT-08.

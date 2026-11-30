@@ -1631,6 +1631,26 @@ is verified.
 - Code: `.claude/settings.json`, `.claude/hooks/block-push-main.sh`, `CLAUDE.md`,
   `scripts/test/hooks_test.sh`, `scripts/test/claude_settings_test.sh`
 
+**TOOL-11 Independent read-only screen reviewer, from the marketer's side (D-20).**
+- Accept:
+  - `.claude/agents/ux-reviewer.md` lists only Read, Grep and Glob, like TOOL-09's
+    reviewer, so it can neither change a file nor run a command.
+  - It judges screenshots and a manifest of the states they show, never the code or the
+    diff, as the marketer who uses the app (CASE, SPEC §4.1): the point of each screen,
+    language, truth, hierarchy and rhythm, alignment, each width on its own, the
+    states, and the dark theme. A finding the ui-taste skill has no rule for says "no
+    rule yet", so the skill can grow from it.
+  - It reports findings by severity (blocker, major, minor), what works, and what it
+    could not check, such as a state missing from the manifest. It fixes nothing.
+  - It runs whenever a slice or a pull request changes a screen, once the screens are
+    built and screenshotted in both widths and themes, before the slice-reviewer and
+    before the pull request is marked ready. The main agent fixes each finding or
+    records why not, and posts them with their outcome on the pull request (PLAN §2).
+- Tests: `test_ux_reviewer_agent_is_read_only`,
+  `test_ux_reviewer_prompt_judges_screens_for_the_marketer`. Proof:
+  `docs/PLAN.md#ux-reviewer`
+- Code: `.claude/agents/ux-reviewer.md`, `scripts/test/claude_settings_test.sh`
+
 ## 9. Deliverables and evaluation
 **DEL-01 `docker compose up` with seed data and the mock provider.**
 - Tests: e2e `status page shows the seeded users and the mock LLM`. Proof:
@@ -2163,4 +2183,5 @@ https://mevzuat.gov.tr/anasayfa/MevzuatFihristDetayIframe?MevzuatNo=20914&Mevzua
 | Scope note (unfinished items in README) | §2.3, DEL-03 |
 | Bonus CI | DEL-07 |
 | (Beyond CASE) every change through a pull request the user merges | TOOL-10 |
+| (Beyond CASE) screens reviewed from the marketer's side before a pull request is ready | TOOL-11 |
 | Other bonuses | §10 |

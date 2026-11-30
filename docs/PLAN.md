@@ -60,6 +60,11 @@ order the work is done, what each slice closes, and when a slice counts as done.
    (TOOL-09) has reviewed the slice in a fresh context, from a file with the slice's
    diff. Each finding is fixed, or the reason it stays is written down, and all of them
    are posted with their outcome as one comment on the pull request.
+9. When a slice or any other pull request changes a screen: once the screens are built,
+   they are screenshotted in both widths and both themes (ui-taste skill), and the
+   `ux-reviewer` agent (TOOL-11) reviews them with a manifest of the states, before the
+   `slice-reviewer` runs. It judges the screens as the marketer sees them, not the code.
+   Its findings are handled and posted like the slice-reviewer's (item 8).
 
 ## 3. Slices
 
@@ -70,6 +75,7 @@ order the work is done, what each slice closes, and when a slice counts as done.
 | — | Faster CI and the pull-request workflow, before S1 | `04-audience` | TOOL-10 |
 | S1 | Audience and UI foundation | `04-audience` | 20 IDs |
 | S2 | Streamed, validated content | `05-content` | 13 IDs |
+| — | Screens written for the marketer, after S2 | `05c-marketer-ux` | TOOL-11 |
 | S3 | Eval and model choice | `06-eval` | 3 IDs |
 | S4 | Review, edit, approve | `07-approval` | 12 IDs |
 | S5 | Send, happy path | `08-send` | 12 IDs |
@@ -269,6 +275,22 @@ order the work is done, what each slice closes, and when a slice counts as done.
   - The shared vector file passes in both Go and vitest.
 - **Retires:** the most complex AI part: the incremental parser and the validators.
 
+### After S2: screens written for the marketer (`05c-marketer-ux`, branch `marketer-ux`)
+- **Why:** the user and a non-technical tester found the S1 and S2 screens correct but
+  written like a debug screen: encoding names, attempt counters, repair notes meant for
+  the model, a "152 / 160" counter on an SMS that goes out as two parts, unfinished
+  sentences, and sections of equal weight.
+- **Builds:** the writing, hierarchy and alignment rules in the ui-taste skill; the
+  brief, audience and content screens rewritten to them; a code on every content
+  problem, so the screen says it in the marketer's words while the model keeps its
+  repair note (D-21); and the `ux-reviewer` agent (D-20), whose first run on the old screens
+  found most of the user's points without seeing them.
+- **Closes:** TOOL-11. Changes FR-AUD-05 and FR-AUD-11, FR-CNT-09, FR-CNT-10 and
+  FR-CNT-13 (what the screen shows, not what is checked), and D-11 (the phone layout).
+- **Done when:** the after screens, in both widths and themes, are next to the before
+  screens in an artifact, the `ux-reviewer` has reviewed the after screens, and the
+  user has merged the pull request.
+
 ### S3 Eval and model choice (`06-eval`)
 - **Builds:**
   - `cmd/eval` and `internal/eval`: deterministic graders and the 26 cases.
@@ -277,6 +299,13 @@ order the work is done, what each slice closes, and when a slice counts as done.
     gate.
   - Models run cheapest first, and a cap stop saves partial results.
   - The report.
+  - One SMS where the copy allows (the user's decision, 2026-11-30, in the `marketer-ux`
+    pull request): the screen now says "2 SMS olarak gidecek", but the content prompt
+    still budgets the SMS by the 160-character limit only, so Turkish letters often
+    make the worst-case render two parts. S3 steers the prompt towards one part (the
+    single-part budget of FR-CNT-10, without changing the 160-character check) and
+    adds the single-SMS rate to EVAL-02: the share of first-attempt SMS whose
+    worst-case render fits in one part. SPEC EVAL-02 and FR-CNT-03 get the bullets then.
 - **The user runs** (this spends the user's money and needs the key, so Claude does
   not run it):
   - the key goes into `.env`;
