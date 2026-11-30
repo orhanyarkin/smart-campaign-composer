@@ -303,21 +303,32 @@ order the work is done, what each slice closes, and when a slice counts as done.
   - One SMS where the copy allows (the user's decision, 2026-11-30, in the `marketer-ux`
     pull request): the screen now says "2 SMS olarak gidecek", but the content prompt
     still budgets the SMS by the 160-character limit only, so Turkish letters often
-    make the worst-case render two parts. S3 steers the prompt towards one part (the
-    single-part budget of FR-CNT-10, without changing the 160-character check) and
-    adds the single-SMS rate to EVAL-02: the share of first-attempt SMS whose
-    worst-case render fits in one part. SPEC EVAL-02 and FR-CNT-03 get the bullets then.
+    make the worst-case render two parts.
+    - Changed at the start of S3 (`06-eval`, the user's decision): measure first, then
+      decide. A `one-part` form of the content prompt gives the single-part budget
+      (FR-CNT-03) beside the current form, and the sample run measures both with the
+      single-SMS rate (EVAL-02). The user picks the form the app ships before phase 1.
+  - The circumflex rate per field and a closed list of Turkish spelling checks, such as
+    a capital letter after the comma that follows the name (EVAL-02, the user's
+    request). They are measured only; the validator does not change.
+  - Every run writes its raw record, its report and a ledger row with its cost, so
+    every dollar is accounted for and a run can be graded again for free.
+  - The readme-commands `needs_real_key` minor (S0 review), with the README eval block
+    as its fixture.
 - **The user runs** (this spends the user's money and needs the key, so Claude does
-  not run it):
-  - the key goes into `.env`;
-  - then `! make eval YES=1` (phase 1);
-  - then phase 2 for each call's winner.
-  - The total budget is $10, with a $5 cap per run.
+  not run it; Claude prepares each command and its estimate):
+  - the key of the project's own workspace goes into `.env`;
+  - the sample run, then the decisions it settles (prompt form, A-41 latency
+    thresholds, phase 1's cap);
+  - phase 1 with the chosen prompt form;
+  - then phase 2 for each call's winner, that call only.
+  - The budget is $110 of credit with a $20 monthly limit; the caps per run add up to
+    $16 (A-42). Real time, not batches (D-22).
 - **Closes:** EVAL-01, EVAL-02, EVAL-03.
 - **Done when:**
-  - `eval/results/<date>.md` is committed.
-  - D-09 is updated: the table, the numbers, a link to the results file, and the status
-    set to accepted.
+  - `eval/results/` holds every run's record, report and ledger row, committed.
+  - D-09 is updated: the table, the numbers, a link to the phase 1 and phase 2
+    reports, and the status set to accepted.
   - `.env.example` and the config defaults match, and
     `TestConfig_DefaultModelsMatchDecisionsRecord` passes.
   - If no model passes the gates:
@@ -482,7 +493,8 @@ Cut first at the top:
 
 ## 5. What the user does
 - Export each session to `ai-sessions/NN-<name>`. Claude cannot export a session.
-- Before S3, put the API key in `.env` and run `make eval YES=1` (phase 1, then phase 2).
+- In S3, put the API key in `.env` and run the eval commands Claude prepares: the
+  sample, then phase 1, then phase 2.
 - Decide each checkpoint: S-16 after S0, and any cut from §4.
 - Merge every pull request. Claude commits on the work branch, pushes it and opens the
   pull request, but never merges and never pushes to `main` (D-18).

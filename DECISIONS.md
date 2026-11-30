@@ -8,7 +8,8 @@ D-15 come from slice 0 (`ai-sessions/03-skeleton`), and its follow-up session
 (`ai-sessions/03b-skeleton`) changed D-13, added to D-11 and D-15, and added D-16. D-17
 and D-18 come from the work before slice 1 in `ai-sessions/04-audience`. D-19 comes from
 slice 2 (`ai-sessions/05-content`, built in `05b-content`). D-20 and D-21 come from the
-work after slice 2 in `ai-sessions/05c-marketer-ux`, which also changed D-11.
+work after slice 2 in `ai-sessions/05c-marketer-ux`, which also changed D-11. D-22 and
+the sample run and budget in D-09 come from slice 3 (`ai-sessions/06-eval`).
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -45,6 +46,7 @@ work after slice 2 in `ai-sessions/05c-marketer-ux`, which also changed D-11.
 | D-19 | Generated copy: GSM-7 characters in SMS, no circumflex in email (rule A) | accepted |
 | D-20 | Screens are reviewed from the marketer's side, by an agent of their own | accepted |
 | D-21 | Every content problem carries a code; the model and the marketer get their own text | accepted |
+| D-22 | The eval runs in real time, not through the Message Batches API | accepted |
 
 ---
 
@@ -490,6 +492,18 @@ work after slice 2 in `ai-sessions/05c-marketer-ux`, which also changed D-11.
       call using all repair attempts). The start check uses the expected cost and the
       mid-run cap is the hard limit, because a worst-case gate would block phase 1
       (about $10.5 against a $5 cap).
+  - Before phase 1 (`ai-sessions/06-eval`, 2026-11-30, the user's decisions):
+    - A sample run comes first: Haiku on all cases, Sonnet and Opus on one case per
+      category, each with both forms of the content prompt (FR-CNT-03). It checks the
+      tool against the real API for under a dollar and measures the thinking tokens,
+      which drive the cost.
+    - Its numbers settle three things before phase 1: whether the content prompt steers
+      the SMS into one part (the user decides from the single-SMS rate, EVAL-02), the
+      A-41 latency thresholds, and phase 1's cap. So phase 1 picks the model on the
+      prompt the app will ship, against a bar set before its own results.
+    - The budget became $110 of credit in a workspace of its own, with a $20 monthly
+      limit; each run has its own cap, and the caps add up to $16 (A-42).
+    - Real time, not the Message Batches API (D-22).
 - **Decision:**
   - Each call reads `LLM_AUDIENCE_MODEL`, `LLM_AUDIENCE_EFFORT`, `LLM_CONTENT_MODEL` and
     `LLM_CONTENT_EFFORT`.
@@ -516,12 +530,12 @@ work after slice 2 in `ai-sessions/05c-marketer-ux`, which also changed D-11.
 - **Cost:**
   - Opus 5.5 is the most expensive of the three per token (§13).
   - The defaults stay unmeasured until the eval runs.
-  - The worst-case eval spend is about $8 of the $10 budget. With `REPEAT=1`, p95
-    latency is noisy (A-42).
+  - The planned eval spend is about $6.5 (sample, phase 1, phase 2), with caps adding up
+    to $16 of the $20 monthly limit (A-42). With `REPEAT=1`, p95 latency is noisy.
 - **How this entry is updated:**
   - After phase 1 and phase 2, replace the table with the chosen values.
   - Add each call's numbers (gates, p95 latency, cost per campaign) and a link to
-    `eval/results/<date>.md`.
+    the phase 1 and phase 2 reports in `eval/results/`.
   - In the same change, update `.env.example` and the config defaults, and set the status
     to accepted.
   - `TestConfig_DefaultModelsMatchDecisionsRecord` parses the table above and fails when
@@ -1475,3 +1489,37 @@ work after slice 2 in `ai-sessions/05c-marketer-ux`, which also changed D-11.
 - **Cost:** a code and a sentence to add for each new check, in Go and in the web app;
   an unknown code falls back to the general sentence instead of failing.
 - **Spec:** FR-CNT-09, FR-CNT-11, FR-CNT-08.
+
+## D-22 The eval runs in real time, not through the Message Batches API
+- **Status:** accepted, 2026-11-30. Slice 3 (`ai-sessions/06-eval`), the user's
+  decision on the agent's recommendation.
+- **Context:**
+  - The user asked whether the Message Batches API, at half the price, suits the eval,
+    since the eval is not urgent.
+  - The planned spend is about $6.5 (A-42), so batches would save about $3.
+  - What batches do (SPEC §13): no streaming; most batches end within an hour, but
+    results may take up to 24 hours; cache hits are best effort; and a batch "might go
+    slightly over the spend limit" of the workspace.
+- **Options considered:**
+  - A: every eval call through batches. *(raised, not chosen)*
+  - B: accuracy through batches, latency from a smaller real-time run. *(raised, not
+    chosen)*
+  - C: every call in real time, through the app's own adapter. **(chosen)**
+- **Decision:** C. `make eval` calls the Messages API one call at a time, with the
+  content call streamed, as the app does.
+- **Why:**
+  - A-41 picks a model by latency as well as accuracy, in both phases: audience p95
+    and the content call's time to the first delta. A batch gives no per-request
+    latency and cannot stream, so A would need a real-time run anyway, which is B.
+  - The app streams the content call through our own incremental parser (FR-CNT-09).
+    A batch would measure a different path from the one the app runs.
+  - The repair loop is sequential: attempt 2 needs attempt 1's validation. In a batch,
+    each repair round is another batch, and another wait of up to hours.
+  - The cap stops a real-time run within one attempt (EVAL-01). A submitted batch
+    cannot be stopped at a dollar amount, and may go over the workspace limit.
+  - The saving is about $3 against a $20 monthly limit.
+- **Cost:**
+  - Full price for every call.
+  - A later accuracy-only rerun with `REPEAT=3` could use batches at half the price.
+    It is not planned.
+- **Spec:** EVAL-01, A-42, A-41.
