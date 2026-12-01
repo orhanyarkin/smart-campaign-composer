@@ -68,7 +68,9 @@ func run(args []string) int {
 	}
 
 	clk := clock.System{}
+	m := obs.NewMetrics()
 	s := &sender.Sender{
+		Metrics:  sender.NewMetrics(m.Registry),
 		DB:       pool,
 		Queue:    &queue.Postgres{DB: pool, Clock: clk, Lease: queue.DefaultLease},
 		Provider: provider.NewHTTP(cfg.Send.ProviderURL, cfg.Send.ProviderTimeout, len(sender.Channels)*sender.InFlight, clk),
@@ -82,7 +84,7 @@ func run(args []string) int {
 	var sending sync.WaitGroup
 	sending.Go(func() { s.Run(ctx) })
 
-	srv := httpapi.NewServer(cfg.WorkerAddr, newHandler(logger, pool, ms, clk), logger)
+	srv := httpapi.NewServer(cfg.WorkerAddr, newHandler(logger, pool, ms, clk, m), logger)
 	logger.Info("listening", "addr", cfg.WorkerAddr)
 	code := 0
 	if err := httpapi.Serve(ctx, srv); err != nil {
@@ -102,9 +104,9 @@ func seed() uint64 {
 	return binary.LittleEndian.Uint64(b[:])
 }
 
-// newHandler serves only the shared health and metrics endpoints.
-func newHandler(logger *slog.Logger, pool *pgxpool.Pool, ms []migrate.Migration, clk clock.Clock) http.Handler {
-	m := obs.NewMetrics()
+// newHandler serves only the shared health and metrics endpoints; m carries the send
+// series too (FR-OBS-02).
+func newHandler(logger *slog.Logger, pool *pgxpool.Pool, ms []migrate.Migration, clk clock.Clock, m *obs.Metrics) http.Handler {
 	mux := http.NewServeMux()
 	obs.Register(mux, logger, m, store.ReadinessChecks(pool, ms)...)
 	return httpapi.Wrap(mux, logger, m, clk)

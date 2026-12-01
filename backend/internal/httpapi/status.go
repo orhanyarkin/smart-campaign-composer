@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/store"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/store/migrate"
 )
 
@@ -17,6 +18,8 @@ type Status struct {
 	Ping        func(ctx context.Context) error
 	Migrations  func(ctx context.Context) error // nil when current; wraps migrate.ErrPending when pending
 	SeededUsers func(ctx context.Context) (int, error)
+	// Worker reads the worker's heartbeat (FR-OBS-01, A-23).
+	Worker      func(ctx context.Context) (store.Worker, error)
 	LLMProvider string
 }
 
@@ -29,6 +32,9 @@ type StatusBody struct {
 	Migrations  string `json:"migrations"`   // current | pending | unknown
 	SeededUsers int    `json:"seeded_users"` // 0 until the migrations are current and the seed ran
 	LLMProvider string `json:"llm_provider"`
+	// Worker is the send loop's heartbeat; null until the migrations are current. A
+	// stale heartbeat does not fail the report: the api itself is up.
+	Worker *store.Worker `json:"worker"`
 }
 
 const statusTimeout = 2 * time.Second
@@ -59,6 +65,11 @@ func RegisterStatus(mux *http.ServeMux, logger *slog.Logger, s Status) {
 				logger.WarnContext(ctx, "status: counting the seeded users", "request_id", RequestID(ctx), "error", err)
 			}
 			body.SeededUsers = n
+			if w, err := s.Worker(ctx); err != nil {
+				logger.WarnContext(ctx, "status: reading the worker's heartbeat", "request_id", RequestID(ctx), "error", err)
+			} else {
+				body.Worker = &w
+			}
 		}
 		status := http.StatusOK
 		if body.Database != "ok" || body.Migrations != "current" {

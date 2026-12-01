@@ -9,13 +9,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/clock"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/httpapi"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/obs"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/sender"
 )
 
 func get(t *testing.T, h http.Handler, target string) *httptest.ResponseRecorder {
@@ -60,11 +63,19 @@ func TestHealthz_OKWithoutDependencies(t *testing.T) {
 	}
 }
 
-// metricsAfter serves the given requests through the shared middleware, then returns
-// the /metrics text.
-func metricsAfter(t *testing.T, targets ...string) string {
+// The series each process registers beside the HTTP series, as cmd/api and cmd/worker
+// do; their process tests check that wiring.
+var (
+	apiSeries    = func(m *obs.Metrics) { llm.NewMetrics(m.Registry) }
+	workerSeries = func(m *obs.Metrics) { sender.NewMetrics(m.Registry) }
+)
+
+// metricsAfter serves the given requests through the shared middleware of a process
+// whose own series register adds, then returns the /metrics text.
+func metricsAfter(t *testing.T, register func(*obs.Metrics), targets ...string) string {
 	t.Helper()
 	m := obs.NewMetrics()
+	register(m)
 	mux := http.NewServeMux()
 	logger := slog.New(slog.DiscardHandler)
 	obs.Register(mux, logger, m)
@@ -82,24 +93,85 @@ func metricsAfter(t *testing.T, targets ...string) string {
 	return string(body)
 }
 
-// requiredSeries grows with each slice; slice 7 completes the FR-OBS-02 list.
+// requiredSeries is the FR-OBS-02 list, served by the api and the worker together.
 var requiredSeries = []string{
+	"scc_llm_attempts_total",
+	"scc_llm_request_duration_seconds",
+	"scc_deliveries_total",
+	"scc_provider_requests_total",
+	"scc_provider_request_duration_seconds",
+	"scc_queue_depth",
+	"scc_channel_paused",
 	"scc_http_requests_total",
 }
 
 // Covers: FR-OBS-02
+// Every series is listed with samples before anything happened, so a scrape before the
+// first send or LLM call already shows it.
 func TestMetrics_ExposesRequiredSeries(t *testing.T) {
-	text := metricsAfter(t, "/healthz")
+	text := metricsAfter(t, apiSeries, "/healthz") + metricsAfter(t, workerSeries, "/healthz")
 	for _, name := range requiredSeries {
 		if !strings.Contains(text, "# TYPE "+name+" ") {
 			t.Errorf("/metrics does not expose %s", name)
 		}
+		sample := regexp.MustCompile(`(?m)^` + name + `(_bucket|_count|_sum)?[{ ]`)
+		if !sample.MatchString(text) {
+			t.Errorf("/metrics lists %s with no sample", name)
+		}
 	}
+	// A labelled series shows each value of its set at zero from the start.
+	for _, line := range []string{
+		`scc_deliveries_total{channel="sms",status="skipped_no_consent"} 0`,
+		`scc_provider_requests_total{channel="email",result="rate_limited"} 0`,
+		`scc_channel_paused{channel="email"} 0`,
+		`scc_queue_depth{channel="sms"} 0`,
+	} {
+		if !strings.Contains(text, line+"\n") {
+			t.Errorf("/metrics does not start with %s", line)
+		}
+	}
+}
+
+// fixedLabels are the label values the send and LLM series may carry (FR-OBS-02); the
+// HTTP series' route and code are checked apart. "le" is a histogram's bucket bound.
+var fixedLabels = map[string][]string{
+	"channel": {"sms", "email"},
+	"status":  {"accepted", "failed", "failed_validation", "skipped_no_consent", "unknown"},
+	"result":  {"accepted", "permanent", "retryable", "rate_limited", "unknown"},
+	"stage":   {"audience", "content"},
+	"outcome": {"valid", "invalid", "refused", "error", "canceled"},
+	"reason": {
+		"none", "invalid_json", "schema_violation", "rule_violation", "max_tokens",
+		"unexpected_stop", "refusal", "timeout", "unavailable", "request_rejected", "canceled",
+	},
 }
 
 // Covers: FR-OBS-02
 func TestMetrics_LabelsComeFromFixedSets(t *testing.T) {
-	text := metricsAfter(t,
+	// The send and LLM series: no campaign, user or free-text label.
+	sample := regexp.MustCompile(`(?m)^(scc_\w+)\{([^}]*)\} `)
+	pair := regexp.MustCompile(`(\w+)="([^"]*)"`)
+	for _, m := range sample.FindAllStringSubmatch(metricsAfter(t, apiSeries)+metricsAfter(t, workerSeries), -1) {
+		if m[1] == "scc_http_requests_total" {
+			continue
+		}
+		for _, kv := range pair.FindAllStringSubmatch(m[2], -1) {
+			key, value := kv[1], kv[2]
+			if key == "le" {
+				continue
+			}
+			allowed, ok := fixedLabels[key]
+			if !ok {
+				t.Errorf("%s has a label %q outside the fixed sets", m[1], key)
+				continue
+			}
+			if !slices.Contains(allowed, value) {
+				t.Errorf("%s{%s=%q}: the value is not in its fixed set", m[1], key, value)
+			}
+		}
+	}
+
+	text := metricsAfter(t, apiSeries,
 		"/api/campaigns/0b9c6c1e-1111-4222-8333-444455556666",
 		"/r/Ab3dE9xQ?url=https://evil.example",
 		"/unsubscribe/jane@example.com",

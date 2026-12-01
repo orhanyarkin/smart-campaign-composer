@@ -89,8 +89,12 @@ func (s *Sender) prepare(ctx context.Context, job queue.Job) (attempt, error) {
 	a.wasUnknown = a.wasUnknown && stored != nil
 	end := func(status, reason string) (attempt, error) {
 		a.done = true
-		if _, err := s.DB.Exec(ctx, endSQL, job.ID, job.Lease, status, reason, now); err != nil {
+		tag, err := s.DB.Exec(ctx, endSQL, job.ID, job.Lease, status, reason, now)
+		if err != nil {
 			return a, fmt.Errorf("ending delivery %d: %w", job.ID, err)
+		}
+		if tag.RowsAffected() == 1 {
+			s.Metrics.ended(job.Channel, status)
 		}
 		return a, nil
 	}

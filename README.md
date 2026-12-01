@@ -165,7 +165,13 @@ docker compose down
 
 The UI is on `127.0.0.1:8080`, the api on `8081`, the worker on `8082` and the mock
 provider on `8090`; the last three serve `/healthz`, `/readyz` and `/metrics`. Postgres
-is not published to the host.
+is not published to the host. Every process counts its HTTP requests
+(`scc_http_requests_total`); the api's `/metrics` adds the LLM calls
+(`scc_llm_attempts_total`, `scc_llm_request_duration_seconds`), and the worker's the send:
+`scc_deliveries_total` (each delivery's end), `scc_provider_requests_total` and
+`scc_provider_request_duration_seconds` (each provider call and what its answer meant),
+`scc_queue_depth` and `scc_channel_paused` (FR-OBS-02). Labels come from fixed sets
+(channel, state, answer class, route pattern), never a campaign, a user or a path.
 
 **The database password is for local development only** (D-12). Compose defaults
 `POSTGRES_PASSWORD` to `scc-local-dev-only`, and the app refuses to start with that
@@ -377,7 +383,6 @@ Every requirement that is still open, with the slice planned to close it
 this list, and each slice removes its own IDs when it closes them.
 
 - FR-OBS-01 (planned: S7)
-- FR-OBS-02 (planned: S7)
 - NFR-A11Y-01 (planned: S7)
 - NFR-OPS-04 (planned: S7)
 - TOOL-05 (planned: S7)

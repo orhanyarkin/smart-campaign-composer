@@ -45,6 +45,10 @@ type Sender struct {
 	// OnDispatch, if set, is told of every message the limiter let go, with the time it
 	// booked: the dispatch log of FR-SND-02.
 	OnDispatch func(channel string, at time.Time)
+	// Metrics, if set, records the send series (FR-OBS-02).
+	Metrics *Metrics
+	// Heartbeat is how often the loop writes its heartbeat; zero means HeartbeatEvery.
+	Heartbeat time.Duration
 
 	limiters map[string]*Limiter
 }
@@ -80,6 +84,7 @@ func (s *Sender) Run(ctx context.Context) {
 		dispatchers.Go(func() { s.dispatch(ctx, ch, &inFlight) })
 	}
 	dispatchers.Go(func() { s.sweep(ctx) })
+	dispatchers.Go(func() { s.heartbeat(ctx) })
 	dispatchers.Wait()
 
 	done := make(chan struct{})
@@ -108,11 +113,13 @@ func (s *Sender) dispatch(ctx context.Context, ch string, inFlight *sync.WaitGro
 		if until := lim.PausedUntil(); until.After(now) {
 			// A 429 paused the channel (FR-SND-07): nothing is claimed, and what was
 			// claimed goes back; it was never sent, so no attempt was counted.
+			s.Metrics.pause(ch, true)
 			s.release(ctx, claimed)
 			claimed = nil
 			sleep(ctx, until.Sub(now))
 			continue
 		}
+		s.Metrics.pause(ch, false)
 		if len(claimed) == 0 {
 			// About one second of work, and no more than the free call slots (D-24).
 			n := min(s.Rate, cap(slots)-len(slots))
@@ -210,15 +217,19 @@ func (s *Sender) process(ctx context.Context, ch string, job queue.Job) {
 	}
 	log = log.With("attempt", p.tries)
 
+	start := s.Clock.Now()
 	a := s.Provider.Send(ctx, ch, job.Key, p.payload)
 	now := s.Clock.Now()
 	class := Classify(a)
+	s.Metrics.called(ch, class, now.Sub(start))
 	// An outcome that is unknown stays unknown until an answer settles it: a 2xx or a 4xx
 	// does, a 5xx or a 429 does not (the message of the earlier attempt may have gone).
 	unknown := p.wasUnknown || class == Unknown
 	switch class {
 	case Accepted:
-		s.write(ctx, log, s.Queue.Accept(ctx, job, a.MessageID))
+		if s.write(ctx, log, s.Queue.Accept(ctx, job, a.MessageID)) {
+			s.Metrics.ended(ch, statusAccepted)
+		}
 	case Permanent:
 		s.end(ctx, log, job, queue.StatusFailed, Reason(a))
 	case RateLimited:
@@ -260,15 +271,19 @@ func (s *Sender) lastStatus(unknown bool) string {
 
 func (s *Sender) end(ctx context.Context, log *slog.Logger, job queue.Job, status, reason string) {
 	log.InfoContext(ctx, "delivery ended", "status", status, "reason", reason)
-	s.write(ctx, log, s.Queue.Fail(ctx, job, status, reason))
+	if s.write(ctx, log, s.Queue.Fail(ctx, job, status, reason)) {
+		s.Metrics.ended(job.Channel, status)
+	}
 }
 
 // write logs a failed write; the lease then runs out and the delivery is claimed again,
-// and the key keeps a repeat from delivering twice.
-func (s *Sender) write(ctx context.Context, log *slog.Logger, err error) {
+// and the key keeps a repeat from delivering twice. It reports whether the write held.
+func (s *Sender) write(ctx context.Context, log *slog.Logger, err error) bool {
 	if err != nil {
 		log.WarnContext(ctx, "recording the attempt failed", "error", err)
+		return false
 	}
+	return true
 }
 
 // sleep waits d or until ctx ends.

@@ -1540,7 +1540,8 @@ attempts.**
   - The worker serves the delivery, provider, queue and pause series, the api the LLM
     series, and both the HTTP series. A labelled series shows every value of its fixed
     set from the start, at zero, so a scrape before the first send already lists it.
-- Tests: `TestMetrics_ExposesRequiredSeries`, `TestMetrics_LabelsComeFromFixedSets`
+- Tests: `TestMetrics_ExposesRequiredSeries`, `TestMetrics_LabelsComeFromFixedSets`,
+  `TestSend_RecordsDeliveriesAndProviderCallsInMetrics` (integration)
 - Code: `internal/obs`, `internal/sender/metrics.go`, `internal/llm/metrics.go`,
   `cmd/api`, `cmd/worker`
 

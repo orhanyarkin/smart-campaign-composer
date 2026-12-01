@@ -26,6 +26,9 @@ type API struct {
 	Audience  *Audience
 	Content   *Content
 	Approvals *Approvals
+	// StreamPoll is how often the dashboard's stream reads the send's state; zero
+	// means DefaultStreamPoll (A-22).
+	StreamPoll time.Duration
 }
 
 // maxBodyBytes bounds a request body. A brief is at most 2000 runes, 8 KB in UTF-8.
@@ -44,6 +47,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/campaigns/{id}/approve", a.approve)
 	mux.HandleFunc("GET /api/campaigns/{id}/approval", a.showApproval)
 	mux.HandleFunc("GET /api/campaigns/{id}/stats", a.stats)
+	mux.HandleFunc("GET /api/campaigns/{id}/events", a.events)
 	mux.HandleFunc("GET /api/segment/catalog", a.catalog)
 	// The links in the messages (FR-CNT-15, FR-CNT-16): pages for a recipient, not JSON.
 	mux.HandleFunc("GET /r/{code}", a.shortLink)
