@@ -25,6 +25,7 @@ function channel(
 function stats(s: Partial<SendStats> & Pick<SendStats, 'status' | 'channels'>): SendStats {
   return {
     zone: 'Europe/Istanbul',
+    now: new Date().toISOString(),
     approved_at: APPROVED,
     last_sent_at: null,
     completed_at: null,
@@ -168,9 +169,13 @@ it('SendProgress shows the outcome per channel and the SMS that went out', async
     'SMS: onaylanan 246 kişiden 240 kişiye 251 SMS gönderildi, 6 kişiye gönderilmedi.',
     'E-posta: onaylanan 286 kişinin hepsine gönderildi.',
   ])
-  expect(text).toContain('Bazı alıcıların adıyla mesaj birden fazla SMS olarak gitti.')
+  expect(text).toContain(
+    'Bazı alıcıların adındaki harfler yüzünden mesaj birden fazla SMS olarak gitti.',
+  )
   // What did not go out: each way apart, quieter, with its reason.
-  expect(text).toContain('Gönderilmeyenler, nedenleriyle; bu kişilere yeniden gönderilmez.')
+  expect(text).toContain(
+    'Gönderilmeyen kişiler ve nedenleri aşağıda; bu kişilere yeniden gönderilmez.',
+  )
   const rows = wrapper.findAll('.ui-figure').map((r) => r.text())
   expect(rows).toHaveLength(3)
   expect(rows[0]).toContain('SMS gönderilemedi')
@@ -241,4 +246,35 @@ it('SendProgress says the send goes on when its state cannot be fetched', async 
   expect(wrapper.text()).toContain('son bilgi 8 sn önce')
   expect(wrapper.text()).toContain('Gönderim bundan etkilenmez; durum gelince burada görünür.')
   expect(wrapper.text()).toContain('Son bilgiye göre SMS 246 kişiden 200 kişiye gönderilmişti.')
+})
+
+// Covers: FR-SND-09
+// Messages wait and none has gone out for a minute: the status says so, in the warning
+// tone, counted on the server's clock, so a browser whose clock runs 10 minutes ahead
+// does not call a healthy send stalled (the ux-reviewer's U18, the user's decision).
+it('SendProgress says when the send has stalled', async () => {
+  // The browser is at 07:58:12Z; the server at 07:48:12Z.
+  const server = '2026-12-01T07:48:12Z'
+  const sending = (lastSent: string) =>
+    stats({
+      status: 'sending',
+      now: server,
+      last_sent_at: lastSent,
+      channels: [
+        channel({ channel: 'sms', frozen: 246, queued: 46, accepted: 200, sms_sent: 200 }),
+      ],
+    })
+  serve(sending('2026-12-01T07:48:00Z'), sending('2026-12-01T07:44:12Z'))
+  const wrapper = render()
+  await flushPromises()
+  expect(wrapper.get('[aria-live="polite"]').text()).toBe('Gönderiliyor')
+  expect(wrapper.text()).toContain('son gönderim 12 sn önce')
+
+  await vi.advanceTimersByTimeAsync(2000)
+  await flushPromises()
+  expect(wrapper.find('.ui-status--warning').text()).toBe('Bekliyor')
+  expect(wrapper.text()).toContain('son gönderim 4 dk önce')
+  expect(wrapper.text()).toContain(
+    'Bir dakikadan uzun süredir mesaj gitmedi. Sırada bekleyen mesajlar kaybolmaz; gönderim kaldığı yerden sürer.',
+  )
 })

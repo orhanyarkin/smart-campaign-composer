@@ -56,6 +56,7 @@ const tick = setInterval(() => {
   now.value = Date.now()
 }, 1000)
 
+let skew = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 let controller: AbortController | undefined
 let stopped = false
@@ -69,6 +70,8 @@ async function poll() {
     }
     stats.value = next
     fetchedAt.value = Date.now()
+    // The server's clock against the browser's: the send's times are the server's.
+    skew = Date.parse(next.now) - fetchedAt.value
     unreachable.value = false
   } catch (e) {
     if (stopped || (e instanceof DOMException && e.name === 'AbortError')) {
@@ -95,10 +98,14 @@ onBeforeUnmount(() => {
   controller?.abort()
 })
 
-/** Whole seconds since a moment. */
+/**
+ * Whole seconds since a moment: a time the server gave, counted on the server's clock
+ * (so a browser whose clock is off never calls a healthy send stalled), or a moment of
+ * this page.
+ */
 function secondsSince(at: string | number): number {
-  const t = typeof at === 'number' ? at : Date.parse(at)
-  return Math.max(0, Math.floor((now.value - t) / 1000))
+  const elapsed = typeof at === 'number' ? now.value - at : now.value + skew - Date.parse(at)
+  return Math.max(0, Math.floor(elapsed / 1000))
 }
 
 /** "az önce" for the first seconds, then "12 sn önce" (the ux-reviewer's U17). */
@@ -138,7 +145,9 @@ const time = computed(() => {
   if (unreachable.value) {
     return s
       ? `son bilgi ${ago(fetchedAt.value)}`
-      : `${formatElapsed(secondsSince(failingSince.value))} süredir`
+      : secondsSince(failingSince.value) < 5
+        ? 'az önce'
+        : `${formatElapsed(secondsSince(failingSince.value))} süredir`
   }
   if (!s) {
     return ''
@@ -156,8 +165,25 @@ const time = computed(() => {
     return `son gönderim ${ago(s.last_sent_at)}`
   }
   return secondsSince(s.approved_at) < 5
-    ? 'az önce onaylandı'
+    ? 'az önce'
     : `onaydan bu yana ${formatElapsed(secondsSince(s.approved_at))}`
+})
+
+/** How long a send may go without a message out before the screen calls it stalled. */
+const STALL_SECONDS = 60
+
+/**
+ * Messages wait, and none has gone out for a minute: since approval for a send that has
+ * not started, since the last accepted message for one that has (the ux-reviewer's U18
+ * and the user's decision, 2026-12-01). The worker's heartbeat (slice 7) will say why.
+ */
+const stalled = computed(() => {
+  const s = stats.value
+  if (!s || unreachable.value || state.value === 'completed') {
+    return false
+  }
+  const waiting = sum((c) => c.queued + c.retrying + c.sending) > 0
+  return waiting && secondsSince(s.last_sent_at ?? s.approved_at) >= STALL_SECONDS
 })
 
 /** The approved people per channel, from the approval: "SMS 246 kişiye, e-posta 286 kişiye". */
@@ -269,7 +295,7 @@ const lastKnown = computed(
 
 const completedNote = computed(() =>
   moreSMS.value
-    ? `${accepted} Bazı alıcıların adıyla mesaj birden fazla SMS olarak gitti.`
+    ? `${accepted} Bazı alıcıların adındaki harfler yüzünden mesaj birden fazla SMS olarak gitti.`
     : accepted,
 )
 
@@ -318,6 +344,7 @@ function pieces(line: string): { text: string; keep: boolean }[] {
             <UiStatus v-else-if="state === 'completed'" :tone="mostlyFailed ? 'warning' : 'success'"
               >Tamamlandı</UiStatus
             >
+            <UiStatus v-else-if="stalled" tone="warning">Bekliyor</UiStatus>
             <UiStatus v-else-if="state === 'sending'" tone="info">Gönderiliyor</UiStatus>
             <UiStatus v-else tone="info">Sırada</UiStatus>
           </span>
@@ -339,7 +366,15 @@ function pieces(line: string): { text: string; keep: boolean }[] {
             >
           </p>
         </template>
-        <template v-else-if="state === 'queued'">
+        <p v-if="stalled" class="t-body send-progress-line">
+          {{
+            state === 'queued'
+              ? 'Bir dakikadan uzun süredir gönderim başlamadı.'
+              : 'Bir dakikadan uzun süredir mesaj gitmedi.'
+          }}
+          Sırada bekleyen mesajlar kaybolmaz; gönderim kaldığı yerden sürer.
+        </p>
+        <template v-if="state === 'queued'">
           <p class="t-body t-num send-progress-line">
             <span
               v-for="(p, i) in pieces(
@@ -384,7 +419,7 @@ function pieces(line: string): { text: string; keep: boolean }[] {
 
       <div v-if="state === 'completed' && notSent.length > 0" class="send-progress-rest">
         <p class="t-body send-progress-line">
-          Gönderilmeyenler, nedenleriyle; bu kişilere yeniden gönderilmez.
+          Gönderilmeyen kişiler ve nedenleri aşağıda; bu kişilere yeniden gönderilmez.
         </p>
         <dl class="send-progress-rows">
           <UiFigure

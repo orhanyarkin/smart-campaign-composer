@@ -117,9 +117,11 @@ signs the email (D-25). The "Gönderim" step follows the send, asking every 2 s:
 of progress while it sends, with how long since a message last went out, so a stall
 shows; then one line per channel ("SMS: onaylanan 246 kişiden 240 kişiye 251 SMS
 gönderildi, 6 kişiye gönderilmedi."), and each way a message did not go out, with its
-reason. "Gönderildi" means the provider accepted the message; no
-delivery report says it reached the phone (§2.2 of the spec). The live dashboard comes in
-slice 7.
+reason. When messages wait and none has gone out for a minute, the status reads
+"Bekliyor" in the warning tone. "Gönderildi" means the provider accepted the message; no
+delivery report says it reached the phone (§2.2 of the spec). There is no frequency cap
+yet (S-04): a new campaign is a new send, so people who got an earlier campaign get the
+new one too. The live dashboard comes in slice 7.
 
 **Demo mode.** With no API key the app uses a demo LLM. It reads the brief with keyword
 rules over a small Turkish vocabulary: city names, "son N gün/hafta/ay", sepet,

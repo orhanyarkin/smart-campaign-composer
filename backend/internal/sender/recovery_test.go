@@ -166,7 +166,7 @@ func TestChaos_NoDuplicateAndAllTerminalUnderFailuresAndRestart(t *testing.T) {
 	if accepted != r.mock.Deliveries() {
 		t.Fatalf("%d accepted, the provider delivered %d", accepted, r.mock.Deliveries())
 	}
-	st, err := campaign.Stats(t.Context(), r.pool, id, time.UTC)
+	st, err := campaign.Stats(t.Context(), r.pool, id, time.UTC, r.clk.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

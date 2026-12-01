@@ -117,6 +117,8 @@ export interface SendStats {
   channels: ChannelStats[]
   /** The display zone of the times, which are RFC 3339 in it; a time not yet come is null. */
   zone: string
+  /** The server's time of the answer: waits are counted on its clock. */
+  now: string
   approved_at: string
   /** When a message was last accepted. */
   last_sent_at: string | null

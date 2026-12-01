@@ -552,7 +552,7 @@ func TestCampaign_FinalCountsSumToFrozenAudience(t *testing.T) {
 	id := r.approve(sendtest.Copy, 100, "sms", "email")
 	r.start(r.sender())
 	r.waitCompleted(id, 30*time.Second)
-	st, err := campaign.Stats(t.Context(), r.pool, id, time.UTC)
+	st, err := campaign.Stats(t.Context(), r.pool, id, time.UTC, r.clk.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -577,7 +577,7 @@ func TestCampaignStats_SMSSentIsThePartsOfAcceptedMessages(t *testing.T) {
 	s.Provider = refuse(s.Provider, key(id, 3, "sms"))
 	r.start(s)
 	r.waitCompleted(id, 10*time.Second)
-	st, err := campaign.Stats(t.Context(), r.pool, id, time.UTC)
+	st, err := campaign.Stats(t.Context(), r.pool, id, time.UTC, r.clk.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

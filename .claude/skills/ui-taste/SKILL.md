@@ -405,7 +405,10 @@ ux-reviewer's U9).
   alınamıyor"). The time moves only when the process does ("onaydan bu yana 12 sn",
   "son gönderim 3 sn önce", the completion time), never a clock of when the page last
   asked, so a stall shows. When the state cannot be read, the screen says so in the info
-  tone, keeps the last numbers with their age, and says whether the process goes on.
+  tone, keeps the last numbers with their age, and says whether the process goes on. When
+  nothing has moved for a minute while work waits, the word says it in the warning tone
+  ("Bekliyor"), with whether the waiting work is lost (U18). Waits are counted on the
+  server's clock; "az önce" stands for the first seconds, never "0 sn" (U17, U20).
 - **A result leads; its exceptions follow, quieter** (slice 5, the ux-reviewer's U2 and
   the user's decision): the result at `.t-lead`, one line per channel with its base,
   what happened and what did not ("SMS: onaylanan 246 kişiden 240 kişiye 251 SMS

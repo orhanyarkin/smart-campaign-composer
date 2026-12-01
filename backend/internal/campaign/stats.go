@@ -22,7 +22,10 @@ type SendStats struct {
 	// The times the screen says the send's state with (RFC 3339 in the display zone),
 	// so a send that stalls shows it: when it was approved, when a message was last
 	// accepted, and when the campaign completed. A time that has not come is null.
-	Zone        string  `json:"zone"`
+	Zone string `json:"zone"`
+	// Now is the server's time of the answer, so the screen counts waits on the server's
+	// clock, not the browser's.
+	Now         string  `json:"now"`
 	ApprovedAt  string  `json:"approved_at"`
 	LastSentAt  *string `json:"last_sent_at"`
 	CompletedAt *string `json:"completed_at"`
@@ -62,9 +65,9 @@ const (
 FROM deliveries WHERE campaign_id = $1::uuid GROUP BY channel`
 )
 
-// Stats reads campaign id's send, its times in zone. A campaign that is not approved
+// Stats reads campaign id's send, its times in zone, as of now. A campaign that is not approved
 // has none (ErrNoApproval).
-func Stats(ctx context.Context, db *pgxpool.Pool, id string, zone *time.Location) (SendStats, error) {
+func Stats(ctx context.Context, db *pgxpool.Pool, id string, zone *time.Location, now time.Time) (SendStats, error) {
 	if !uuidText.MatchString(id) {
 		return SendStats{}, ErrNotFound
 	}
@@ -89,7 +92,7 @@ func Stats(ctx context.Context, db *pgxpool.Pool, id string, zone *time.Location
 	}
 	at := func(t time.Time) string { return t.In(zone).Format(time.RFC3339) }
 	st.Status = Status(campaignState)
-	st.Zone, st.ApprovedAt = zone.String(), at(approvedAt)
+	st.Zone, st.ApprovedAt, st.Now = zone.String(), at(approvedAt), at(now)
 	if lastSent != nil {
 		s := at(*lastSent)
 		st.LastSentAt = &s
@@ -151,7 +154,7 @@ func Stats(ctx context.Context, db *pgxpool.Pool, id string, zone *time.Location
 
 // stats is GET /api/campaigns/{id}/stats.
 func (a *API) stats(w http.ResponseWriter, r *http.Request) {
-	st, err := Stats(r.Context(), a.DB, r.PathValue("id"), a.Approvals.Zone)
+	st, err := Stats(r.Context(), a.DB, r.PathValue("id"), a.Approvals.Zone, a.Clock.Now())
 	if err != nil {
 		a.fail(w, r, err)
 		return

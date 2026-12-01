@@ -85,7 +85,7 @@ disagree, fix one of them in the same change.
 | HTML email | Plain text only; the provider payload marks the language `tr` (FR-SND-03), and the app's own pages carry `<html lang="tr">` |
 | Pause/cancel of a campaign that is already sending | Suggestion S-07 |
 | Re-queueing failed messages that used up their retries | Suggestion S-05 |
-| Frequency capping | Suggestion S-04 |
+| Frequency capping | Suggestion S-04. A new campaign is a new send: people who got an earlier campaign get the new one too, and the screen does not warn (the user's decision, 2026-12-01) |
 | Multi-tenancy, UI localisation | Single tenant, Turkish UI |
 | Data retention and KVKK deletion flows | Not part of the case |
 | Bonuses B-1..B-4 | Start only after the core is done (§10) |
@@ -156,8 +156,8 @@ gives the reason. trace-check enforces this, as described in §1.
    a recount puts the new count there with the one the marketer saw beside it. Right
    above "Onayla" one sentence says, with the numbers, that the messages are queued for
    sending and nothing approved can change. Once approved, "Onay" is done and the page
-   is the "Gönderim" step: the frozen counts, the approved messages with their real
-   links, and that nothing has been sent yet.
+   is the "Gönderim" step: the send's state with the frozen counts per channel (step 6),
+   the approval's time, and the approved messages with their real links.
 6. **Send:** the worker moves the campaign to `sending`, then `completed`. While it
    sends, the "Gönderim" step asks for the campaign's state every 2 s and shows one
    line of progress; at the end it shows, per channel in one line, the approved people,
@@ -1294,14 +1294,20 @@ attempts.**
     the send does (how long it has waited since approval, since a message last went out,
     or when it completed), so a stalled send shows; when the state cannot be fetched,
     the screen says so, keeps the last numbers with their age, and says the send goes on
-    (the ux-reviewer's U3 and U4, 08-send).
+    (the ux-reviewer's U3 and U4, 08-send). The waits are counted on the server's clock
+    (the answer carries `now`).
+  - When messages wait and none has gone out for a minute (since approval, or since the
+    last accepted message), the status reads "Bekliyor" in the warning tone and says that
+    the waiting messages are not lost (the ux-reviewer's U18, the user's decision,
+    2026-12-01). The worker's heartbeat (FR-OBS-01, S7) will add why.
 - Tests: `TestCampaign_CompletesWhenAllDeliveriesTerminal`,
   `TestCampaign_FinalCountsSumToFrozenAudience`,
   `TestCampaignStats_SMSSentIsThePartsOfAcceptedMessages` (integration), vitest
   `SendProgress shows one line of progress while the campaign sends`, vitest
   `SendProgress shows the outcome per channel and the SMS that went out`, vitest
   `SendProgress says the send goes on when its state cannot be fetched`, vitest
-  `SendProgress warns when most of a channel did not go out`
+  `SendProgress warns when most of a channel did not go out`, vitest
+  `SendProgress says when the send has stalled`
 - Code: `internal/sender/store.go` (`completeSQL`), `internal/queue/queue.go` (the first claim),
   `internal/campaign/stats.go`, `web/src/components/SendProgress.vue`
 
