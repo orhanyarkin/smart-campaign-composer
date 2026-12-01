@@ -81,6 +81,7 @@
   --layout-max: 72rem;
   --label-width: 10rem;
   --count-width: 4rem;
+  --count-label-width: 13rem;
 
   /* Shape. The only framed things are inputs, buttons and a blocking banner. */
   --radius-sm: 6px;

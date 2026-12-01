@@ -1498,7 +1498,8 @@ attempts.**
     (FR-SND-07's dashboard part, moved here in `08-send`); the speed and the pause only
     while the state is live.
   - A channel that sent nothing yet says why in the sentence above the table when it
-    waits behind other campaigns, never "0 kişiye gönderildi" (U1). A stopped worker's
+    waits behind other campaigns or the provider refuses it, never "0 kişiye
+    gönderildi" (U1, R2). A stopped worker's
     banner says the one thing to do: tell the technical team if it does not recover
     within two minutes, and from two minutes of silence on, outright; the worker does
     not restart by itself (U3, N3).

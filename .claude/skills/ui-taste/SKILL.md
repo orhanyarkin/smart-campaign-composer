@@ -116,6 +116,7 @@ copy) is the main thing on the page; numbers support it and line up.
   --layout-max: 72rem;
   --label-width: 10rem;
   --count-width: 4rem;
+  --count-label-width: 13rem;
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-pill: 9999px;
@@ -419,7 +420,9 @@ ux-reviewer's U9).
   ("Bekliyor", with the cause the numbers show). A state of a second, such as a pause
   after a 429, never changes the word; it is said on its channel's quiet line. A
   technical signal is said in the marketer's words: the provider's rate limit ("hız
-  sınırı"), never "429".
+  sınırı"), never "429". A channel that gets nothing out while the other one sends
+  says why in its part of the sentence (behind other campaigns, or refused by the
+  provider), since the word stays "Gönderiliyor" (U1, R2).
 - **Counts per channel sit side by side** on a dashboard, in one `UiCountTable`: a row
   per count, a column per channel, the base first ("Onaylanan"), the details and kinds
   of a count as `quiet` rows under it (indented, no hairline between them). Every row

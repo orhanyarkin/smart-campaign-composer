@@ -206,11 +206,19 @@ const sofar = computed(() => {
   const parts = sentClause.value ? [sentClause.value] : []
   for (const c of channels.value.filter((c) => c.accepted === 0)) {
     const name = channelName(c.channel, false)
-    parts.push(
-      phase.value !== 'behind' && waitingOf(c) > 0 && c.ahead > 0
-        ? `${name} sırada, önce başka kampanyaların ${n(c.ahead)} mesajı gidecek`
-        : `${name} henüz kimseye gönderilmedi`,
-    )
+    if (phase.value !== 'behind' && waitingOf(c) > 0 && c.ahead > 0) {
+      parts.push(`${name} sırada, önce başka kampanyaların ${n(c.ahead)} mesajı gidecek`)
+    } else if (c.failed > 0 || c.retrying > 0) {
+      // The provider refuses this channel while the other one sends: the word stays
+      // "Gönderiliyor", so the channel's part says why (the ux-reviewer's R2).
+      parts.push(
+        c.retrying > 0
+          ? `${name} henüz kimseye gönderilmedi, sağlayıcı şimdiye kadar kabul etmedi ve yeniden deneniyor`
+          : `${name} henüz kimseye gönderilmedi, sağlayıcı şimdiye kadar kabul etmedi`,
+      )
+    } else {
+      parts.push(`${name} henüz kimseye gönderilmedi`)
+    }
   }
   return `${capital(parts.join('; '))}.`
 })
@@ -238,7 +246,7 @@ const waitReason = computed(() => {
     // The pause said once, here, with how long it still lasts (round 2's N2).
     const names = paused.map((c, i) => channelName(c.channel, i === 0)).join(' ve ')
     const left = Math.max(...paused.map((c) => Math.ceil(secondsUntil(c.paused_until ?? ''))))
-    return `Sağlayıcı yavaşlama istedi; ${names} gönderimi yaklaşık ${formatElapsed(left)} sonra sürer. Sırada bekleyen mesajlar kaybolmaz.`
+    return `Sağlayıcı yavaşlama istedi; ${names} gönderimi ${formatElapsed(left)} sonra sürer. Sırada bekleyen mesajlar kaybolmaz.`
   }
   if (sum((c) => c.retrying) > 0) {
     return 'Sağlayıcı mesajları kabul etmiyor; yeniden deneniyor. Sırada bekleyen mesajlar kaybolmaz.'
@@ -492,7 +500,7 @@ function pieces(line: string): { text: string; keep: boolean }[] {
     <!-- Loading keeps the shape of what comes: the state's lines, then the table. -->
     <template v-if="stats === null && !unreachable">
       <UiSkeleton label="Gönderim durumu yükleniyor" :lines="3" />
-      <UiSkeleton :lines="12" />
+      <div class="send-board-table-skeleton"><UiSkeleton :lines="16" /></div>
     </template>
 
     <div v-else-if="stats === null" class="send-board-state">
@@ -624,6 +632,11 @@ function pieces(line: string): { text: string; keep: boolean }[] {
 /* A count and its word, and "e-posta", stay on one line (U12). */
 .send-board-keep {
   white-space: nowrap;
+}
+
+/* The table's placeholder: as tall and about as wide as the table (round 3's U10). */
+.send-board-table-skeleton {
+  max-width: calc(var(--count-label-width) + 4 * var(--count-width));
 }
 
 /* The table and its notes are one group. */

@@ -551,6 +551,23 @@ it('Dashboard tells a campaign queued behind others from a stalled send', async 
   )
   expect(wrapper.text()).not.toContain('0 kişiye')
 
+  // The provider refuses the SMS while the email goes out: the word stays
+  // "Gönderiliyor", so the SMS part says why (the ux-reviewer's R2).
+  await send(
+    stats({
+      status: 'sending',
+      last_sent_at: '2026-12-01T10:58:11+03:00',
+      channels: [
+        channel({ channel: 'sms', frozen: 246, queued: 230, retrying: 8, failed: 8, sms_sent: 0 }),
+        channel({ channel: 'email', frozen: 286, queued: 170, accepted: 116, throughput: 12 }),
+      ],
+    }),
+  )
+  expect(statusWord(wrapper)).toBe('Gönderiliyor')
+  expect(wrapper.text()).toContain(
+    'E-posta 286 kişiden 116 kişiye gönderildi; SMS henüz kimseye gönderilmedi, sağlayıcı şimdiye kadar kabul etmedi ve yeniden deneniyor.',
+  )
+
   await send(waiting(0, 0))
   expect(wrapper.find('.ui-status--warning').text()).toBe('Bekliyor')
   expect(wrapper.text()).toContain('Gönderim henüz başlamadı.')
@@ -639,7 +656,7 @@ it('Dashboard shows the throughput, the 429s and a pause per channel', async () 
   )
   expect(wrapper.find('.ui-status--warning').text()).toBe('Bekliyor')
   expect(wrapper.text()).toContain(
-    'Sağlayıcı yavaşlama istedi; SMS gönderimi yaklaşık 1 dk 30 sn sonra sürer.',
+    'Sağlayıcı yavaşlama istedi; SMS gönderimi 1 dk 30 sn sonra sürer.',
   )
   expect(wrapper.text()).toContain('SMS: sağlayıcının hız sınırına 21 kez takıldı.')
   expect(wrapper.text()).not.toContain('kısa bir ara')

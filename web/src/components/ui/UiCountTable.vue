@@ -90,8 +90,11 @@ const { caption, columns, rows } = defineProps<{
   white-space: nowrap;
 }
 
+/* The label column is as wide as the longest label it may get, so the number columns do
+   not move when a row appears mid-run (the ux-reviewer's R1). */
 .ui-count-label {
   font-weight: var(--font-weight-medium);
+  width: var(--count-label-width);
   padding: var(--space-3) 0;
   text-align: left;
   vertical-align: baseline;
@@ -164,6 +167,10 @@ tbody > tr:last-child {
   .ui-count-head,
   .ui-count-number {
     padding-left: var(--space-3);
+  }
+
+  .ui-count-label {
+    width: auto;
   }
 }
 </style>
