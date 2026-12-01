@@ -125,9 +125,9 @@ what happened, that nothing was saved, and what to do next: Claude could not mee
 rules in 3 attempts (with the last problems, in the marketer's words), refused the
 brief, ran out of time, could not be reached, or the connection broke; "İptal" stops it
 at once. When the Claude API rejects the request itself (a wrong key, model or setting),
-both steps say that the AI's settings have a problem, the brief is fine, and to tell the
-technical team; trying again gets the same answer until the setting is fixed, so the
-retry is not the main action (`llm_rejected`). An audience whose
+both steps say that a technical problem occurred and to tell the technical team, and
+what stayed as it was; trying again gets the same answer until the setting is fixed, so
+the retry is not the main action (`llm_rejected`). An audience whose
 longest name leaves too little room in the SMS is stopped before any call to Claude.
 
 Then the marketer reviews and approves. A switch above the checked messages renders
@@ -603,7 +603,7 @@ The commands run from the repository's root. The ports are those of
 | The dashboard says "Bekliyor", with retries | `docker compose logs --tail 50 mock-provider`, and the worker's `scc_provider_requests_total` at http://127.0.0.1:8082/metrics | The provider is failing or slow; the worker keeps retrying for up to 5 attempts per message |
 | The dashboard says "Sırada" | The count of messages ahead | Nothing: other campaigns' messages go first |
 | A second worker was started (`docker compose run worker`, or on another host) | Its own log says "another worker holds the send lock; standing by": `docker compose ps -a` names it (`scc-worker-run-…`), and `docker logs <name>` shows the log; `docker compose logs worker` shows only the first | Nothing: it takes over when the first stops |
-| "Yapay zekâ ayarlarında bir sorun var" (`llm_rejected`) | `docker compose logs --tail 50 api` | The key, the model or a setting in `.env` is wrong; fix it and run `docker compose up -d api`, which starts the api again with it |
+| "Teknik bir sorun oluştu." (`llm_rejected`) | `docker compose logs --tail 50 api` | The key, the model or a setting in `.env` is wrong; fix it and run `docker compose up -d api`, which starts the api again with it |
 | "Yapay zekâ hizmetine ulaşılamadı" (`llm_unavailable`) | `make status` shows which LLM is active, and `docker compose logs --tail 50 api` the failed calls | Try again later: the Claude API was unreachable, overloaded or rate-limited after the SDK's own retries |
 | `make trivy` (or `make security`) fails on a HIGH in the web or db image whose fixed version it names | The image's `apk upgrade` layer came from Docker's build cache, made before the fixed package was out; CI builds without that cache. Seen in this repo on 2026-12-01: Trivy named OpenSSL 3.5.9-r2 as the fix, and a build without the cache installed it | `docker compose build --no-cache web db`, then run the scan again |
 | Start again with fresh data | | `docker compose down -v`, then `docker compose up`; this deletes the local database |

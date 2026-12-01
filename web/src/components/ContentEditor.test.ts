@@ -380,7 +380,7 @@ it('ContentEditor explains each failure and clears the partial text', async () =
     {
       // A retry does not help until the configuration is fixed: no primary action (B1).
       code: 'llm_rejected',
-      title: "Yapay zekâ ayarlarında bir sorun var, brief'iniz sorunsuz.",
+      title: 'Teknik bir sorun oluştu.',
       body: 'Hiçbir şey kaydedilmedi. Teknik ekibe haber verin.',
       errors: [],
       problems: [],

@@ -267,9 +267,10 @@ const statusClientClosedRequest = 499
 
 // rejectedMessage is what the marketer reads when the LLM API rejects our request
 // (llm_rejected), in the user's words of 2026-12-01. It names no key or model, which the
-// marketer does not know, and says the brief is fine, so they do not edit it, which would
-// clear the audience and meet the same error (the ux-reviewer's U2).
-const rejectedMessage = "Yapay zekâ ayarlarında bir sorun var, brief'iniz sorunsuz. Teknik ekibe haber verin."
+// marketer does not know; a technical problem is not theirs to fix, so they do not edit
+// the brief, which would clear the audience and meet the same error (the ux-reviewer's
+// U2).
+const rejectedMessage = "Teknik bir sorun oluştu. Teknik ekibe haber verin."
 
 func (a *API) showAudience(w http.ResponseWriter, r *http.Request) {
 	p, err := a.Audience.Show(r.Context(), r.PathValue("id"))

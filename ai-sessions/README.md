@@ -9,11 +9,11 @@ one exception, a read-only code tour (below). Every file is scrubbed with
 
 The note as the author wrote it, in Turkish, with an English translation below it.
 
-Case e-postasındaki direktifleri sadeleştirip parçalara ayırdım. Planlamamı ve Claude
-Code'a verdiğim prompt'ları buna göre tasarladım. E-postayı modele olduğu gibi vermedim,
-çünkü modelin bir değerlendirme ödevi yaptığını bilip davranışını buna göre
-şekillendirmesini istemedim. Bunun yerine ne yapılacağını ve kesinlikle uyulması gereken
-kuralları kendim belirttim.
+Case dokümanını modele verdim, ama değerlendirme kriterlerini anlatan e-postayı
+vermedim. Modelin hangi bölümün ne kadar puan getirdiğini bilip davranışını buna göre
+şekillendirmesini istemedim. Bunun yerine kriterlerden çıkan direktifleri sadeleştirip
+parçalara ayırdım ve ne yapılacağını, kesinlikle uyulması gereken kuralları
+prompt'larımda kendim belirttim.
 
 İş hayatımda macOS kullanıyorum, bu case'i ise Windows üzerinde WSL ile geliştirdim.
 Oturumlar sırasında yaşadığım ortam sorunlarını (dolan disk, takılan Docker, WSL)
@@ -22,15 +22,15 @@ geliştirme yapan Claude Code oturumlarının context'i bu işlere harcanmadı. 
 kişisel bilgiler de içerdiği için paylaşmıyorum. Oradan çıkan kararlar buradaki
 oturumlarda prompt olarak, gerekçeleriyle birlikte DECISIONS.md'de duruyor.
 
-Teslimden önce kodun yapısını ve mimarisini son kez gözden geçirmek için Claude Code'a
-bir kod turu yaptırdım ve sorularını cevapladım (09b-code-tour). Turda çıkan bulgular
+Teslimden önce kodun yapısını ve mimarisini son kez gözden geçirmek için Claude'a bir
+kod turu yaptırdım ve sorularını cevapladım (09b-code-tour). Turda çıkan bulgular
 README'deki "Looking back" bölümünde.
 
-**In English.** I simplified the directives in the case email and split them into
-parts, and designed my planning and the prompts I gave Claude Code around them. I did
-not give the email to the model as it was, because I did not want the model to know it
-was doing an assessment task and shape its behaviour accordingly. Instead, I stated
-myself what was to be done and the rules that had to be followed without exception.
+**In English.** I gave the model the case document, but not the email that described
+the evaluation criteria. I did not want the model to know how many points each part
+brings and shape its behaviour accordingly. Instead, I simplified the directives that
+follow from the criteria and split them into parts, and stated myself in my prompts
+what was to be done and the rules that had to be followed without exception.
 
 At work I use macOS; I developed this case on Windows with WSL. I diagnosed the
 environment problems I hit during the sessions (a full disk, a stuck Docker, WSL) in a
@@ -40,8 +40,7 @@ since it also holds personal information. The decisions that came out of it appe
 the sessions here as prompts, and in DECISIONS.md with their reasons.
 
 Before delivery, to review the structure and the architecture of the code one last
-time, I had Claude Code give me a code tour and answered its questions
-(09b-code-tour). The findings of the tour are in the README's "Looking back" section.
+time, I had Claude give me a code tour and answered its questions (09b-code-tour). The findings of the tour are in the README's "Looking back" section.
 
 ## Sessions and slices
 

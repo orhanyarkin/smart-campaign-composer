@@ -254,10 +254,10 @@ function failure(code: FailureCode, message: string): Failure {
       }
     case 'llm_rejected':
       // Our request is at fault, not the service: a retry gets the same answer until
-      // the settings are fixed (the code tour's B1). The brief is fine, so the marketer
-      // should not edit it (the user's words, the ux-reviewer's U2).
+      // the settings are fixed (the code tour's B1). A technical problem, not the
+      // brief's (the user's words, the ux-reviewer's U2).
       return {
-        title: "Yapay zekâ ayarlarında bir sorun var, brief'iniz sorunsuz.",
+        title: 'Teknik bir sorun oluştu.',
         body: `${nothingSaved} Teknik ekibe haber verin.`,
         secondary: 'retry',
       }

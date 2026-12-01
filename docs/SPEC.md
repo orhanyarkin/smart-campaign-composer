@@ -718,11 +718,12 @@ attempts.**
       and `audience_blocked`, where the same audience gives the same answer; "Güncel
       durumu yükle" for `brief_changed`, `audience_required` and `campaign_approved`,
       which loads the campaign as it is now and opens the step its status needs. For
-      `llm_rejected` no action is primary: the panel says the AI's settings have a
-      problem, the brief is fine, and to tell the technical team ("Yapay zekâ
-      ayarlarında bir sorun var, brief'iniz sorunsuz. Teknik ekibe haber verin."), and
-      keeps a plain "Yeniden üret" for after the fix (the user's words, 2026-12-01,
-      after the ux-reviewer's U1 and U2; the audience step says the same).
+      `llm_rejected` no action is primary: the panel says a technical problem
+      occurred, that nothing was saved, and to tell the technical team ("Teknik bir
+      sorun oluştu.", then "Hiçbir şey kaydedilmedi. Teknik ekibe haber verin."), and
+      keeps a plain "Yeniden üret" for after the fix. The audience step says the same,
+      with "Kampanya olduğu gibi kaldı." as its other failures (the user's words,
+      2026-12-01, after the ux-reviewer's U1 to U3).
     - A cancel that lands after the last answer still saves nothing.
     - Each code has its own sentence, ending with a period: `generation_failed` (with
       the last attempt's problems in the marketer's words, one sentence per code, never
@@ -1741,15 +1742,15 @@ attempts.**
   - Provider down: retries until they run out, then `failed`.
   - LLM down: controlled error (`llm_unavailable`, FR-CNT-08). An LLM API that
     rejects our request (a wrong key, model or setting) gets its own controlled error,
-    `llm_rejected`, and the screen says that the AI's settings have a problem and the
-    brief is fine, with no retry as its main action (B1).
+    `llm_rejected`, and the screen says that a technical problem occurred and to tell
+    the technical team, with no retry as its main action (B1).
 - Tests: `TestWorker_ResumesAfterDatabaseOutage`,
   `TestSend_ProviderDownExhaustsRetriesThenFails`,
   `TestGeneration_LLMUnavailableReturnsControlledError`,
   `TestGeneration_RejectedRequestEndsWithLLMRejectedAndIsNotRetried`,
   `TestSend_WorkerThatLosesTheLockStopsSendingUntilItTakesItAgain`,
   `TestAudienceAPI_LLMFailuresReturnControlledErrors`, vitest
-  `AudiencePanel says the brief is fine when the AI settings reject the request`
+  `AudiencePanel sends the marketer to the technical team when the AI settings reject the request`
 - Code: `internal/sender/sender.go` (claims tried again), `internal/sender/lock.go`
   (`takeLock`: the lock tried again), `internal/llm`, `internal/campaign/http.go`,
   `internal/campaign/content_http.go`, `web/src/components/AudiencePanel.vue`,
