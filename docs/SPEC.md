@@ -158,14 +158,20 @@ gives the reason. trace-check enforces this, as described in §1.
    sending and nothing approved can change. Once approved, "Onay" is done and the page
    is the "Gönderim" step: the send's state with the frozen counts per channel (step 6),
    the approval's time, and the approved messages with their real links.
-6. **Send:** the worker moves the campaign to `sending`, then `completed`. While it
-   sends, the "Gönderim" step asks for the campaign's state every 2 s and shows one
-   line of progress; at the end it shows, per channel in one line, the approved people,
-   how many got the message (with the SMS that went out, counted per message as sent)
-   and how many did not, then each way a message did not go out (FR-SND-09; the user's
-   decisions, 2026-12-01). The approval's time and the approved messages stay below. The
-   dashboard (S7) replaces the polling with the event stream.
-7. **Dashboard:** live status tiles per channel.
+6. **Send:** the worker moves the campaign to `sending`, then `completed`. Once the
+   campaign is approved, the "Gönderim" step is the live dashboard, titled "Gönderim
+   panosu" (step 7). An event stream keeps it current within a second. While it sends
+   it shows the state with its cause and one line of progress. At the end it shows, per
+   channel in one line, the approved people, how many got the message (with the SMS
+   that went out, counted per message as sent) and how many did not (FR-SND-09; the
+   user's decisions, 2026-12-01). The approval's time and the approved messages stay
+   below.
+7. **Dashboard:** the "Gönderim" step itself, not a page of its own (D-26; the user's
+   decision, 2026-12-01: CASE says the dashboard shows the send's state, so the title
+   says it is one). Per channel four tiles: sent (for SMS with the SMS that went out),
+   waiting (with how many wait for a retry), not sent (each kind apart below it) and
+   outcome unknown; below them, quieter, the throughput over the last 10 s, the 429s
+   and a pause (FR-OBS-01). A banner shows when the worker stops signalling.
 
 ### 4.2 Campaign states
 `draft -> audience_ready -> content_ready -> approved -> sending -> completed`
@@ -246,9 +252,9 @@ by one newline.
     `GET /api/campaigns/{id}/content` (the stored copy and its render context, for a
     reloaded page) and `PUT /api/campaigns/{id}/content`
   - `POST /api/campaigns/{id}/approve`
-  - `GET /api/campaigns/{id}`, `GET /api/campaigns/{id}/stats` (the send's counts per
-    channel, slice 5), `GET /api/campaigns/{id}/events` (SSE dashboard) and
-    `GET /api/segment/catalog`
+  - `GET /api/campaigns/{id}`, `GET /api/campaigns/{id}/stats` (the send's state per
+    channel, slice 5), `GET /api/campaigns/{id}/events` (the same state as an event
+    stream for the dashboard, slice 7) and `GET /api/segment/catalog`
   - On every process: `/healthz`, `/readyz`, `/metrics`.
   - The audience call answers 200 with the preview, or with `blocked` and the catalog
     when the rule lists unsupported criteria. A run that ends without a rule answers
@@ -1306,9 +1312,10 @@ attempts.**
     the times the screen states the send with: when it was approved, when a message was
     last accepted, and when it completed.
   - The "Gönderim" step (the user's decision, 2026-12-01): while the campaign sends it
-    asks every 2 s and shows one line of progress; when it is completed it shows the
-    outcome per channel, each failure kind apart, and how many SMS went out. The
-    dashboard (S7) replaces the polling.
+    shows one line of progress; when it is completed it shows the outcome per channel,
+    each failure kind apart, and how many SMS went out. Slice 5 asked for the state
+    every 2 s; slice 7 makes the step the dashboard, which follows the event stream
+    instead (FR-OBS-01).
   - The outcome of a channel is one line with the approved people, how many got the
     message (for SMS with the SMS that went out) and how many did not: "SMS: onaylanan
     246 kişiden 240 kişiye 251 SMS gönderildi, 6 kişiye gönderilmedi." The approval
@@ -1326,7 +1333,8 @@ attempts.**
   - When messages wait and none has gone out for a minute (since approval, or since the
     last accepted message), the status reads "Bekliyor" in the warning tone and says that
     the waiting messages are not lost (the ux-reviewer's U18, the user's decision,
-    2026-12-01). The worker's heartbeat (FR-OBS-01, S7) will add why.
+    2026-12-01). The worker's heartbeat and the messages ahead in the queue (FR-OBS-01,
+    slice 7) tell a stalled send from one queued behind other campaigns.
 - Tests: `TestCampaign_CompletesWhenAllDeliveriesTerminal`,
   `TestCampaign_FinalCountsSumToFrozenAudience`,
   `TestCampaignStats_SMSSentIsThePartsOfAcceptedMessages` (integration), vitest
@@ -1471,16 +1479,56 @@ attempts.**
 ### 6.8 Tracking (FR-OBS)
 **FR-OBS-01 Live dashboard.**
 - Accept:
-  - Per channel it shows: frozen total, `queued`, retrying, `sending`, `accepted`,
-    `failed`, `failed_validation`, `skipped_no_consent`, `unknown` (each separate), throughput over
-    the last 10 s, the 429 count, the pause state (FR-SND-07's dashboard part, moved
-    here in `08-send`), and for SMS how many went out (FR-SND-05).
-  - SSE pushes updates within 1 s, and a reconnect gets a full snapshot.
-  - A banner shows when the worker heartbeat is more than 15 s old.
+  - The "Gönderim" step of an approved campaign is the dashboard, titled "Gönderim
+    panosu"; there is no page of its own (D-26; the user's decision 1A, 2026-12-01).
+  - Per channel it shows the frozen total and four tiles (the user's decision 2A):
+    - sent: `accepted`, and for SMS how many SMS went out (FR-SND-05);
+    - waiting: `queued`, `sending` and retrying, with how many wait for a retry;
+    - not sent: `failed`, `failed_validation` and `skipped_no_consent`, each kind
+      apart below the tile;
+    - outcome unknown: `unknown`.
+  - Below the tiles, quieter: the throughput over the last 10 s, how many 429 answers
+    this campaign's messages got, and whether the channel is paused now (FR-SND-07's
+    dashboard part, moved here in `08-send`).
+  - `GET /api/campaigns/{id}/events` sends the full state on connect, then each change
+    within 1 s (A-22). It ends after the completed state, and the page does not ask
+    again. A reconnect gets the full state again. `GET .../stats` gives the same state
+    once.
+  - The worker writes a heartbeat every 5 s (A-23). When it is more than 15 s old, a
+    banner says the send service is not answering and that the waiting messages are
+    not lost.
+  - The status word says what a send that has not completed waits for; the first
+    match wins (D-26):
+    1. a stale heartbeat: "Durdu", under the banner;
+    2. other campaigns' messages ahead in a channel, those the queue takes before this
+       campaign's next message: "Sırada", with their count, in the info tone and with
+       no stall warning;
+    3. messages go out: "Gönderiliyor";
+    4. none went out for a minute (FR-SND-09): "Bekliyor" in the warning tone, with the
+       cause the numbers show: messages wait for a retry (the provider does not accept
+       them), or the channel is paused (the provider asked to slow down).
+  - A pause shows on its channel's line only. At the default 1% 429 with Retry-After
+    1 s (A-21) a channel pauses for a moment about once a second, which must not make
+    the status word flicker.
+  - The status page shows the heartbeat too: whether the send service runs, and when
+    it last signalled (the S5 ux-reviewer's U23, the user's decision, 2026-12-01).
 - Tests: `TestDashboardStream_SendsSnapshotOnConnectThenUpdates`,
-  `TestCampaignStats_CountsEachTerminalStatusSeparately`, vitest
-  `Dashboard shows failure kinds as separate tiles`
-- Code: `internal/httpapi`, `web/src/views/Dashboard.vue`
+  `TestDashboardStream_EndsAfterTheCompletedState`,
+  `TestCampaignStats_CountsEachTerminalStatusSeparately`,
+  `TestCampaignStats_CountsOtherCampaignsMessagesAhead`,
+  `TestCampaignStats_Reports429sThroughputAndPause`,
+  `TestCampaignStats_MarksAStaleHeartbeat`, `TestSender_WritesAHeartbeatWhileItRuns`,
+  `TestStatus_ReportsTheWorkerHeartbeat` (integration), vitest
+  `Dashboard shows failure kinds as separate tiles`, vitest
+  `Dashboard follows the event stream and closes it once completed`, vitest
+  `Dashboard shows a banner when the worker heartbeat is stale`, vitest
+  `Dashboard tells a campaign queued behind others from a stalled send`, vitest
+  `Dashboard shows the throughput, the 429s and a pause per channel`, vitest
+  `StatusView shows when the worker last signalled`
+- Code: `internal/campaign/stats.go`, `internal/campaign/events.go`,
+  `internal/sender/heartbeat.go`, `internal/store/migrate/sql/0009_worker_heartbeat.sql`,
+  `internal/httpapi/status.go`, `web/src/components/SendDashboard.vue`,
+  `web/src/composables/useSendStream.ts`, `web/src/views/StatusView.vue`
 
 **FR-OBS-02 Prometheus metrics.**
 - Accept:
@@ -1489,8 +1537,12 @@ attempts.**
     `scc_provider_request_duration_seconds`, `scc_queue_depth`, `scc_channel_paused`,
     `scc_http_requests_total{route,code}`.
   - Labels come only from fixed sets: no user, campaign or free-text labels.
+  - The worker serves the delivery, provider, queue and pause series, the api the LLM
+    series, and both the HTTP series. A labelled series shows every value of its fixed
+    set from the start, at zero, so a scrape before the first send already lists it.
 - Tests: `TestMetrics_ExposesRequiredSeries`, `TestMetrics_LabelsComeFromFixedSets`
-- Code: `internal/obs`
+- Code: `internal/obs`, `internal/sender/metrics.go`, `internal/llm/metrics.go`,
+  `cmd/api`, `cmd/worker`
 
 **FR-OBS-03 Health endpoints.**
 - Accept:
@@ -1906,11 +1958,12 @@ attempts.**
 **NFR-OPS-04 UI happy path in a browser.**
 - Accept:
   - One Playwright test drives brief -> audience -> stream -> approve -> completed
-    dashboard, with the mock LLM.
+    dashboard, with the mock LLM and the mock provider's default failure profile.
   - Screenshots are compared (A-33) and are the README images. CI fails when they are
-    stale.
+    stale, and `make screenshots` refreshes them.
 - Tests: e2e `marketer runs sample brief to completed dashboard`
-- Code: `web/e2e`
+- Proof: `Makefile#screenshots:`
+- Code: `web/e2e`, `Makefile`
 
 **NFR-OPS-05 Every `.claude` setting earns its place.**
 - Accept:
@@ -1929,7 +1982,8 @@ attempts.**
   - Screen-reader announcements use `aria-live="polite"`:
     - Streamed fields announce state changes (attempt started, field complete, errors,
       validated), not every delta.
-    - The dashboard announces totals at most once every 5 s.
+    - The dashboard announces its status word when it changes, and its totals at
+      most once every 5 s.
   - Contrast meets WCAG 2.2 level AA (§13):
     - at least 4.5:1 for text, and 3:1 for large text;
     - at least 3:1 for UI components and the focus ring.
@@ -1999,6 +2053,10 @@ is verified.
 **TOOL-05 `make verify`.**
 - Accept: it runs lint, typecheck, test, trace-check and smoke (compose up, API happy
   path, e2e, down). CI runs the same targets.
+  - The API happy path is a Playwright test with no browser, in the e2e container: it
+    drives the API through nginx from a brief to a completed send, reading the content
+    and the dashboard event streams, so the smoke needs no toolbox (D-17).
+- Tests: e2e `API runs sample brief to completed send through nginx`
 - Proof: `Makefile#verify:`
 
 **TOOL-06 CLAUDE.md.**
@@ -2543,10 +2601,16 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
     10% (NFR-REL-02).
   - Config: `MOCK_SEED` and one `MOCK_*` setting per rate and delay, listed in
     `.env.example`; `MOCK_CONTROL_ENABLED` for the scripted responses (FR-MCK-04).
-- **A-22 Dashboard transport:** SSE from the api, aggregated from the DB at least once a
-  second per open stream. nginx `proxy_buffering off`.
+- **A-22 Dashboard transport:** SSE from the api (D-26). Each open stream reads the
+  send's state from the DB once a second and sends it when it changed, apart from the
+  server's time. A comment every 15 s keeps an idle connection open through proxies.
+  The stream ends after the completed state, and after 10 minutes, when the browser's
+  `EventSource` connects again and gets the full state. nginx `proxy_buffering off`,
+  `proxy_read_timeout 1h`.
 - **A-23 Health and heartbeat:** each process serves `/healthz` and `/readyz`. The
-  worker writes a heartbeat, and the dashboard shows a banner when it is stale.
+  worker's send loop writes a heartbeat every 5 s to one row of `worker_heartbeat` (one
+  worker, D-01). The api counts it stale after 15 s, on its own clock; the dashboard
+  shows a banner, and the status page says so.
 - **A-24 Brief length:** 1-2000 runes after trim.
 - **A-25 Empty audience:** approval with a frozen total of 0 -> 422.
 - **A-26 Regenerate:** starting a generation clears the current content. The UI asks for
@@ -2593,11 +2657,16 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
   - Playwright `toHaveScreenshot` runs in the pinned Playwright image.
   - Screenshots use the light theme only (`colorScheme: 'light'`), so the README images
     show a single theme.
-  - Dynamic elements (times, ids) carry `data-dynamic` and are hidden through
-    `stylePath` CSS. Playwright's `mask` is not used, because it paints boxes into the
-    baseline and the README would show them.
-  - The e2e stack runs the mock with random failures off and only the per-recipient
-    permanent 400s on, so the final counts are deterministic.
+  - Dynamic elements (times, ids, short-link codes) carry `data-dynamic` and are hidden
+    through `stylePath` CSS. Playwright's `mask` is not used, because it paints boxes
+    into the baseline and the README would show them.
+  - The e2e stack runs the mock's default failure profile (slice 5), so the 429s, the
+    throughput and the times of a send differ from run to run. The dashboard is
+    therefore screenshotted from a completed state recorded from a real run of that
+    stack, which the test serves in place of the event stream; the README caption says
+    it was recorded from a real run (the user's decision 3A, 2026-12-01). The steps
+    before it come from the live stack, the same on every run with the demo LLM and the
+    seed.
   - The baselines in `web/e2e/screenshots/` are the README images, and
     `make screenshots` refreshes them.
 - **A-34 Time storage:** timestamps are `timestamptz` (UTC). `DISPLAY_TZ` is used only
