@@ -146,11 +146,19 @@ test('marketer runs sample brief to completed dashboard', async ({ page }) => {
   // counted as it was sent.
   await expect(page.getByText('Gönderiliyor', { exact: true })).toBeVisible({ timeout: 90_000 })
   await expect(page.getByText('Tamamlandı', { exact: true })).toBeVisible({ timeout: 90_000 })
+  // The result is announced to screen readers too, within 5 s (NFR-A11Y-01). Waiting for
+  // it first means the hidden live region always holds the same sentences as the visible
+  // lines below, whatever the timing (in CI it sometimes did, locally it had not yet).
+  await expect(page.locator('.visually-hidden[aria-live="polite"]')).toContainText(
+    'SMS: onaylanan 246 kişi',
+    { timeout: 6_000 },
+  )
   // Per channel, one line: the approved people, how many got it (with the SMS that went
-  // out) and how many did not.
-  await expect(page.getByText(/^SMS: onaylanan 246 kişi.* gönderil(di|medi).*\.$/)).toBeVisible()
+  // out) and how many did not. Looked for in the visible state block, not the live region.
+  const state = page.locator('.send-board-state')
+  await expect(state.getByText(/^SMS: onaylanan 246 kişi.* gönderil(di|medi).*\.$/)).toBeVisible()
   await expect(
-    page.getByText(/^E-posta: onaylanan 286 kişi.* gönderil(di|medi).*\.$/),
+    state.getByText(/^E-posta: onaylanan 286 kişi.* gönderil(di|medi).*\.$/),
   ).toBeVisible()
   // Every message ended: the ones that went out and the ones that did not add up to the
   // frozen audience (FR-SND-09).
