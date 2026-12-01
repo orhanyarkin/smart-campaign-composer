@@ -378,6 +378,16 @@ it('ContentEditor explains each failure and clears the partial text', async () =
       actions: ['Yeniden üret'],
     },
     {
+      // A retry does not help until the configuration is fixed: no primary action (B1).
+      code: 'llm_rejected',
+      title: 'Teknik bir sorun oluştu.',
+      body: 'Hiçbir şey kaydedilmedi. Teknik ekibe haber verin.',
+      errors: [],
+      problems: [],
+      actions: ['Yeniden üret'],
+      noPrimary: true,
+    },
+    {
       code: 'brief_changed',
       title: 'Brief bu sırada değişti.',
       errors: [],
@@ -406,6 +416,12 @@ it('ContentEditor explains each failure and clears the partial text', async () =
       expect(text, c.code).not.toContain(e.message)
     }
     expect(wrapper.findAll('.content-actions button').map((b) => b.text())).toEqual(c.actions)
+    if ('body' in c) {
+      expect(wrapper.get('[role="alert"]').text(), c.code).toContain(c.body)
+    }
+    expect(wrapper.findAll('.content-actions .ui-button--primary').length, c.code).toBe(
+      'noPrimary' in c ? 0 : 1,
+    )
     if (c.code === 'brief_changed') {
       await button(wrapper, 'Güncel durumu yükle').trigger('click')
       expect(wrapper.emitted('reload')).toHaveLength(1)

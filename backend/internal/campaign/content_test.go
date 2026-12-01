@@ -264,6 +264,7 @@ func TestContentStream_EmitsFailedWithItsCode(t *testing.T) {
 		{"a refusal", []llmtest.Step{llmtest.Refusal("I will not write this.")}, "llm_refused", 1, false},
 		{"a timeout", []llmtest.Step{llmtest.Fail(context.DeadlineExceeded)}, "llm_timeout", 1, false},
 		{"the LLM down", []llmtest.Step{llmtest.Fail(&llm.APIError{Status: 529})}, "llm_unavailable", 1, false},
+		{"a rejected request", []llmtest.Step{llmtest.Fail(&llm.APIError{Status: 400})}, "llm_rejected", 1, false},
 		{"a stream that broke", []llmtest.Step{{Response: llm.Response{Text: validCopy}, Err: errors.New("stream: unexpected EOF"), BreakAfter: 3}}, "llm_unavailable", 1, false},
 	}
 	for _, tc := range cases {

@@ -50,7 +50,7 @@ type State =
   | { kind: 'running' }
   | { kind: 'ready'; preview: Preview }
   | { kind: 'blocked'; preview: Preview }
-  | { kind: 'failed'; message: string }
+  | { kind: 'failed'; message: string; rejected?: boolean }
 
 const state = shallowRef<State>({ kind: hasRule ? 'loading' : 'idle' })
 const elapsed = useElapsed()
@@ -94,10 +94,19 @@ async function run() {
     if (request.signal.aborted) {
       state.value = { kind: 'idle', note: 'Durduruldu. Kampanya olduğu gibi kaldı.' }
     } else {
-      state.value = {
-        kind: 'failed',
-        message: error instanceof ApiError ? error.message : 'Beklenmeyen bir hata oluştu.',
-      }
+      state.value =
+        error instanceof ApiError && error.code === 'llm_rejected'
+          ? // A retry gets the same answer until the settings are fixed (B1): a technical
+            // problem, not the brief's (the user's words).
+            {
+              kind: 'failed',
+              message: 'Teknik bir sorun oluştu.',
+              rejected: true,
+            }
+          : {
+              kind: 'failed',
+              message: error instanceof ApiError ? error.message : 'Beklenmeyen bir hata oluştu.',
+            }
     }
   } finally {
     elapsed.stop()
@@ -244,7 +253,8 @@ function capitalize(text: string) {
       </template>
 
       <UiBanner v-else-if="state.kind === 'failed'" tone="danger" :title="state.message">
-        <p>Kampanya olduğu gibi kaldı. Yeniden deneyebilirsiniz.</p>
+        <p v-if="state.rejected">Kampanya olduğu gibi kaldı. Teknik ekibe haber verin.</p>
+        <p v-else>Kampanya olduğu gibi kaldı. Yeniden deneyebilirsiniz.</p>
       </UiBanner>
     </div>
 
@@ -252,7 +262,9 @@ function capitalize(text: string) {
       <UiButton variant="primary" @click="run">Kitleyi çıkar</UiButton>
     </div>
     <div v-else-if="state.kind === 'failed'" class="audience-actions">
-      <UiButton variant="primary" @click="run">Kitleyi yeniden çıkar</UiButton>
+      <UiButton :variant="state.rejected ? undefined : 'primary'" @click="run"
+        >Kitleyi yeniden çıkar</UiButton
+      >
     </div>
     <div v-else-if="state.kind === 'ready'" class="audience-actions-block">
       <div class="audience-actions">

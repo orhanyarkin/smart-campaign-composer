@@ -69,7 +69,7 @@ disagree, fix one of them in the same change.
 7. CI pipeline (a CASE bonus, made core).
 8. README, DECISIONS.md, ai-sessions/, eval set.
 
-### 2.2 Out of scope (intentional; README "Known limitations" repeats this table)
+### 2.2 Out of scope (intentional; `docs/LIMITATIONS.md`, linked from README "Known limitations", repeats this table)
 | Item | Reason / what a real system would do |
 |---|---|
 | Login, roles, SSO, four-eyes approval | One local operator assumed. Real: SSO, and the approver is not the author |
@@ -78,7 +78,7 @@ disagree, fix one of them in the same change.
 | İYS integration | The user-table consent fields stand in for İYS |
 | DKIM signing, SPF and DMARC | The sending provider signs, and RFC 8058 needs its signature to cover the unsubscribe headers (FR-CNT-15). The mock signs nothing |
 | Third-party SMS link shortener | Our own minimal `/r/{code}` redirect covers SMS (FR-CNT-16) |
-| Several sender instances | The limiter is in-process. Real: a distributed limiter |
+| Several sending workers | The limiter is in-process, so an advisory lock lets one worker send at a time and a second one stands by (D-01). A holder whose host drops off the network keeps the lock until TCP notices (assumption: OS keepalive defaults). Real: a distributed limiter (S-13) |
 | SMS sender ID registration | Turkish networks take only a registered alphanumeric sender ID (§13); the sending provider registers it. `SMS_SENDER_ID` is an obvious placeholder (D-25) |
 | A mock provider that survives a restart | Its dedupe record and delivery counts live in memory, so a mock restarted during a send forgets them. A real provider keeps them |
 | Rule editing by hand, event-order operator, OR across fields | The rule only comes from the brief. See Suggestions |
@@ -88,7 +88,7 @@ disagree, fix one of them in the same change.
 | Frequency capping | Suggestion S-04. A new campaign is a new send: people who got an earlier campaign get the new one too, and the screen does not warn (the user's decision, 2026-12-01) |
 | Multi-tenancy, UI localisation | Single tenant, Turkish UI |
 | Data retention and KVKK deletion flows | Not part of the case |
-| Bonuses B-1..B-4 | Start only after the core is done (§10) |
+| Bonuses B-1..B-4 | Start only after the core is done (§10). B-1..B-3 are three of the CASE's four bonuses (its fourth, the CI pipeline, is core: DEL-07); B-4 is the user's own idea |
 | Turkish grammar and fluency of the copy | No rule checks them, and the eval measures only the rules: a case suffix the verb does not take passes every check. The marketer reads every message before approving it, and that is where it is caught (D-09, the user's decision 2026-12-01). An LLM judge for the eval is B-4 |
 
 ### 2.3 Unfinished work
@@ -229,7 +229,7 @@ by one newline.
   - `db`: Postgres.
   - `migrate` and `seed`: one-shot jobs.
   - `api`: Go, REST plus SSE.
-  - `worker`: Go sender, one instance.
+  - `worker`: Go sender; one sends at a time, under an advisory lock (D-01).
   - `mock-provider`: Go.
   - `web`: the Vue 3 + Vite build behind nginx, which proxies `/api` and `/r/` to the
     api, with buffering off so SSE works.
@@ -260,9 +260,10 @@ by one newline.
   - The audience call answers 200 with the preview, or with `blocked` and the catalog
     when the rule lists unsupported criteria. A run that ends without a rule answers
     the error envelope: 422 `generation_failed` or `llm_refused`, 503
-    `llm_unavailable`, 504 `llm_timeout`, with `details.attempts`; a client that went
-    away gets no answer. 409 `campaign_approved` after approval, 409 `brief_changed`
-    when the brief was edited during the run (slice 1).
+    `llm_unavailable`, 502 `llm_rejected`, 504 `llm_timeout`, with
+    `details.attempts`; a client that went away gets no answer. 409
+    `campaign_approved` after approval, 409 `brief_changed` when the brief was edited
+    during the run (slice 1).
   - The content call refuses before the LLM with the error envelope: 409
     `audience_required` (no rule yet), 409 `audience_blocked` (FR-AUD-05), 409
     `campaign_approved`, 422 `sms_budget_too_small` with the budget in `details`
@@ -639,9 +640,11 @@ attempts.**
     message without the model's words.
   - Transport errors (429, 5xx, timeout) use the SDK's backoff and do not use up attempts.
     If they outlast the SDK's retries, the stage ends without a repair attempt:
-    `llm_unavailable` for a connection error, a 429 or 5xx, or a 4xx that rejects the
-    request, and `llm_timeout` for a deadline (FR-LLM-03). A cancel by the caller ends
-    it with `canceled`.
+    `llm_unavailable` for a connection error, a 429 or 5xx, and `llm_timeout` for a
+    deadline (FR-LLM-03). A 4xx that rejects the request (400, 401, 403, 404: a wrong
+    key, model or setting) is not retried and ends it with `llm_rejected`, since trying
+    again gets the same answer until the configuration is fixed (the code tour's B1,
+    2026-12-01). A cancel by the caller ends it with `canceled`.
   - When attempts run out, the error is `generation_failed`, nothing is saved, and the
     output is never used unvalidated.
   - Every attempt increments `scc_llm_attempts_total{stage,outcome,reason}`, a valid one
@@ -653,6 +656,7 @@ attempts.**
   `TestGeneration_DoesNotRetryRefusal`, `TestGeneration_DoesNotRetryRefusalFromTheAPI`,
   `TestGeneration_TreatsMaxTokensTruncationAsInvalid`,
   `TestGeneration_TransportErrorsDoNotConsumeRepairAttempts`,
+  `TestGeneration_RejectedRequestEndsWithLLMRejectedAndIsNotRetried`,
   `TestGeneration_CountsFailedAttemptsByReason`,
   `TestGeneration_LogsSchemaViolationAsAnomalyWithoutContent`,
   `TestAudienceAPI_ReturnsAttemptsUsed` (the attempt rows hold the raw output)
@@ -713,13 +717,19 @@ attempts.**
       `llm_refused` (with "Yeniden üret" beside it), and alone for `sms_budget_too_small`
       and `audience_blocked`, where the same audience gives the same answer; "Güncel
       durumu yükle" for `brief_changed`, `audience_required` and `campaign_approved`,
-      which loads the campaign as it is now and opens the step its status needs.
+      which loads the campaign as it is now and opens the step its status needs. For
+      `llm_rejected` no action is primary: the panel says a technical problem
+      occurred, that nothing was saved, and to tell the technical team ("Teknik bir
+      sorun oluştu.", then "Hiçbir şey kaydedilmedi. Teknik ekibe haber verin."), and
+      keeps a plain "Yeniden üret" for after the fix. The audience step says the same,
+      with "Kampanya olduğu gibi kaldı." as its other failures (the user's words,
+      2026-12-01, after the ux-reviewer's U1 to U3).
     - A cancel that lands after the last answer still saves nothing.
     - Each code has its own sentence, ending with a period: `generation_failed` (with
       the last attempt's problems in the marketer's words, one sentence per code, never
       the repair note), `llm_refused` (never the model's words), `llm_timeout`,
-      `llm_unavailable`, `sms_budget_too_small`, a broken connection, a cancel, and
-      `superseded` (the page loads the current state).
+      `llm_unavailable`, `llm_rejected`, `sms_budget_too_small`, a broken connection, a
+      cancel, and `superseded` (the page loads the current state).
     - A stream from the LLM that breaks after it started is not retried: the SDK
       retries a request only until its response starts (SDK v2.15.0,
       `internal/requestconfig`), and the docs say the SDK ends the stream with an error
@@ -1183,11 +1193,19 @@ attempts.**
   - The mock's own limit (FR-MCK-02) checks this independently. With random failures
     off, a 1,000-per-channel run gets zero rate-limit 429s from the mock and sustains at
     least 90/s per channel.
+  - "Across all workers": the limiter lives in the process, so only one worker sends at
+    a time. It holds a Postgres advisory lock while it sends; another worker on the
+    same database stands by and takes over when the first stops or loses its lock
+    connection (D-01, the code tour's B4, 2026-12-01).
 - Tests: `TestRateLimiter_NeverExceedsRatePerChannel` (fake clock),
   `TestSend_DispatchLogAtMost100PerChannelInAnySlidingSecond`,
   `TestSend_ChannelsAreLimitedIndependently`,
-  `TestSend_NoRateLimit429sAndAtLeast90PerSecondWithoutFailures` (integration)
-- Code: `internal/sender/ratelimit.go`, `internal/sender/sender.go` (the dispatcher)
+  `TestSend_NoRateLimit429sAndAtLeast90PerSecondWithoutFailures` (integration),
+  `TestSend_SecondWorkerSendsNothingWhileTheFirstHoldsTheLock`,
+  `TestSend_StandbyWorkerTakesOverWhenTheSenderStops`,
+  `TestSend_WorkerThatLosesTheLockStopsSendingUntilItTakesItAgain`
+- Code: `internal/sender/ratelimit.go`, `internal/sender/sender.go` (the dispatcher),
+  `internal/sender/lock.go` (the send lock)
 
 **FR-SND-03 Every attempt carries the idempotency key and the same payload.**
 - Accept:
@@ -1438,7 +1456,8 @@ attempts.**
     with 429, 5xx or a connection error are assumed not to be billed (assumption).
     `Messages.New` retries a 5xx or a dropped connection even when the server may have
     processed the request, so this stays an assumption.
-    README states the bound, and the eval estimate prints it (EVAL-01).
+    README states the bound (its demo mode, in `docs/WALKTHROUGH.md`), and the eval
+    estimate prints it (EVAL-01).
 - Tests: `TestConfig_DefaultsToMockLLMWithoutKey`,
   `TestConfig_AnthropicProviderWithoutKeyFailsFast`,
   `TestConfig_EachCallUsesItsOwnModelAndEffort`,
@@ -1540,7 +1559,7 @@ attempts.**
   `TestCampaignStats_CountsOtherCampaignsMessagesAhead`,
   `TestCampaignStats_Reports429sThroughputAndPause`,
   `TestCampaignStats_MarksAStaleHeartbeat`, `TestSender_WritesAHeartbeatWhileItRuns`,
-  `TestStatus_ReportsTheWorkerHeartbeat`, `TestDashboardStream_EndsWhenTheServerShutsDown`
+  `TestSender_StandbyWritesNoHeartbeat`, `TestStatus_ReportsTheWorkerHeartbeat`, `TestDashboardStream_EndsWhenTheServerShutsDown`
   (integration), vitest
   `Dashboard shows failure kinds as separate rows`, vitest
   `Dashboard follows the event stream and closes it once completed`, vitest
@@ -1695,8 +1714,12 @@ attempts.**
   - On SIGTERM, the worker stops claiming, finishes in-flight work within 10 s and
     exits 0.
   - Anything left over is reclaimed by lease expiry.
-- Tests: `TestWorker_GracefulShutdownFinishesInFlightAndStopsClaiming`
-- Code: `cmd/worker/main.go`, `internal/sender/sender.go` (`Run`)
+  - The send lock is let go only after the calls in flight are recorded, so a worker
+    that stands by takes over only then (slice 8).
+- Tests: `TestWorker_GracefulShutdownFinishesInFlightAndStopsClaiming`,
+  `TestSend_StandbyWorkerTakesOverWhenTheSenderStops`
+- Code: `cmd/worker/main.go`, `internal/sender/sender.go` (`Run`),
+  `internal/sender/lock.go` (`dropLock`)
 
 **NFR-REL-04 Startup is idempotent.**
 - Accept:
@@ -1718,12 +1741,21 @@ attempts.**
   - DB down: `/readyz` returns 503, the API returns 503 JSON, and the worker stops
     claiming and resumes when the DB returns.
   - Provider down: retries until they run out, then `failed`.
-  - LLM down: controlled error (`llm_unavailable`, FR-CNT-08).
+  - LLM down: controlled error (`llm_unavailable`, FR-CNT-08). An LLM API that
+    rejects our request (a wrong key, model or setting) gets its own controlled error,
+    `llm_rejected`, and the screen says that a technical problem occurred and to tell
+    the technical team, with no retry as its main action (B1).
 - Tests: `TestWorker_ResumesAfterDatabaseOutage`,
   `TestSend_ProviderDownExhaustsRetriesThenFails`,
   `TestGeneration_LLMUnavailableReturnsControlledError`,
-  `TestAudienceAPI_LLMFailuresReturnControlledErrors`
-- Code: `internal/sender/sender.go` (claims tried again), `internal/llm`
+  `TestGeneration_RejectedRequestEndsWithLLMRejectedAndIsNotRetried`,
+  `TestSend_WorkerThatLosesTheLockStopsSendingUntilItTakesItAgain`,
+  `TestAudienceAPI_LLMFailuresReturnControlledErrors`, vitest
+  `AudiencePanel sends the marketer to the technical team when the AI settings reject the request`
+- Code: `internal/sender/sender.go` (claims tried again), `internal/sender/lock.go`
+  (`takeLock`: the lock tried again), `internal/llm`, `internal/campaign/http.go`,
+  `internal/campaign/content_http.go`, `web/src/components/AudiencePanel.vue`,
+  `web/src/components/ContentEditor.vue`
 
 ### 7.2 Concurrency and repeated requests (NFR-CON)
 **NFR-CON-01 Race detector.**
@@ -2002,7 +2034,11 @@ attempts.**
   - Each setting under `.claude/` has a stated purpose, a test or proof (TOOL-01..10),
     and a row in the README "AI tooling" table.
   - A setting with no use is removed, not kept for show.
-- Proof: `README.md#AI tooling`
+  - The files under `.claude/` that git ignores (`settings.local.json`, `worktrees/`)
+    are one contributor's and are not part of the repository.
+- Proof: `README.md#AI tooling`, `README.md#extraKnownMarketplaces`
+- Code: `.claude/settings.json`, `.claude/hooks/`, `.claude/agents/`,
+  `.claude/skills/ui-taste/`, `.claude/claude-security-guidance.md`
 
 ### 7.6 Accessibility (NFR-A11Y)
 **NFR-A11Y-01 Keyboard, focus, live regions, contrast and motion.**
@@ -2080,7 +2116,15 @@ is verified.
 **TOOL-04 Plugins.**
 - Accept: every enabled plugin has a README row saying where it is used. An unused
   plugin is removed before delivery.
-- Proof: `README.md#AI tooling`
+  - The audit of slice 8 (2026-12-01) read the session exports for each plugin's use:
+    `frontend-design` was never loaded and is removed. `typescript-lsp` and
+    `jdtls-lsp`, on in the user's own settings, are turned off for this project in
+    `.claude/settings.json`, which overrides the user's settings per plugin (the
+    user's decision: the TypeScript code is under `web/`, so a server started at the
+    root reports errors that are not there, and there is no Java).
+- Proof: `README.md#AI tooling`,
+  `.claude/settings.json#"typescript-lsp@claude-plugins-official": false`
+- Code: `.claude/settings.json`
 
 **TOOL-05 `make verify`.**
 - Accept: it runs lint, typecheck, test, trace-check and smoke (compose up, API happy
@@ -2215,8 +2259,24 @@ is verified.
   - a "Sources" section.
   - Every claim about the outside world carries a source link and checked date, or is
     marked "(assumption)" (§1). This includes the RabbitMQ/Kafka scale thresholds.
+  - It covers each item itself or through a document under `docs/` it links. The
+    README shows what the app is, how to set it up and how it is verified; the long
+    forms (how the app works, the eval, the measurements, security, known limitations,
+    looking back, sources) live in `docs/WALKTHROUGH.md`, `docs/EVAL.md`,
+    `docs/MEASUREMENTS.md`, `docs/SECURITY.md`, `docs/LIMITATIONS.md`,
+    `docs/LOOKING-BACK.md` and `docs/SOURCES.md`, with a short summary left in the
+    README. Its `sh` blocks, the AI tooling table, the full table beyond the happy path,
+    the runbook, the most striking places where the agent was wrong, and the headings
+    the Proofs below name stay in the README (the user's decisions, 2026-12-01).
+  - Added by the user at the start of slice 8 (`10-delivery`, 2026-12-01): a table of
+    what the tests cover beyond the happy path, each row with a test that exists; the
+    slice 5 send measurement; a short runbook; and "Looking back", from the code tour
+    (`ai-sessions/09b-code-tour.txt`) and from where the agent was wrong, taken only
+    from `ai-sessions/` and `DECISIONS.md` with the line that shows each.
 - Proof: `README.md#Known limitations`, `README.md#Not done`, `README.md#AI tooling`,
-  `README.md#Sources`
+  `README.md#Sources`, `README.md#Beyond the happy path`, `README.md#Measurements`,
+  `README.md#Runbook`, `README.md#Looking back`
+- Code: `README.md`, `ai-sessions/README.md`
 
 **DEL-04 DECISIONS.md.**
 - Accept: one entry per decision (context, decision, rejected alternatives,
@@ -2344,8 +2404,10 @@ is verified.
   - Each run writes, under `eval/results/` (committed):
     - `<date>-<label>.jsonl`: every attempt's raw answer, stop reason, usage and
       latency. The graders read only this record, so `make eval-report RUN=<file>`
-      grades a run again without a call, for example after a grader fix. Its first
-      line pins what was measured: the git revision, marked dirty when `backend/` had
+      grades a run again without a call, for example after a grader fix. It grades
+      against today's case set; when that set's hash differs from the one the record
+      names, the report says so at its top, since a gold rule may have changed under
+      the run (the code tour's B7, 2026-12-01). Its first line pins what was measured: the git revision, marked dirty when `backend/` had
       changes, the fixed prompt of each call and form, in full, and each call's
       structured-output schema as sent;
     - `<date>-<label>.md`, the report, with one row per (call, model, effort, prompt
@@ -2378,6 +2440,7 @@ is verified.
   `TestEval_RejectsAPromptFormTheAppDoesNotHave`,
   `TestEval_CountsAnAttemptWithoutAnswerAsError`,
   `TestEval_RegradesARunFromItsRecordWithoutCalls`,
+  `TestEvalReport_WarnsWhenTheCaseSetChangedSinceTheRun`,
   `TestEval_WritesRecordReportAndLedgerRow`,
   `TestEval_FlagsAnswerServedByAnotherModel`,
   `TestEval_BuildsTheCatalogTheAppLoads` (integration),
@@ -2499,6 +2562,10 @@ is verified.
 Gate: the core is done when every §6-§9 ID passes trace-check (or is in README "Not
 done" with a reason) and CI is green on `main`. No bonus starts before that.
 
+B-1 to B-3 are bonuses of the CASE. Its fourth, the CI pipeline, was made core
+(DEL-07) and is done. B-4 is not in the CASE: it is the user's own idea, from reading
+the generated copy (2026-12-01).
+
 1. **B-1 Scheduled send.**
    - Approval takes a `scheduled_at`, entered and shown in `DISPLAY_TZ`. Deliveries get
      `next_attempt_at = scheduled_at`, and the campaign is `scheduled`.
@@ -2537,7 +2604,7 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
 ## 11. Assumptions (for approval)
 - **A-01 Database:** Postgres (current stable) is both the database and the queue.
 - **A-02 Backend layout:** Go 1.27, one module in `backend/`. api and worker are
-  separate processes; one worker instance. Libraries: stdlib `net/http`, pgx v5, our own
+  separate processes; one worker sends at a time (an advisory lock, D-01). Libraries: stdlib `net/http`, pgx v5, our own
   migration runner and queue, `anthropic-sdk-go/v2`, Prometheus `client_golang`
   (D-11).
 - **A-03 Frontend:** Vue 3 + Vite + TypeScript, `<script setup>`. No chart library:
@@ -2570,7 +2637,7 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
     streamed in chunks.
   - **Demo:** deterministic keyword rules over a small vocabulary: cities, "son N gün",
     sepet, alışveriş/satın alma, %N, channel words.
-  - Demo mode is not NLU, and the README says so.
+  - Demo mode is not NLU, and the README says so (`docs/WALKTHROUGH.md`, "Demo mode").
 - **A-09 Seed data:**
   - 5,000 users, a fixed RNG seed, event times relative to an anchor (re-anchored on
     every start, FR-SEED-01), about 15 cities, Turkish names, and a birth date so that

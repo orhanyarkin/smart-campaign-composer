@@ -9,7 +9,7 @@ import (
 // a heartbeat stale after three of these (FR-OBS-01).
 const HeartbeatEvery = 5 * time.Second
 
-// heartbeatSQL writes the one heartbeat row (one worker, D-01).
+// heartbeatSQL writes the one heartbeat row, of the worker that holds the send lock (D-01).
 const heartbeatSQL = `INSERT INTO worker_heartbeat (id, beat_at) VALUES (true, $1)
 ON CONFLICT (id) DO UPDATE SET beat_at = EXCLUDED.beat_at`
 

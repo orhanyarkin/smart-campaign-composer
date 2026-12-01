@@ -48,6 +48,9 @@ type Attempt struct {
 	// Budget is the time this attempt was given: the shorter of its own deadline and the
 	// time left in the stage.
 	Budget time.Duration
+	// HTTPStatus is the status of an error answer from the LLM API, 0 otherwise. The log
+	// carries it, so an operator can tell a wrong key (401) from a wrong model (404).
+	HTTPStatus int
 }
 
 // Result is what Generate returns, with or without an error.
@@ -101,8 +104,9 @@ func NewGenerator(o Options) (*Generator, error) {
 //   - A max_tokens stop counts as an invalid answer.
 //   - A refusal is final: CodeRefused, no retry.
 //   - A call that returns no answer (timeout, 429/5xx after the SDK's retries, LLM
-//     unreachable) ends the stage with CodeTimeout or CodeUnavailable. It never uses up
-//     a repair attempt, and never starts another.
+//     unreachable, a request the API rejects) ends the stage with CodeTimeout,
+//     CodeUnavailable or CodeRejected. It never uses up a repair attempt, and never
+//     starts another.
 //   - When the attempts run out, the error is CodeGenerationFailed.
 //
 // Each attempt gets the shorter of task.AttemptTimeout and the time left in the stage;
@@ -208,9 +212,13 @@ func (g *Generator) failedCall(ctx context.Context, att *Attempt, err error) *Er
 		att.Reason = ReasonTimeout
 		return &Error{Code: CodeTimeout, Message: "the model call exceeded its time limit", Err: context.DeadlineExceeded}
 	}
-	if apiErr, ok := errors.AsType[*APIError](err); ok && rejected(apiErr.Status) {
+	apiErr, isAPIErr := errors.AsType[*APIError](err)
+	if isAPIErr {
+		att.HTTPStatus = apiErr.Status
+	}
+	if isAPIErr && rejected(apiErr.Status) {
 		att.Reason = ReasonRequestRejected
-		return &Error{Code: CodeUnavailable, Message: "the LLM API rejected the request", Err: err}
+		return &Error{Code: CodeRejected, Message: "the LLM API rejected the request", Err: err}
 	}
 	att.Reason = ReasonUnavailable
 	return &Error{Code: CodeUnavailable, Message: "the LLM could not be reached", Err: err}
@@ -280,7 +288,7 @@ func hasKind(errs []FieldError, kind ErrorKind) bool {
 // model made up).
 func (g *Generator) report(ctx context.Context, stage Stage, att Attempt) {
 	g.metrics.record(stage, att.Outcome, att.Reason, att.Latency)
-	g.logger.InfoContext(ctx, "llm_attempt",
+	attrs := []any{
 		"stage", string(stage),
 		"attempt", att.Number,
 		"outcome", string(att.Outcome),
@@ -290,7 +298,12 @@ func (g *Generator) report(ctx context.Context, stage Stage, att Attempt) {
 		"cache_read_tokens", att.Usage.CacheReadInputTokens,
 		"cache_creation_tokens", att.Usage.CacheCreationInputTokens,
 		"output_tokens", att.Usage.OutputTokens,
-	)
+	}
+	if att.HTTPStatus != 0 {
+		// The status only, never the body (FR-CNT-08).
+		attrs = append(attrs, "http_status", att.HTTPStatus)
+	}
+	g.logger.InfoContext(ctx, "llm_attempt", attrs...)
 	if att.Reason == ReasonInvalidJSON || att.Reason == ReasonSchemaViolation {
 		g.logger.WarnContext(ctx, "llm_output_anomaly",
 			"stage", string(stage),

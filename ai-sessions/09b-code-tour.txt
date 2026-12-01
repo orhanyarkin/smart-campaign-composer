@@ -1,0 +1,1726 @@
+ ▐▛███▛█   Claude Code v2.1.333
+▝▜██████▀  Opus 5.5 · Claude Max
+ ▝▝   ▝▝   ~/code/smart-campaign-composer
+
+
+❯ bu oturum kod turu, hiçbir dosyayı değiştirme sadece oku. genel ve domain     
+  kararları ben verdim ama kodu agentlarla yazdık, teslimden önce uygulamayı    
+  satır düzeyinde de daha detaylı incelemek istiyorum. şu akışları sırayla      
+  anlat, her birinde hangi dosya ve fonksiyonda olduğunu göster, neden böyle    
+  yapıldığını ve daha basit alternatifin neden seçilmediğini söyle benim de     
+  kararlarım vs vardı onları da katabilirsin. brief ten kitle kuralına ve sqle  
+  giden yol ve sql guard vs vs. llm katmanı, structured output onarım döngüsü   
+  streaming parser.onay transactionı ve snapshot. kuyruk lease idempotency      
+  retry 429. sse dashboard. eval. her bölümün sonunda bana sorular fazla        
+  olmadan sor ben cevaplıyım yanlışsa düzelt. her bölümde bu gereksiz karmaşık  
+  mı sorusuna da dürüst cevap ver, sadeleştirilebilecek bişi varsa not al ama   
+  değiştirme. önce kısa bi yol haritası ver                                     
+
+  Searched for 1 pattern, read 1 file, listed 2 directories (ctrl+o to expand)
+
+● Bash(sed -n 1113,1190p DECISIONS.md && grep -n 'sqlguard\|func Test'
+      backend/internal/store/sqlguard_test.go | head -20 && grep -n -A3
+      'forbidigo' .golangci.yml | he…)
+  ⎿  - **Status:** accepted, 2026-11-28. Slice 0 (`ai-sessions/03-skeleton`
+     ), the user's
+       decision. Built and closed in slice 1 (NFR-SEC-06). Changed on 2026-
+     … +83 lines (ctrl+o to expand)
+
+● Advising using Fable 5.2
+  ⎿  ✔ Advisor has reviewed the conversation and will apply the feedback
+
+  Listed 1 directory (ctrl+o to expand)
+
+● Onaydaki snapshot ile kuyruk aynı deliveries tablosunu paylaşıyor;
+  segment/compile.go:102 satırında FreezeAudience bunu onay transaction'ı içinde
+  yazıyor. Bölüm 3 ile 4'ü bu yüzden birlikte ele alacağım. · summary
+
+● Updated plan
+  ⎿  /plan to preview
+
+● Approved Claude's plan
+  ⎿  Plan saved to: ~/.claude/plans/bu-oturum-kod-turu-abundant-kernighan-of-d83
+     8bc13-b04e-4092-bf86-889f4de9e6d9.md · /plan to edit
+     Kod turu: yol haritası (salt okuma)
+
+     Bağlam
+
+     Teslimden önce, kararlarını senin verdiğin ama kodunu agent'ların yazdığı
+     uygulamayı
+     satır düzeyinde gezeceğiz. Hiçbir dosya değişmeyecek: commit yok,
+     make/docker/test
+     çalıştırmak da yok, çünkü onlar container ve cache üretir. Bir şeyi
+     çalıştırmak
+     gerekirse önce sana soracağım.
+
+     Nasıl ilerleyeceğiz
+
+     - Her mesajda tek bölüm anlatacağım, sonra durup cevabını bekleyeceğim.
+     - Her bölümün yapısı aynı:
+       a. Akış adım adım, dosya:satır ve fonksiyon adlarıyla. Satır numaralarını
+          o an
+          okuduğum koddan alacağım.
+       b. Neden böyle yapıldı ve daha basit alternatif neden seçilmedi. Hangi
+          D-kararı
+          olduğunu ve kararın sende mi agent'ta mı olduğunu belirteceğim
+          (DECISIONS.md ile
+          memory'deki slice notlarına bakarak).
+       c. "Gereksiz karmaşık mı?" sorusuna dürüst cevap: somut, daha basit bir
+          alternatif ve
+          o alternatifin hangi SPEC ID'yi ya da testi bozacağı. Hiçbirini
+          bozmuyorsa
+          "fazla inşa edilmiş" diyeceğim.
+       d. Bulgular: kod ile DECISIONS/SPEC uyuşmazsa ya da hata görürsem ayrı
+          yazacağım.
+          Kod gerçeği gösterir, DECISIONS niyeti.
+       e. 2-3 açık uçlu soru, seçenek vermeden. Sen cevaplayacaksın, ben
+          dosya:satır ile
+          doğrulayacağım ya da düzelteceğim.
+     - Sadeleştirme notları sohbette numaralı ve kümülatif bir listede tutulacak
+       (S1, S2…),
+       turun sonunda toplu liste vereceğim. Dosyaya ya da memory'ye
+       yazmayacağım.
+
+     Bölümler (senin sıranla)
+
+     1. Brief → kitle kuralı → SQL, ve SQL guard
+     campaign/http.go → campaign/audience.go Audience.Run, AudienceTask,
+     validator
+     → segment/rule.go Decode, strictUnmarshal → segment/validate.go Validate
+     (katalog/whitelist) → segment/compile.go
+     CountQuery/compile/arguments/CountAudience
+     (sabit parçalar + bound parametreler, 1. consent kontrolü) →
+     segment/describe.go.
+     Guard: store/sqlguard_test.go (go/parser ile sabit SQL zorunluluğu, 3
+     istisna) +
+     backend/.golangci.yml forbidigo. LLM çağrısı burada kara kutu, ayrıntısı
+     Bölüm 2'de.
+     Kararlar: D-02, D-13.
+
+     2. LLM katmanı: structured output, onarım döngüsü, streaming parser
+     llm/llm.go (tipler, hata kodları) → llm/generate.go Generator.run/judge/
+     repairNotice (sınırlı onarım) → llm/anthropic/anthropic.go params (JSON
+     schema
+     output, prompt cache, effort) → llm/stream.go → llm/jsondelta.go
+     DeltaParser
+     (492 satır, elle yazılmış artımlı parser) → campaign/content.go
+     contentValidator,
+     content_http.go (SSE ile akıtma, "streamed but locked" kilidin nerede
+     uygulandığı) →
+     web/src/composables/useContentStream.ts. llm/mock ile test yolu.
+     Kararlar: D-03, D-09, D-21.
+
+     3. Onay transaction'ı ve snapshot
+     campaign/approve.go Approve (content hash, tek seferlik onay, recheck,
+     claimCode) → segment/compile.go FreezeQuery/FreezeAudience (kitle
+     deliveries'e donar: snapshot kuyruğun kendisi) → migration 0005/0006/0007.
+     "Daralabilir, genişleyemez" kuralı, AudienceChangedError.
+     Kararlar: D-06, D-07, D-08, D-05 (idempotency key'in doğduğu yer).
+     Kopya kuralları (rune limitleri, render, footer) ayrı bölüm almıyor: Bölüm
+     2'de
+     validator olarak, burada da yeniden kontrol olarak geçecek.
+
+     4. Kuyruk: lease, idempotency, retry, 429
+     queue/queue.go Claim (batch, SKIP LOCKED, lease token), Accept/Fail/Retry/
+     leased → sender/sender.go Run/dispatch/process/sweep → sender/store.go
+     prepare (send anında render ve 2. consent kontrolü) → sender/ratelimit.go,
+     sender/retry.go Classify/Backoff → provider/provider.go Send/retryAfter →
+     mockprovider (hata profili). Unknown outcome (0008).
+     Kararlar: D-01, D-05, D-24, D-25, memory'deki S5 kararları (1A-4A).
+
+     5. SSE dashboard
+     httpapi/sse.go → campaign/events.go events/sameState → campaign/stats.go
+     Stats/readCounts/readQueue → web/nginx.conf (buffering, timeout) →
+     web/src/composables/useSendStream.ts → views/CampaignView.vue.
+     Kararlar: D-26, S7 kararları.
+
+     6. Eval
+     internal/eval: cases.json, plan.go (tahmin), run.go Runner/cappedClient
+     (bütçe tavanı), grade.go (sameRule, wider, injected), report.go (606
+     satır),
+     ledger.go, cmd/eval, eval/prices.json, eval/results/.
+     Kararlar: D-22, D-09, S3 notları.
+
+     Özellikle karmaşıklığına bakacağım yerler
+
+     jsondelta.go, sqlguard_test.go (700+ satır), eval/report.go ve eval paketi
+     geneli,
+     sender'daki lease ve unknown-state mantığı.
+
+     Doğrulama
+
+     Tur salt okuma olduğu için doğrulama: her iddiada okunmuş dosya:satır
+     referansı,
+     senin cevaplarının koda karşı kontrolü, en sonda git status'un hâlâ temiz
+     olması.
+
+● Yol haritası onaylandı. 1. bölüm için kodu okuyorum.
+
+  Searched for 1 pattern, read 7 files (ctrl+o to expand)
+
+● Bash(grep -n 'saveAudienceSQL' -A6 backend/internal/campaign/campaign.go |
+      head -12 && sed -n 135,160p backend/internal/campaign/http.go)
+  ⎿  192:const saveAudienceSQL = "UPDATE campaigns SET status = $3, audienc
+     e_rule = $4, requested_channels = $5, " + clearContent + ", updated_at
+      = $6 " +
+     … +35 lines (ctrl+o to expand)
+
+  Searched for 1 pattern, read 2 files, recalled 2 memories (ctrl+o to expand)
+
+● Bölüm 1'in kodunu okudum. İki iddiayı testlere karşı doğruluyorum, sonra
+  yazıyorum.
+
+● Bash(grep -rn 'consent is not part\|consent'
+      backend/internal/segment/rule_test.go
+      backend/internal/segment/schema_internal_test.go | head; grep -n '^func
+      Test' back…)
+  ⎿  backend/internal/segment/rule_test.go:252:      // The schema has no
+     consent
+      key and no consent field, so the decoder rejects both.
+     backend/internal/segment/rule_test.go:253:      wantDecodeError(t,
+     strings.R
+     … +58 lines (ctrl+o to expand)
+
+● Bash(wc -l backend/internal/store/sqlguard_test.go && grep -rn
+      'ErrBriefChanged' backend/internal/campaign/http.go | head -3 && sed -n
+      135,162p backend/internal/segm…)
+  ⎿  734 backend/internal/store/sqlguard_test.go
+     backend/internal/campaign/http.go:209:  case errors.Is(err,
+     ErrBriefChan
+     ged):
+     … +27 lines (ctrl+o to expand)
+
+● Bash(sed -n 583,647p backend/internal/store/sqlguard_test.go)
+  ⎿  func TestSQLGuard_RejectsSQLFromAVariable(t *testing.T) {
+             wantReported(t, nil,
+                     fixture{"internal/segment", "find.go", variableSQL},
+     … +62 lines (ctrl+o to expand)
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Bölüm 1: Brief'ten kitle kuralına ve SQL'e, ardından SQL guard
+
+  Akış
+
+  1. HTTP girişi. İstek POST /api/campaigns/{id}/audience ile
+  backend/internal/campaign/http.go:139 API.audience'a gelir. Handler önce yazma
+  süresini StageTimeout + 15s'ye uzatır (http.go:141), çünkü LLM aşaması
+  sunucunun genel write timeout'undan uzun sürebilir.
+
+  2. Çalıştırmanın başı. backend/internal/campaign/audience.go:89 Audience.Run
+  sırayla şunları yapar:
+  - Kampanyayı okur. Onaylı, gönderilmekte ya da bitmiş bir kampanyada durur
+    (audience.go:94).
+  - Şehir kataloğunu her çalıştırmada DB'den okur:
+    backend/internal/segment/catalog.go:46 LoadCatalog.
+
+  3. LLM görevi. audience.go:203 AudienceTask görevi dört parçadan kurar:
+  - Prefix (system prompt): backend/internal/llm/prompts/audience.go:18.
+    Yalnızca katalogdan oluşur, bu yüzden her çağrıda bayt bayt aynıdır ve
+    prompt cache'e girer.
+  - Data: prompts/audience.go:58-64. Brief içindeki & < > escape edilir ve metin
+    <brief>…</brief> arasına konur. Böylece brief kendi etiketini kapatıp
+    talimat gibi görünemez.
+  - Schema: segment.Schema(cat).
+  - Validate: validator(cat) (audience.go:217).
+
+  4. gen.Generate (audience.go:108). Bu bölümde kara kutu olarak bakıyoruz:
+  validator'ın kabul ettiği bir cevap gelene kadar en fazla 3 deneme yapar.
+  Ayrıntısı Bölüm 2'de.
+
+  5. Denemelerin kaydı. Her deneme, istemci bağlantıyı kopardıysa bile
+  kaydedilir: context.WithoutCancel ile 10 saniyelik ayrı bir context kullanılır
+  (audience.go:111). Kayıt recordAttempts (audience.go:257-283) ile tek batch
+  halinde generations tablosuna yazılır.
+
+  6. Doğrulama: üç katman, her biri bir öncekinin yapamadığını yapar.
+  - A. API tarafında schema (constrained decoding):
+    backend/internal/segment/schema.go:27. Her (field, op) çifti için ayrı bir
+    anyOf şekli var. Bu şekiller whitelist tablosundan üretilir (schema.go:60
+    shapes), bu yüzden schema ile Validate birbirinden kopamaz. Şehirler enum
+    olarak verilir (schema.go:32). Schema'da min/max yok, çünkü API bu anahtar
+    kelimeleri reddediyor (schema.go:12-14).
+  - B. Decode: backend/internal/segment/rule.go:112. Dört kontrol yapar:
+    - DisallowUnknownFields ve JSON'dan sonra fazladan veri kalmaması
+      (rule.go:163-173).
+    - exactKeys (rule.go:177). Gerekli, çünkü encoding/json anahtarları
+      büyük/küçük harfe bakmadan eşler ve "Field" girdisini kabul ederdi.
+    - Enum'lar için UnmarshalJSON (rule.go:142-160).
+    - Sürüm kontrolü (rule.go:117).
+  - C. Validate: backend/internal/segment/validate.go:70. Şunlara bakar:
+    - Whitelist tablosu ve her çiftin aldığı parametreler (validate.go:32-50).
+    - Şehir ve yaş en fazla birer kez geçebilir (validate.go:107-116).
+    - Bir çiftin almadığı parametre gelmemeli (validate.go:148-160).
+    - Sınırlar ve şehrin katalogda birebir bulunması (validate.go:189).
+    - unsupported_criteria içinde kontrol karakteri ya da bidi karakteri
+      olmaması (validate.go:221).
+  - Hata mesajları. Decode hatasında modele encoding/json'ın metni değil, sabit
+    bir mesaj gider (audience.go:221-224). Sebep: o metin modelin uydurduğu
+    anahtarı tekrarlar ve bu da onarım turunda modele geri giden bir enjeksiyon
+    kanalı olur. Validate mesajları da model değerlerini hiç alıntılamaz.
+
+  7. Önizleme. audience.go:182 preview:
+  - unsupported_criteria boş değilse akış bloklanır. Sayım yapılmaz ve katalog
+    gösterilir (audience.go:184-186).
+  - Boşsa now mikrosaniyeye kırpılır (audience.go:188). Postgres timestamptz
+    hassasiyeti mikrosaniye olduğu için Go'daki pencere ile DB'deki pencere bu
+    sayede aynı olur.
+
+  8. Derleyici. backend/internal/segment/compile.go:
+  - fragments tablosu (compile.go:24-46): her (field, op) çiftinin sabit bir SQL
+    parçası var. Parçalardaki ? işaretleri compile içinde $lead+n olarak
+    yeniden numaralanır (compile.go:162-173). Sayımda lead=0, freeze'de lead=3.
+  - arguments (compile.go:182):
+    - Yaş, birth_date karşılaştırmasına çevrilir. Tarihler Go'da hesaplanır. 29
+      Şubat için ayrı bir düzeltme var: yearsBefore (compile.go:308).
+    - Event kind'ı enum'dan gelse bile parametre olarak bağlanır
+      (compile.go:221).
+    - Pencere [now-N×24h, now]'dur. Önizlemenin gösterdiği pencere ile sayımın
+      kullandığı pencere aynı Window fonksiyonundan gelir (compile.go:301).
+  - Consent, 1. kontrol: SMSFilter ve EmailFilter sabitleri (compile.go:50-53)
+    countPrefix içine FILTER olarak gömülü (compile.go:60). Kuralın bu
+    filtreleri adlandırma, kaldırma ya da değiştirme yolu yok. Aynı sorgu her
+    kanal için en uzun ismi de bulur; bu, SMS'in en kötü durumda kaç karakter
+    tutacağını hesaplamak için gerekli (Bölüm 2 ve 3).
+  - ErrNotCompilable (compile.go:83), Validate'ten geçmemiş bir kuralın
+    çalışmasını engelleyen dördüncü kapı.
+
+  9. Kayıt. backend/internal/campaign/campaign.go:199 SaveAudience korumalı bir
+  UPDATE yapar (campaign.go:192-193). WHERE brief_revision = $2 AND status IN 
+  (…) koşulu sayesinde, LLM çalışırken brief değiştiyse eski brief'ten üretilen
+  kural yeni brief'in üzerine yazılmaz; sonuç ErrBriefChanged olur
+  (campaign.go:227). Ayrıca yeni bir kural kaydedildiğinde içerik temizlenir
+  (clearContent).
+
+  10. Açıklama. backend/internal/segment/describe.go:18 Describe, Türkçe cümleyi
+  LLM metninden değil kuralın kendisinden yazar. Böylece pazarlamacı, gerçekten
+  çalışacak olanı onaylar.
+
+  SQL guard
+
+  İki katman var:
+  - forbidigo: internal/store ve internal/segment paketlerinde fmt.Sprintf'i
+    yasaklar (backend/.golangci.yml:33-44). Yalnızca Sprintf'i yakalar.
+  - backend/internal/store/sqlguard_test.go:
+    - Test dışındaki tüm Go dosyalarını go/parser ile okur
+      (sqlguard_test.go:336).
+    - Query, QueryRow ve Exec çağrılarında 2. argümanı, Queue çağrısında 1.
+      argümanı SQL olarak alır (sqlguard_test.go:194).
+    - Bu argümanın string literal, const ya da bunların + ile birleşimi olmasını
+      şart koşar (sqlguard_test.go:215).
+    - Yalnızca adı listede olan üç fonksiyon istisnadır
+      (sqlguard_test.go:40-50).
+    - Sanitize() yalnızca pgtest paketinde geçer (sqlguard_test.go:235-242).
+  - Neden gerekli: gosec G201/G202 yalnızca database/sql çağrılarına bakıyor,
+    pgx çağrılarını görmüyor. Bu S0'da denenip doğrulandı (D-13).
+
+  Seçilmeyen alternatifler
+
+  ┌────────────────────────┬─────────────────────────────────────┬─────────┐
+  │       Alternatif       │           Neden seçilmedi           │  Karar  │
+  ├────────────────────────┼─────────────────────────────────────┼─────────┤
+  │ Modelin SQL ya da      │ CASE yasaklıyor                     │ brief   │
+  │ WHERE parçası yazması  │                                     │         │
+  ├────────────────────────┼─────────────────────────────────────┼─────────┤
+  │                        │ Structured output özyinelemeli      │         │
+  │ Özyinelemeli AND/OR    │ schema ifade edemiyor, Türkçe       │ sen     │
+  │ ağacı                  │ açıklaması da zorlaşır. S-02'ye     │ (D-02)  │
+  │                        │ ertelendi                           │         │
+  ├────────────────────────┼─────────────────────────────────────┼─────────┤
+  │ Consent'in kuralın     │ Bir prompt injection kitleyi        │         │
+  │ parçası olması         │ genişletebilirdi, bu yüzden consent │ sen     │
+  │                        │  kodda                              │         │
+  ├────────────────────────┼─────────────────────────────────────┼─────────┤
+  │ İfade edilemeyen       │ Kitle sessizce genişlerdi, bunun    │         │
+  │ kriteri atıp devam     │ yerine akış bloklanıyor             │ sen     │
+  │ etmek                  │                                     │         │
+  ├────────────────────────┼─────────────────────────────────────┼─────────┤
+  │                        │ Türkçe i/İ ve ı/I yeni hatalar      │         │
+  │ Enum'ları büyük/küçük  │ açar. Harf hatası bir onarım        │ sen     │
+  │ harfe duyarsız eşlemek │ denemesine mal olur ve eval bunu    │ (29.11) │
+  │                        │ sayar                               │         │
+  ├────────────────────────┼─────────────────────────────────────┼─────────┤
+  │ "Almayan" = son        │ Literal okuma seçildi, terk edilmiş │ sen     │
+  │ sepetten sonra almayan │  sepet okuması S-01'e gitti         │         │
+  ├────────────────────────┼─────────────────────────────────────┼─────────┤
+  │ Takvim günü penceresi  │ Kayan N×24h penceresi seçildi, saat │ sen     │
+  │                        │  enjekte edilen clock'tan           │         │
+  ├────────────────────────┼─────────────────────────────────────┼─────────┤
+  │ Tüm parametreleri      │ Eval örnek koşusunda Haiku count'u  │         │
+  │ opsiyonel tek bir      │ eksik yazdı, bu yüzden anyOf        │ veriyle │
+  │ condition schema'sı    │ şekillere geçildi (schema.go:16-22) │         │
+  ├────────────────────────┼─────────────────────────────────────┼─────────┤
+  │ ruleguard ile SQL      │ Yeni bir DSL bağımlılığı getirirdi  │ sen     │
+  │ kontrolü               │                                     │ (D-13)  │
+  ├────────────────────────┼─────────────────────────────────────┼─────────┤
+  │ Count ve freeze'in tek │ Hangi SQL ifadesinin nerede         │ sen     │
+  │  ortak yardımcıdan     │ çalıştığını gizler, bu yüzden       │ (4A)    │
+  │ geçmesi                │ üçüncü istisna adıyla listelendi    │         │
+  └────────────────────────┴─────────────────────────────────────┴─────────┘
+
+  Gereksiz karmaşık mı?
+
+  Kural dili ve derleyici: hayır. compile.go 314 satır, yarısı yorum. ?
+  işaretlerini yeniden numaralamak, parçaları birleştirmenin en basit yolu.
+
+  Üç katmanlı doğrulama: fazla değil. Gereksiz tekrar gibi görünüyor ama her
+  katman ayrı bir boşluğu kapatıyor:
+  - Schema sınırları taşıyamıyor (API min/max'ı reddediyor), o işi Validate
+    yapıyor.
+  - Schema'nın uygulandığına güvenilmiyor: "LLM çıktısı güvenilmez" kuralı var,
+    ayrıca mock/demo LLM schema'ya uymak zorunda değil. Bu boşluğu Decode
+    kapatıyor.
+
+  Tek küçük israf, kuralın iki kez decode edilmesi (audience.go:219 ve
+  audience.go:120). Bunu gidermek için llm.Validator imzasını değiştirmek
+  gerekir, buna değmez.
+
+  SQL guard: fikir doğru, uygulama biraz fazla inşa edilmiş. Dosya toplam 734
+  satır: yaklaşık 370 satır guard, gerisi guard'ın kendi testleri. Bunun
+  yaklaşık 100 satırı (sqlguard_test.go:74-176) blok kapsamı takibi: yerel const
+  kabul edilsin ve paket sabitini gölgeleyen yerel bir değişken yakalansın diye
+  var. Oysa ürün kodunda fonksiyon içinde tanımlı tek bir SQL sabiti yok (tek
+  yerel const bloğu backend/internal/seed/generate.go:219'da ve SQL değil).
+  Sıfırdan başlasaydım, Go'nun tipli string hilesini düşünürdüm: type SQL string
+  ile ince bir sarmalayıcı. Untyped sabitler bu tipe kendiliğinden dönüşür, ama
+  string tipli bir değişken dönüşmez; böylece değişkenle birleştirme derleme
+  hatası olur. Bunun da maliyeti var: tüm pgx çağrılarını sarmalamak gerekir ve
+  SQL(v) biçiminde açık bir kaçış kapısı kalır. Teslimden önce değiştirmeye
+  değmez.
+
+  Bulgular
+
+  Hata bulmadım. Kod D-02 ve D-13'ün söylediğini yapıyor. Tek bir uyumsuzluğa
+  yakın durum var, onu sadeleştirme notu olarak aşağıya yazdım (S1).
+
+  Sadeleştirme notları (kümülatif liste)
+
+  - S1: Validate içindeki consent'e özel mesaj (validate.go:95-97) ve "kanal
+    değil" dalı (validate.go:125-127) LLM yolundan erişilemiyor. Decode'un enum
+    kontrolü önce reddediyor (rule.go:142, rule.go:148), testte de bu dala
+    yalnızca "kodla kurulmuş kural" ile ulaşılıyor (rule_test.go:255). Yani
+    model sms_consent yazarsa açıklayıcı consent mesajını değil, genel schema
+    mesajını görür. Savunma kodu olarak zararsız; öncelik düşük.
+  - S2: sqlguard_test.go:74-176 blok kapsamı takibi. Fonksiyon düzeyinde tek bir
+    "yerel isimler" kümesi tutmak yeterdi. Kaybedilecek tek şey yerel const'un
+    kabul edilmesi olurdu.
+
+  Sorular
+
+  1. Pazarlamacı "Kitleyi çıkar"a bastı, LLM 20 saniyedir çalışıyor. Bu sırada
+     başka bir sekmede brief'i düzenleyip kaydetti. LLM cevabı geldiğinde ne
+     olur: kural kaydedilir mi, denemeler kaydedilir mi, kullanıcı ne görür?
+  2. Pencerenin başlangıcı neden Go'da hesaplanıp parametre olarak gidiyor da
+     SQL'de now() - interval '30 days' yazılmıyor? Aklına gelen bütün sebepleri
+     say.
+  3. Bir geliştirici internal/campaign içinde db.QueryRow(ctx, 
+     fmt.Sprintf("SELECT … WHERE id = '%s'", id)) yazsa bunu ne yakalar: lint
+     mi, guard mı, ikisi birden mi? Peki aynı geliştirici CountAudience dışında
+     bir fonksiyonda q := countPrefix + where yazıp db.QueryRow(ctx, q, args...)
+     çağırsa?
+
+❯ /effort medium 
+  ⎿  Set effort level to medium (saved as your default for new sessions): Balanced approach with standard implementation and testing
+
+✻ Cogitated for 4m 32s · done 3:38 PM
+
+❯ 1- kural kaydedilmez, brief revision değiştiği için update hiçbir satıra      
+  dokunmuyor, ErrBriefChanged dönüyor. denemeler kaydedilir ama, onlar ayrı     
+  context ile önceden yazılıyor. kullanıcı da brief değişti tekrar dene gibi    
+  bir hata görür. 2- önizlemede gösterilen pencereyle sayımdaki aynı olsun      
+  diye. bi de testte saati sabitleyebiliyoruz, db'nin now()'unu                 
+  sabitleyemezsin. ayrıca app ile db saati farklı olabilir. 30 days da          
+  timezonea göre kayabiliyo, N×24 saat net. 3-ilkini sadece guard yakalar, lint 
+  sprintf e sadece store ve segmentte bakıyo campaignde bakmıyo. ikincisini de  
+  guard yakalar çünkü q değişken, sabit değil. lint zaten görmez sprintf yok.   
+  o birleştirmeye sadece listedeki 3 fonksiyonda izin var                       
+
+● Bash(sed -n 207,211p backend/internal/campaign/http.go)
+  ⎿          case errors.Is(err, ErrApproved):
+                     httpapi.WriteError(w, http.StatusConflict,
+     "campaign_approved", "Onayl
+     anmış bir kampanya değiştirilemez.", nil)
+     … +4 lines (ctrl+o to expand)
+
+● Üç cevap da doğru; ilk ikisine küçük eklemeler var, üçüncüsü de gosec ve lint
+  kuralının kapsamını açıklıyor. Sıradaki adım olarak 2. bölümün kodunu
+  okuyorum. · summary
+
+  Read 7 files, listed 1 directory (ctrl+o to expand)
+
+● Bash(grep -rn '\.Complete()\|parser\.Err\|\.Err() error' backend
+      --include=*.go | grep -v _test.go; grep -rn 'Fields *='
+      backend/internal/content/*.go | head -3; sed…)  ⎿  backend/internal/content/schema.go:50:var Fields = []string{FieldSMSBo
+     dy, FieldEmailSubject, FieldEmailBody}
+         attempts: number,
+     … +121 lines (ctrl+o to expand)
+
+● Bash(grep -n 'LLM_[A-Z_]*' .env.example | head -20; sed -n 45,52p
+      backend/internal/content/schema.go; grep -n 'Decision' -A12 DECISIONS.md |
+      sed -n '/D-21/,$p' | hea…)
+  ⎿  37:LLM_PROVIDER=mock
+     42:LLM_AUDIENCE_MODEL=claude-sonnet-5-5
+     43:LLM_AUDIENCE_EFFORT=medium
+     … +45 lines (ctrl+o to expand)
+
+● Bölüm 2: LLM katmanı (structured output, onarım döngüsü, streaming parser)
+
+  Katmanlar
+
+  LLM tarafı dört parçadan oluşuyor:
+
+  - Arayüz ve tipler: backend/internal/llm/llm.go. Hangi sağlayıcının
+    kullanıldığını bilmez.
+  - Onarım döngüsü: backend/internal/llm/generate.go. Tek bir yerde yaşar, iki
+    aşama da (kitle ve içerik) bunu kullanır.
+  - Gerçek adaptör: backend/internal/llm/anthropic/anthropic.go.
+  - Streaming: backend/internal/llm/stream.go ve
+    backend/internal/llm/jsondelta.go. Yalnızca içerik aşaması stream eder.
+
+  Testler llm/mock ve llmtest/scripted.go ile çalışır, gerçek anahtar gerekmez.
+
+  1. Structured output (adaptör)
+
+  anthropic.go:145 params isteği kurar:
+
+  - System prompt: Prefix, CacheControl: ephemeral ile gönderilir
+    (anthropic.go:149-152). Brief ve onarım notu ayrı bir user mesajı olarak
+    gider (anthropic.go:153). Bu sayede prefix bayt bayt aynı kalır ve cache her
+    seferinde tutar.
+  - Schema ve effort: JSON schema OutputConfig.Format ile verilir. Bu, API'nin
+    cevabı schema'ya göre üretmesini sağlar (constrained decoding). Effort da
+    aynı yerde config'den gelir (anthropic.go:154-157).
+  - Varsayılan bırakılmaz. checkRequest (anthropic.go:202-218) model, effort,
+    max_tokens, schema ya da timeout'tan biri eksik bir isteği reddeder. Eksik
+    timeout'ta SDK 10 dakikalık varsayılanını kullanırdı.
+  - Retry sayısı. options retry sayısını config'ten açıkça verir
+    (anthropic.go:163, LLM_MAX_RETRIES=2).
+  - Cevabın okunması. response yalnızca text bloklarını birleştirir
+    (anthropic.go:179), çünkü bu modellerde thinking blokları cevaptan önce
+    gelir.
+  - Hata dönüşümü. apiError HTTP hatasını yalnızca status ve request id'ye
+    indirir (anthropic.go:169). Response body hiçbir yere sızmaz.
+
+  Model seçimi (.env.example:42-45): kitle için Sonnet 5.5 (effort medium),
+  içerik için Opus 5.5 (effort low). Opus low varsayılanı senin kararın, eval'e
+  dayanıyor (D-09).
+
+  2. Onarım döngüsü
+
+  generate.go:119 run. Her deneme için sırayla:
+
+  1. Zaman bütçesi. Her denemenin süresi min(AttemptTimeout, aşamada kalan süre)
+     (generate.go:131-135). Süre iki kez sınırlanıyor: içerik denemesi başına
+     120 s, aşamanın tamamı için 180 s. Aşama sınırı olmasa üç içerik denemesi 6
+     dakika sürebilirdi.
+  2. Onarım notu. 2. ve 3. denemelerde notu Data'nın sonuna ekler, Prefix'e
+     dokunmaz (generate.go:139-141). repairNotice (generate.go:315) en fazla 20
+     hata ve hata başına en fazla 300 rune taşır. Böylece bir validator prompt'u
+     sınırsız büyütemez.
+  3. Cevap hiç gelmediyse: failedCall (generate.go:195) devreye girer. Timeout
+     llm_timeout olur. 4xx llm_unavailable olur. 408, 409 ve 429 ise SDK'nın
+     kendi retry'larının tükendiği anlamına gelir; bunlar da llm_unavailable
+     (generate.go:222-228). Önemli olan şu: transport hatası bir onarım denemesi
+     harcamaz, aşamayı bitirir.
+  4. Cevap geldiyse: judge (generate.go:240) sırayla bakar:
+     - Refusal kesin karardır, tekrar denenmez (generate.go:242).
+     - max_tokens ile kesilmiş cevap geçersiz sayılır (generate.go:245).
+     - Beklenmeyen bir stop reason da geçersizdir.
+     - Ardından json.Valid kontrolü yapılır, en son validator çalışır.
+     - Validator hatası KindSchema ise sebep schema_violation, KindRule ise
+       rule_violation olarak kaydedilir.
+  5. Log ve metrik. report (generate.go:281) model metninden hiçbir şey yazmaz:
+     ham metni, mesajı, hatta field path'i bile. Path de modelin uydurduğu bir
+     anahtarı taşıyabilir. Structured output altında olmaması gereken
+     invalid_json ve schema_violation durumları ayrıca anomali olarak loglanır.
+  6. Sonuç. Result.Output yalnızca validator'ın kabul ettiği cevaptır; diğer
+     bütün durumlarda nil (generate.go:55-57, generate.go:173). Doğrulanmamış
+     çıktı katmandan dışarı hiç çıkmaz.
+
+  3. İçerik aşaması ve stream
+
+  Başlatma. backend/internal/campaign/content.go:91 Content.Start LLM'den önce
+  iki şey yapar:
+
+  - SMS bütçesi kontrolü. Kitledeki en uzun isimle yapılan en kötü durum
+    render'ından sonra SMS'e yeterli yer kalmıyorsa model hiç çağrılmaz,
+    BudgetError döner (content.go:103-105).
+  - Sahiplenme. claimContentSQL içeriği temizler ve content_generation_id
+    alanına bu çalıştırmanın id'sini yazar (content.go:82-84, content.go:118).
+    Bir önceki çalıştırma ErrSuperseded sebebiyle iptal edilir
+    (content.go:130-133). Sahiplenme ve kayıt aynı mutex altında yapılır,
+    böylece DB'nin kaydetmesine izin verdiği çalıştırma her zaman en son
+    kaydedilen olur.
+
+  Çalıştırma. content.go:214 Generation.Run:
+
+  - GenerateStream çağrılır. Denemeler kayda geçer.
+  - İptal son cevaptan sonra gelse bile iptal kazanır (content.go:241).
+  - Cevap saveContentSQL ... WHERE content_generation_id = $2 ile kaydedilir
+    (content.go:207-208). Satır eşleşmezse whyUnchanged nedenini söyler: brief
+    mi değişti, kampanya mı onaylandı, yoksa daha yeni bir üretim mi başladı.
+
+  Stream zinciri:
+
+  - stream.go:61 call, her deneme için yeni bir DeltaParser açar ve SDK'dan
+    gelen her text parçasını parser'a verir.
+  - Parser her string değerinin path'ini ve yeni gelen metnini EventDelta olarak
+    bildirir.
+  - backend/internal/campaign/content_http.go:75 generateContent bu olayları
+    SSE'ye çevirir: attempt, delta, invalid, validated, failed, superseded.
+    Delta'lardan yalnızca üç içerik path'i gönderilir (content_http.go:93,
+    content/schema.go:50).
+  - D-21, senin kararın: invalid olayında ekran hatanın code'unu Türkçe bir
+    cümleye çevirir. Message metni ise modele yazılmış onarım notudur ve ekranda
+    hiç gösterilmez (content_http.go:30-36).
+
+  "Streamed but locked" kilidi üç yerde tutuluyor:
+
+  - Arka uç, kayıt: akan metin hiçbir yere kaydedilmez. Kaydedilen,
+    validator'dan geçmiş res.Output'tur (content.go:245-253).
+  - Ön yüz: validated olayındaki content, DB'ye yazılan kayıttan gelir
+    (content_http.go:107). Ön yüz o anda akan alanları atar ve onu gösterir
+    (web/src/composables/useContentStream.ts:197-203). Yeni bir deneme
+    başladığında alanlar boşaltılır (useContentStream.ts:173-182).
+  - Onay: content_ready durumunu ve hash'i şart koşar. Ayrıntısı Bölüm 3'te.
+
+  4. Streaming parser
+
+  jsondelta.go, 492 satırlık, elle yazılmış, byte byte çalışan bir durum
+  makinesi:
+
+  - Ana iş: string değerinin path'ini takip etmek (jsondelta.go:272 currentPath)
+    ve chunk'lar arasında bölünmüş parçaları birleştirmek. Bölünebilen
+    parçalar: escape dizileri, \uXXXX, surrogate çiftleri ve UTF-8 baytları
+    (jsondelta.go:345-461). Yarım bir karakter hiçbir zaman gösterilmez.
+  - Ek iş: tam bir JSON sözdizimi denetçisi. Sayı durum makinesi
+    (jsondelta.go:289-341), true/false/null literal'leri, MaxDepth sınırı ve
+    Complete()/Err() fonksiyonları bunun parçası. Fuzz testi
+    FuzzIncrementalJSON_MatchesEncodingJSON (jsondelta_test.go:202), parser'ın
+    encoding/json ile birebir aynı karar verdiğini doğruluyor.
+
+  Seçilmeyen alternatifler
+
+  ┌──────────────────────┬──────────────────────────────────┬──────────────┐
+  │      Alternatif      │         Neden seçilmedi          │    Karar     │
+  ├──────────────────────┼──────────────────────────────────┼──────────────┤
+  │ Structured output'a  │ Schema sınırları ve whitelist'i  │              │
+  │ güvenip validator    │ ifade edemiyor. Enjekte edilmiş  │ sen (D-03)   │
+  │ yazmamak             │ bir model de schema'nın içinde   │              │
+  │                      │ kalarak cevap verir              │              │
+  ├──────────────────────┼──────────────────────────────────┼──────────────┤
+  │ Denemeler bitince    │ "Doğrulanmamış çıktı             │              │
+  │ çıktıyı kırpıp       │ kullanılmaz" kuralını bozar      │ sen          │
+  │ kullanmak            │                                  │              │
+  ├──────────────────────┼──────────────────────────────────┼──────────────┤
+  │ Refusal'da fallbacks │ Refusal kesin karardır, onun     │              │
+  │  ile başka bir       │ etrafından dolaşmak yok.         │ sen (S1)     │
+  │ modele geçmek        │ claude-api skill'inin önerisi    │              │
+  │                      │ bilerek reddedildi               │              │
+  ├──────────────────────┼──────────────────────────────────┼──────────────┤
+  │ Transport hatasının  │ 429/5xx modelin hatası değil.    │              │
+  │ da onarım denemesi   │ SDK'nın kendi backoff'u yeterli  │ sen          │
+  │ harcaması            │                                  │              │
+  ├──────────────────────┼──────────────────────────────────┼──────────────┤
+  │ Ham model metnini    │ Pazarlamacı ham JSON görürdü ve  │ (bu seçenek  │
+  │ ekrana akıtmak       │ alan bazında canlı sayaç olmazdı │ hiç gündeme  │
+  │                      │                                  │ gelmedi)     │
+  ├──────────────────────┼──────────────────────────────────┼──────────────┤
+  │ Hata mesajı için tek │                                  │              │
+  │  metin, notu açılır  │ Kutuyu açan okur yine modelin    │ sen (A)      │
+  │ bir kutuda gizlemek  │ dilini görür                     │              │
+  │ (D-21 B)             │                                  │              │
+  └──────────────────────┴──────────────────────────────────┴──────────────┘
+
+  Gereksiz karmaşık mı?
+
+  Onarım döngüsü: hayır. 341 satır, ama içerdiği her dalın bir SPEC maddesi ya
+  da testi var: refusal, max_tokens, transport hatası, aşama süresi, iptal. Bu,
+  isterlerin gerektirdiği karmaşıklık.
+
+  Supersede mekanizması: biraz çift katmanlı ama haklı. Doğruluğu yalnızca DB
+  koruması (content_generation_id) sağlıyor; çok sayıda API instance'ında da
+  çalışır. Bellekteki running map'i ve mutex, eski LLM çağrısını erkenden kesip
+  token parasını korumak için var. Kaldırılırsa hiçbir şey yanlış kaydedilmez,
+  yalnızca para boşa harcanır. Bu yüzden kalmalı.
+
+  jsondelta.go: fazla inşa edilmiş, bu bölümdeki en net örnek.
+
+  - Ürün kodu Complete() ve Err() fonksiyonlarını hiç çağırmıyor; yalnızca
+    testler kullanıyor (grep ile doğruladım). Cevabın geçerli JSON olup
+    olmadığına judge içindeki json.Valid karar veriyor (generate.go:252).
+  - Yani "tam sözdizimi denetçisi" katmanı, yaklaşık 120 satır, yalnızca testte
+    güven vermek için var: sayı durum makinesi, literal doğrulama, MaxDepth,
+    Complete/Err. Path takibi için sayının nerede bittiğini bilmek yeterli;
+    geçerli bir sayı olup olmadığını denetlemeye gerek yok.
+  - Daha basit alternatif: içeriğin schema'sında yalnızca üç sabit string path
+    var. Biriken tamponu her chunk'ta toleranslı bir şekilde yeniden taramak
+    (açık string'i kapatıp json.Unmarshal etmek), yarım escape ve UTF-8
+    kuyruğunu kırpmakla birlikte yaklaşık 50 satır tutar. Bu O(n²) bir yöntem,
+    ama cevap birkaç KB olduğu için önemsiz.
+  - Kaybedilecek şey: fuzz testinin verdiği "encoding/json ile birebir"
+    garantisi.
+  - Bunu yazmak bir agent'ın tercihi gibi görünüyor. D-03 yalnızca "kendi
+    artımlı parser'ımız gerekecek, bölünmüş escape'leri doğru işlemeli" diyor,
+    tam bir sözdizimi denetçisi istemiyor. Kod çalışıyor ve fuzz testinden
+    geçiyor; teslimden önce dokunmaya değmez.
+
+  Bulgular
+
+  B1 (küçük, kullanıcıya görünen metin). failedCall 4xx'i ReasonRequestRejected
+  olarak doğru kaydediyor, ama kullanıcıya giden kod yine llm_unavailable ve
+  ekrandaki mesaj "Yapay zekâ hizmetine ulaşılamadı ya da yanıt yarıda kesildi."
+  (generate.go:211-213, content_http.go:130-131). 400 hatası tipik olarak bizim
+  tarafımızdaki bir schema ya da parametre hatasıdır. Kullanıcı hizmet kesik
+  sanıp tekrar dener, sonuç değişmez. Log ve metrik doğru, yalnızca ekrandaki
+  metin yanıltıcı.
+
+  Sadeleştirme notları (kümülatif liste)
+
+  - S1: Validate içindeki consent ve kanal dalları LLM yolundan erişilemiyor.
+    (Bölüm 1)
+  - S2: SQL guard'daki blok kapsamı takibi. (Bölüm 1)
+  - S3: jsondelta.go içindeki tam sözdizimi denetçisi katmanı
+    (jsondelta.go:131-145 ve jsondelta.go:289-341, literal'ler, MaxDepth) üründe
+    kullanılmıyor. Toleranslı bir tarayıcı ya da tamponu yeniden ayrıştırma
+    yeterdi.
+
+  Sorular
+
+  1. İçerik aşamasında Anthropic API arka arkaya 429 dönüyor ve SDK'nın
+     retry'ları tükeniyor. Kaç onarım denemesi harcanmış olur, API'ye toplam en
+     fazla kaç HTTP isteği gitmiş olabilir, kullanıcı hangi kodu görür?
+  2. Supersede mekanizmasının hangi yarısı tek process'e bağlı? API'yi iki
+     instance olarak çalıştırsak ve pazarlamacı iki sekmeden aynı anda "Üret"e
+     bassa: neyin doğruluğu korunur, ne kaybedilir?
+  3. Onarım notu neden Prefix'e değil Data'nın sonuna ekleniyor? Ve neden bu not
+     ekrana gitmiyor, ekran onun yerine neyi gösteriyor?
+
+✻ Worked for 1m 46s · done 3:54 PM
+
+❯ 1- ilk deneme başlıyo ama 429 transport hatası olduğu için onarım denemesi    
+  harcanmadan aşama bitiyo. yani 1 deneme 0 onarım. apiye en fazla 3 istek      
+  gider, ilk istek artı sdknın 2 retryı. kullanıcı llm_unavailable görür.2-     
+  running map ve mutex tek processe bağlı, db koruması her instanceta çalışır.  
+  iki instanceta kayıt yine doğru olur, sadece son başlayan üretim yazılır. ama 
+  eski llm çağrısı kesilmez sonuna kadar çalışır, token parası boşa gider. 3-   
+  prefix hiç değişmesin diye, değişirse cache bozulur. not datanın sonuna       
+  eklenince cache tutuyo. not ekrana gitmiyo çünkü modele yazılmış,             
+  pazarlamacıya değil. ekran hata kodunu türkçe bi cümleye çevirip gösteriyo    
+
+● Üçü de doğru. Küçük eklemeler:
+
+  1. Doğru. Genel üst sınır ayrıca 3 × (1 + LLM_MAX_RETRIES) = 9 istek
+     (generate.go:17-21), ama bu senaryoda ilk deneme aşamayı bitirdiği için en
+     fazla 3 istek gider. Ekranda llm_unavailable görünür, deneme de generations
+     tablosuna error/unavailable olarak yazılır.
+  2. Doğru. Bir ayrıntı daha: eski çalıştırmanın denemeleri de kayda geçer,
+     sonra yazma girişimi whyUnchanged ile ErrSuperseded olarak sonuçlanır
+     (content.go:254-259). Yani boşa giden token'lar en azından ölçülüyor.
+  3. Doğru. D-21'in bir parçası daha var: Claude'un düzelteceği bir ara
+     reddedilmede ekran sorun listesini hiç göstermiyor, yalnızca "yeniden
+     yazıyor" diyor. Liste ancak son denemeden sonra, pazarlamacının bir karar
+     vermesi gerektiğinde açılıyor.
+  4. bölüm için kodu okuyorum.
+
+  Read 1 file (ctrl+o to expand)
+
+● Bash(cat backend/internal/store/migrate/sql/0005_approval.sql
+      backend/internal/store/migrate/sql/0006_approval_delete_guard.sql; sed -n
+      1,80p backend/internal/store/…)
+  ⎿  -- 0005 approval: the approval record, the frozen audience (the delive
+     ries, which are
+     -- also the queue), the campaign's code, the edited mark, and the guar
+     … +162 lines (ctrl+o to expand)
+
+  Searched for 1 pattern, recalled 1 memory (ctrl+o to expand)
+
+● Bash(grep -rn 'func NewRenderContext' -A10 backend/internal/content/ | head
+      -30; sed -n 360,404p DECISIONS.md; sed -n 404,445p DECISIONS.md | grep -n
+      'Decision' -A14)
+  ⎿  backend/internal/content/limits.go:48:func NewRenderContext(s Settings
+     , longestName string) RenderContext {
+     backend/internal/content/limits.go-49-  return NewRenderContextFor(s,
+     lo
+     … +75 lines (ctrl+o to expand)
+
+● Bölüm 3: Onay transaction'ı ve snapshot
+
+  Akış
+
+  Giriş: backend/internal/campaign/approve.go:407 API.approve. Gövde katı
+  şekilde decode edilir: bilinmeyen alan ya da JSON'dan sonra fazladan veri
+  varsa reddedilir (approve.go:408-411). Asıl iş approve.go:183
+  Approvals.Approve'da.
+
+  1. Transaction öncesi doğrulama. Id UUID biçiminde mi, en az bir kanal
+     seçilmiş mi, kanallar bilinen ve tekrarsız mı, her seçili kanal için
+     önizleme sayısı var mı, hash boş değil mi (approve.go:130-149).
+  2. Satır kilidi. SELECT … FOR UPDATE (approve.go:152, approve.go:197). Aynı
+     kampanyaya gelen paralel onaylar birincinin arkasında sıraya girer.
+  3. Duruma göre dallanma (approve.go:201-223):
+     - Zaten onaylıysa ve hash aynıysa, kayıtlı onayı 200 ile tekrar döner. Hash
+       farklıysa 409 campaign_approved.
+     - Kampanya draft ya da audience_ready ise 409. Cevapta kampanyanın şu anki
+       hali gider, ekran onu gösterebilsin diye.
+     - content_hash istekteki hash'e eşit değilse 409 content_changed. Bu,
+       "başka sekmede değişti" durumudur.
+  4. Freeze. now mikrosaniyeye kırpılır ve segment.FreezeAudience
+     (approve.go:226) çağrılır. Sorgu
+     backend/internal/segment/compile.go:102-113'te. Tek bir INSERT … SELECT … 
+     RETURNING şunları yapar:
+     - Kuralı onay anında yeniden çalıştırır. Kanal filtreleri sayımdakinin
+       aynısı (SMSFilter ve EmailFilter).
+     - Her (kullanıcı, kanal) için bir deliveries satırı yazar.
+     - İdempotency key'in doğduğu yer burası:
+       sha256(campaign_id|user_id|channel) DB içinde hesaplanır (compile.go:105,
+       D-05). Key deterministik olduğu için her retry'da aynıdır.
+     - Email satırlarına 128 bitlik bir unsubscribe token verilir
+       (compile.go:106).
+     - Donmuş sayıları ve kanal başına en uzun ismi döner.
+  5. "Daralabilir, genişleyemez" kuralı (approve.go:239-243). Seçili bir kanalda
+     donmuş sayı, pazarlamacının gördüğü sayıdan büyükse AudienceChangedError
+     döner (409). Küçükse onay geçer ve ekran donmuş sayıyı gösterir. Donmuş
+     kitle boşsa EmptyAudienceError döner (422, approve.go:244).
+  6. Kopya kurallarının yeniden kontrolü. recheck (approve.go:281-309, senin 3A
+     kararın). Kopya, önizlemede bütün kontrollerden geçmişti; o zamandan beri
+     değişmiş olabilecek tek şey en uzun isim. Bu yüzden yalnızca seçili
+     kanalların alanları, o kanalın donmuş kitlesindeki en uzun isimle yeniden
+     render edilir ve yalnızca CodeTooLong sonucuna bakılır.
+     - Rune sayımı, render ve footer burada content.NewRenderContext
+       (backend/internal/content/limits.go:48-64) üzerinden geçer. Context'e
+       linkler, SMS ve email footer'ı ve örnek unsubscribe token'ı girer.
+     - Kod uzunluğu sabit 8 karakter, bu yüzden SampleCode ile yapılan sayım,
+       gerçek kodla yapılacak sayımla aynı sonucu verir.
+  7. Kampanya kodu. claimCode (approve.go:325-350) base62 alfabesinden
+     crypto/rand ile 8 karakterlik bir kod çeker ve kampanyayı status='approved'
+     yapar. Her çekiliş kendi savepoint'inde yapılır; kod çakışırsa (23505)
+     yalnızca o savepoint geri alınır ve yeni kod çekilir.
+  8. Onay kaydı. insertApprovalSQL (approve.go:157-159) içeriği ve kuralı Go'dan
+     değil, kilitli satırdan SELECT ile kopyalar. Böylece kayıt, hash'in
+     adlandırdığı şeyin birebir aynısı olur. Kayıtta şunlar da tutulur:
+     kanallar, gösterilen ve donan sayılar, rule_hash.
+  9. Commit. Bu noktaya kadar herhangi bir hata defer Rollback ile her şeyi geri
+     alır (approve.go:195): delivery, kod, onay. Hiçbiri kalmaz.
+
+  DB tarafındaki emniyetler
+
+  Migration backend/internal/store/migrate/sql/0005_approval.sql:
+
+  - deliveries kuyruğun kendisi. Snapshot satırı aynı zamanda gönderim birimi ve
+    kuyruk işi (D-01). Ayrı bir enqueue adımı yok, Bölüm 4 bu satırları okuyor.
+  - Ertelenmiş FK. deliveries.campaign_id → approvals, DEFERRABLE INITIALLY 
+    DEFERRED. Onayı olmayan bir delivery hiçbir zaman commit edilemez.
+  - CHECK kısıtları. Onaylanmış kampanyanın içeriği ve kodu olmalı. Seçilen
+    kanallarla sayılar birbirini tutmalı. Donmuş toplam 0'dan büyük olmalı.
+  - Trigger'lar. campaigns_keep_approved, onaylı bir kampanyada brief, kural,
+    kopya ya da kod değişikliğini reddeder. approvals_are_final onay kaydında
+    UPDATE'i reddeder; 0006 aynısını DELETE için ekler. Bunlar API'nin verdiği
+    409'ların arkasındaki ikinci kat.
+
+  Seçilmeyen alternatifler
+
+  ┌─────────────────────────┬────────────────────────────────────┬──────────┐
+  │       Alternatif        │          Neden seçilmedi           │  Karar   │
+  ├─────────────────────────┼────────────────────────────────────┼──────────┤
+  │ Butonu yalnızca UI'da   │ İki sekmeyi ve ağ retry'ını        │ sen      │
+  │ kilitlemek              │ kapsamaz                           │ (D-06)   │
+  ├─────────────────────────┼────────────────────────────────────┼──────────┤
+  │ İkinci her onaya hata   │ Başarılı bir onayın retry'ı        │ sen      │
+  │ dönmek                  │ başarısızlık gibi görünürdü        │          │
+  ├─────────────────────────┼────────────────────────────────────┼──────────┤
+  │ Kitle büyüse de         │ Pazarlamacı bir sayı onaylıyor,    │ sen      │
+  │ onaylamak               │ sistem o sayıdan fazla kişiye      │ (D-07)   │
+  │                         │ göndermemeli                       │          │
+  ├─────────────────────────┼────────────────────────────────────┼──────────┤
+  │ Kitle küçülünce de      │ Consent geri çekmelerine uyulmalı, │ sen      │
+  │ yeniden sormak          │  bu yüzden daralmaya izin var      │          │
+  ├─────────────────────────┼────────────────────────────────────┼──────────┤
+  │ Onaydan sonra canlı     │ "Giden, onaylanan şeyin birebir    │ sen      │
+  │ kitle (gönderimde       │ aynısıdır" kuralını bozar          │ (30.11)  │
+  │ yeniden sorgu)          │                                    │          │
+  ├─────────────────────────┼────────────────────────────────────┼──────────┤
+  │ Onay kaydında yalnızca  │ Sender'ın kopyayı ve kuralı        │ sen      │
+  │ hash tutmak             │ kayıttan render edebilmesi için    │ (30.11)  │
+  │                         │ ikisinin kendisi de saklanıyor     │          │
+  ├─────────────────────────┼────────────────────────────────────┼──────────┤
+  │ Uzunluğu yeniden        │ Donmuş kitlede daha uzun bir isim  │          │
+  │ kontrol etmeden         │ çıkarsa SMS limiti aşılırdı        │ sen (3A) │
+  │ onaylamak               │                                    │          │
+  └─────────────────────────┴────────────────────────────────────┴──────────┘
+
+  Gereksiz karmaşık mı?
+
+  Transaction'ın kendisi: hayır. Yaklaşık 95 satır ve her adım bir istere
+  karşılık geliyor. FOR UPDATE ile içerik hash'inin birlikte kullanılması, çift
+  tıklama ve iki sekme sorununun en basit doğru çözümü.
+
+  DB tarafındaki emniyetler: çift katmanlı, ama bilinçli. API 409'ları ile DB
+  trigger'ları aynı şeyi iki yerde koruyor. Bu, senin "onaydan sonra hiçbir şey
+  değişmez" kuralının sonucu. Trigger'lar kod hatalarına karşı ucuz bir sigorta,
+  bu yüzden kalmalı.
+
+  Kopyanın iki yerde tutulması: hafif fazlalık. Onaylanmış kopya hem
+  campaigns.content'te hem approvals.content'te duruyor. Trigger campaigns
+  satırını zaten donduruyor, yani sender doğrudan oradan da okuyabilirdi. Yine
+  de "kayıt kendi başına ayakta durur" ilkesine değiyor ve maliyeti tek bir
+  SELECT kopyası. Sadeleştirme listesine almıyorum.
+
+  claimCode'daki savepoint retry döngüsü: fazla inşa edilmiş. Kodun kendi yorumu
+  çakışmanın "neredeyse imkânsız" olduğunu söylüyor (62^8 ≈ 2,2×10^14). Bu
+  retry yolunun testi de yok; slice-reviewer bunu bulmuştu ve "kept" olarak
+  bırakılmıştı. Çakışmada düz bir 500 dönmek (kullanıcı tekrar basar) yaklaşık
+  20 satır ve bir savepoint kavramı tasarruf ettirirdi. Ama bu, kullanıcıya hiç
+  görünmeyecek bir ayrıntı.
+
+  Bulgular
+
+  B2 (tasarım notu, hata değil). Pazarlamacının "gördüğü" sayı istemcinin 
+  beyanı: req.PreviewCounts (approve.go:84, approve.go:234-236). Sunucu, en son
+  önizlemede hangi sayıyı gösterdiğini kendisi saklamıyor. Ekran tarafında bir
+  hata (örneğin bayat ya da yanlış alandan gelen bir sayı) D-07 korumasını
+  sessizce gevşetebilir. Kimlik doğrulama olmadığı ve korunan kişi
+  pazarlamacının kendisi olduğu için bu bir güvenlik açığı değil, ama
+  approvals.preview_* sütunu "gösterilen" değil "istemcinin gönderdiği" sayıdır.
+  Savunmada bunu bilmek iyi olur.
+
+  B3 (bilgi notu). rule_hash, Go'nun json.Marshal çıktısı üzerinden hesaplanıyor
+  (approve.go:255-259), ama saklanan rule sütunu jsonb. jsonb anahtar sırasını
+  ve boşlukları kendi bildiği gibi normalize ediyor. Bu yüzden DB'deki bayttan
+  aynı hash yeniden üretilemez; doğrulamak için önce segment.Rule'a decode edip
+  yeniden marshal etmek gerekir. rule_hash şu an hiçbir kontrolde kullanılmıyor,
+  yalnızca kayıt ve ekran için var, dolayısıyla pratik bir etkisi yok.
+
+  Sadeleştirme notları (kümülatif liste)
+
+  - S1: Validate içindeki consent ve kanal dalları LLM yolundan erişilemiyor.
+    (Bölüm 1)
+  - S2: SQL guard'daki blok kapsamı takibi. (Bölüm 1)
+  - S3: jsondelta.go içindeki sözdizimi denetçisi katmanı üründe kullanılmıyor.
+    (Bölüm 2)
+  - S4: claimCode'un savepoint retry döngüsü (approve.go:322-350). Pratikte hiç
+    çalışmayacak, test edilmemiş bir yol.
+
+  Sorular
+
+  1. Önizlemede SMS kanalında 120 kişi görünüyor. Pazarlamacı onaya basmadan
+     önce 5 kişi SMS iznini geri çekiyor, 4 yeni kullanıcı kurala giriyor. Ne
+     olur? Peki 4 kişi iznini çekip 5 yeni kullanıcı girerse ne olur? İkinci
+     durumda deliveries tablosunda bir şey kalır mı?
+  2. deliveries.campaign_id, approvals'a referans veriyor. Ama FreezeAudience
+     delivery satırlarını onay satırı daha yokken yazıyor. Bu nasıl hata
+     vermiyor ve bu düzen neden bilerek seçilmiş?
+  3. Pazarlamacı onaya iki kez hızlıca bastı, aynı hash'le iki istek gitti.
+     İkinci istek tam olarak ne yaşar: nerede bekler, ne cevap alır? Peki
+     birinci commit olduktan sonra, başka bir sekmeden farklı bir hash ile onay
+     gelirse?
+
+✻ Worked for 1m 19s · done 4:43 PM
+
+❯ 1-ilkinde 119 olur, gördüğünden küçük, onay geçer ekran 119 gösterir.         
+  ikincisinde 121 olur, büyük olduğu için 409 AudienceChangedError. deliveries  
+  de bir şey kalmaz, rollback hepsini geri alır                                 
+
+● 1. soruya cevabın doğru. Birkaç ayrıntı ekleyeyim:
+
+  - 409 cevabı iki sayıyı da taşıyor: gösterilen 120 ve donan 121. Yanında
+    sayımın yapıldığı an da var: CountedAt (approve.go:100-104, approve.go:241).
+    Ekran pazarlamacıya yeni sayıyla bir kez daha soruyor. İkinci basışta istek
+    121 ile gelir ve onay geçer. D-07'nin "ikinci tık" maliyeti tam olarak bu.
+  - İlk senaryoda iznini geri çeken 5 kişi deliveries tablosuna hiç girmiyor.
+    Freeze sorgusu SMSFilter ile süzüyor. Yani sonradan "skip" edilen kişiler
+    değiller, kuyrukta baştan yoklar.
+  - Rollback'in tamamını sağlayan şey defer tx.Rollback (approve.go:195).
+    Delivery'lerle birlikte kod ve status değişikliği de geri alınıyor.
+
+  2. ve 3. soruya cevap vermedin. İstersen onları da cevapla, istersen ben
+     açıklayıp Bölüm 4'e (kuyruk: lease, idempotency, retry, 429) geçeyim.
+     Hangisi?
+
+✻ Crunched for 7s · done 4:49 PM
+
+❯ fk deferred, kontrol committe yapılıyor, o ana kadar onay satırı da yazılmış  
+  oluyor. bilerek böyle çünkü onay kaydına donmuş sayılar giriyor, onlar da     
+  freezeden geliyor, yani önce freeze lazım                                     
+
+● 2. soruya cevabın doğru. Bir şey daha var: ertelenmiş FK aynı zamanda bir
+     garanti. Onay transaction'ı dışında bir kod delivery yazmaya kalksa bile,
+     onay satırı olmadan commit edemez. Böylece "kuyruğa yalnızca onay
+     transaction'ı iş koyar" kuralı DB düzeyinde de tutuluyor.
+  3. sorunun cevabı kısaca şöyle:
+  - İkinci istek FOR UPDATE satırında bekler (approve.go:197). Birinci istek
+    commit edince satırı okur, status = approved görür, hash aynı olduğu için
+    kayıtlı onayı 200 ile döner (approve.go:202-210).
+  - Sonuçta yeni bir delivery ya da yeni bir kod oluşmaz.
+  - Başka bir sekmeden farklı bir hash gelirse cevap 409 campaign_approved olur
+    ve cevapta kampanyanın güncel hali gider.
+
+  Bölüm 4'ün kodunu okuyorum.
+
+  Read 6 files (ctrl+o to expand)
+
+● Bash(grep -n 'Idempotency\|seen\|byKey\|keys\['
+      backend/internal/mockprovider/mockprovider.go | head -20; cat
+      /home/orhan/.claude/projects/-home-orhan-code-smart-cam…)
+  ⎿  139:    key := r.Header.Get(provider.HeaderIdempotencyKey)
+     141:            writeError(w, http.StatusBadRequest,
+     "missing_idempotency_key", "t
+     he Idempotency-Key header is required")
+     … +104 lines (ctrl+o to expand)
+
+❯ kinci istek FOR UPDATE te bekler, birinci commit edince kampanyayı onaylı     
+  görür, hash aynı, kayıtlı onayı 200 ile alır. farklı hash'le gelen 409        
+  campaign_approved alı                                                         
+
+  Read 1 file (ctrl+o to expand)
+
+● 3. soruya cevabın da doğru. Böylece Bölüm 3 kapandı.
+
+  Bölüm 4: Kuyruk (lease, idempotency, retry, 429)
+
+  Akış
+
+  1. Worker döngüsü. backend/internal/sender/sender.go:71 Sender.Run her kanal
+  için ayrı bir dispatcher başlatır. Yanında üç goroutine daha çalışır:
+  kampanyaları tamamlayan sweep, heartbeat ve kuyruk derinliği ölçümü.
+  Kapanırken yeni iş almayı bırakır, aldığı ama göndermediği işleri geri verir
+  ve uçuştaki çağrılar için 10 saniyeye kadar bekler (sender.go:89-103).
+
+  2. Dispatcher. sender.go:107 dispatch sırayla şunları yapar:
+  - Kanal 429 yüzünden duraklatılmışsa yeni iş almaz. Elindeki işleri Release
+    ile geri verir; bu işler hiç gönderilmediği için deneme sayılmaz
+    (sender.go:114-122).
+  - Bir batch talep eder. Batch boyutu min(Rate, boş slot sayısı), yani yaklaşık
+    bir saniyelik iş (sender.go:126, D-24). Claim WithoutCancel ile çağrılır:
+    kapanış anına denk gelen bir claim DB'nin kilitlediği satırları sahipsiz
+    bırakmasın diye sonuna kadar koşar (sender.go:133).
+  - Önce uçuş slotunu alır, sonra limiter'dan zaman rezerve eder
+    (sender.go:149-155). Bu sıra sayesinde limiter'ın verdiği zaman, mesajın
+    gerçekten çıktığı zamandır; slot beklerken geçen süre araya girmez. Kanal
+    başına aynı anda en fazla 64 çağrı uçuşta olabilir.
+  - Her mesaj kendi goroutine'inde process ile gönderilir. Bu da WithoutCancel
+    ile çağrılır, böylece worker durdurulsa bile başlamış deneme sonuna kadar
+    gider ve kaydedilir.
+
+  3. Claim. backend/internal/queue/queue.go:82-100, tek bir SQL ifadesi:
+  - picked: vadesi gelmiş queued satırlar ile lease süresi dolmuş sending
+    satırlar seçilir. FOR UPDATE OF d SKIP LOCKED kullanılır ve approvals ile
+    JOIN yapılır, yani onayı olmayan bir delivery asla alınamaz.
+  - claimed: seçilen satırlara yeni bir lease_token (gen_random_uuid()) ve
+    lease_until (30 s) yazılır.
+  - started: aynı ifade içinde kampanyanın durumu approved'dan sending'e geçer.
+
+  4. Lease koruması. Claim'den sonraki her yazma WHERE lease_token = $2
+  koşuluyla yapılır: Accept, Fail, Retry ve Release (queue.go:149-186). Hiçbir
+  satır etkilenmediyse ErrLeaseLost döner (queue.go:190). Lease'i dolmuş bir
+  worker'ın sonucu, işi yeniden almış worker'ın sonucunun üzerine yazılamaz.
+
+  5. Denemenin başlangıcı. backend/internal/sender/store.go:67 prepare çağrıdan
+  önce şunları yapar:
+  - beginSQL (store.go:25-33) çağrıdan önce deneme sayacını artırır ve
+    outcome_unknown = true yazar. Worker render sırasında ya da çağrı ortasında
+    ölürse deneme yine sayılmış olur, sonraki claim de sonucun belirsiz olduğunu
+    görür.
+  - Consent, 2. kontrol: beginSQL, kitle sorgusundaki SMSFilter ve EmailFilter
+    sabitlerini aynen kullanır (store.go:32). İzin yoksa delivery
+    skipped_no_consent ile biter. Ama önceki bir denemenin sonucu belirsizse
+    durum unknown olur, skipped değil, çünkü mesaj o denemede çıkmış olabilir
+    (store.go:101-108).
+  - Deneme sınırı kontrol edilir (store.go:112).
+  - Payload yalnızca ilk denemede render edilip saklanır. Render,
+    approvals.content'ten yapılır. Sonraki her retry aynı baytları gönderir
+    (store.go:43-45, store.go:118-121). Bu, idempotency'nin yarısı: aynı key her
+    zaman aynı gövdeyle gider.
+
+  6. Provider çağrısı. backend/internal/provider/provider.go:141 Send:
+  - Her istekte Idempotency-Key header'ı gönderilir.
+  - req.GetBody = nil (provider.go:150-156). Bu ayarla net/http, kopan bir
+    bağlantıda POST'u kendi kendine yeniden göndermez. O sessiz retry sender'ın
+    sayacını, backoff'unu ve rate limit'ini atlardı. Slice-reviewer bulgusu.
+  - Bağlantı kurma timeout'u, toplam timeout'un yarısı (provider.go:120).
+    Böylece hiç cevap vermeyen bir provider "ulaşılamadı" (retryable) sınıfına
+    düşer, "sonuç belirsiz" sınıfına değil.
+
+  7. Cevabın sınıflandırılması. backend/internal/sender/retry.go:54 Classify:
+
+  ┌────────────────────────────┬─────────────────────────────────┐
+  │           Durum            │              Sınıf              │
+  ├────────────────────────────┼─────────────────────────────────┤
+  │ Dial hatası                │ Retryable (mesaj kesin çıkmadı) │
+  ├────────────────────────────┼─────────────────────────────────┤
+  │ Başka bir transport hatası │ Unknown (mesaj çıkmış olabilir) │
+  ├────────────────────────────┼─────────────────────────────────┤
+  │ 2xx                        │ Accepted                        │
+  ├────────────────────────────┼─────────────────────────────────┤
+  │ 429                        │ RateLimited                     │
+  ├────────────────────────────┼─────────────────────────────────┤
+  │ 408, 5xx                   │ Retryable                       │
+  ├────────────────────────────┼─────────────────────────────────┤
+  │ Diğer her şey              │ Permanent                       │
+  └────────────────────────────┴─────────────────────────────────┘
+
+  8. Sonuca göre karar. sender.go:200-262 process:
+  - 429: bekleme süresi Retry-After header'ından alınır, yoksa backoff'tan.
+    Bütün kanal duraklatılır: limiter'da duraklama kaydedilir ve dashboard
+    görsün diye channel_state tablosuna da yazılır (sender.go:236-249).
+    429'ların kendi sayacı var (en fazla 20) ve bunlar 5 denemelik hakka
+    sayılmaz.
+  - Retryable ya da Unknown: full jitter ile backoff yapılır (1 s'den başlar,
+    iki katına çıkar, en fazla 30 s; retry.go:121). En fazla 5 deneme. Son
+    deneme de belirsiz kalırsa aynı key ve aynı payload ile bir doğrulama 
+    çağrısı daha yapılır (sender.go:254-257). Sonunda delivery ya failed ya da
+    unknown olarak biter.
+
+  9. Mock tarafında idempotency.
+  backend/internal/mockprovider/mockprovider.go:138-194:
+  - Aynı key ve aynı payload ile gelen tekrar istek, ilk sonucu döndürür ve
+    ikinci bir teslim yapmaz.
+  - Aynı key farklı bir payload ile gelirse 422 idempotency_key_reused döner.
+  - Tekrar istekler de rate limit'e sayılır, gerçek bir provider gibi.
+
+  Idempotency dört katmanda
+
+  1. DB: (campaign, user, channel) için tek satır ve UNIQUE bir key.
+  2. Lease token: sonuç iki kez yazılamaz.
+  3. Payload bir kez saklanıyor: key her zaman aynı gövdeyle gider.
+  4. Provider: key'e göre tekrarları ayıklar.
+
+  Lease dolduğunda iş başka bir claim'e geçebilir ve mesaj ikinci kez
+  gönderilebilir. O durumda çift teslimi önleyen şey 4. katman.
+
+  Seçilmeyen alternatifler
+
+  Alternatif: RabbitMQ ya da Kafka
+  Neden seçilmedi: Snapshot Postgres'te, işler broker'da olurdu. Atomik bir
+    onay için outbox ve relay süreci gerekirdi
+  Karar: sen (D-01)
+  ────────────────────────────────────────
+  Alternatif: Dağıtık rate limiter
+  Neden seçilmedi: Tek sender süreci olduğu için gerekmedi. S-13'e ertelendi
+  Karar: sen
+  ────────────────────────────────────────
+  Alternatif: Toplu provider isteği (tek istekte çok alıcı)
+  Neden seçilmedi: Gerçek provider'lar alıcı başına sonuç vermiyor (SES,
+    SendGrid, Twilio araştırıldı). Mesaj başına istek, mesaj başına sonuç ve
+    idempotency demek
+  Karar: sen (D-24)
+  ────────────────────────────────────────
+  Alternatif: Her retry'da yeniden render
+  Neden seçilmedi: İsim değişirse aynı key farklı bir gövdeyle giderdi,
+    mock'ta 422
+  Karar: (FR-SND-03)
+  ────────────────────────────────────────
+  Alternatif: Belirsiz sonuçları failed saymak
+  Neden seçilmedi: Gitmiş olabilecek bir mesaja "gitmedi" demek olurdu. Bu
+    yüzden unknown ayrı bir terminal durum
+  Karar: sen (S5)
+  ────────────────────────────────────────
+  Alternatif: Mock'ta varsayılan 429 oranı
+  Neden seçilmedi: %1, Retry-After 1 s. Kaos testinde %10
+  Karar: sen (3A)
+
+  Gereksiz karmaşık mı?
+
+  Bu bölüm projenin en girift yeri. Çoğu gerekli, bir kısmı tartışmalı.
+
+  Gerekli olanlar:
+  - Lease token ve SKIP LOCKED: at-least-once bir kuyruğun en küçük doğru hali.
+  - Çağrıdan önce deneme sayımı: sürekli çöken bir delivery'nin sonsuza kadar
+    denenmesini önlüyor.
+  - Payload'ın bir kez saklanması: key ile gövdeyi birbirine bağlıyor.
+  - req.GetBody = nil: tek satır, ama gerçek bir hatayı kapatıyor.
+  - Kanal bazında duraklama ve ayrı 429 sayacı: FR-SND-07.
+
+  Tartışmalı olan: doğrulama çağrısı. sender.go:254-257'deki dal ve
+  store.go:112'deki "sınırın 1 fazlasına yalnızca sonuç belirsizse izin ver"
+  kuralı. Bu kurala bağlı wasUnknown && stored != nil düzeltmesi de
+  (store.go:89) ve slice-reviewer'ın A ve B bulgularının doğurduğu dallar da bu
+  mantığın parçası. Hepsi yalnızca "5 denemenin hiçbiri cevap almadı" gibi çok
+  dar bir durumu bir çağrıyla daha çözmeye çalışıyor.
+
+  Daha basit alternatif: 5 deneme bittiğinde, sonuç belirsizse doğrudan unknown
+  ile bitirmek. Bu da dürüst bir etiket ve ek bir çağrı gerektirmiyor.
+  Kaybedilen şey, son çağrının cevap alabildiği nadir durumda accepted
+  diyebilmek. unknown durumunu senin kararınla tutmak doğru, ama doğrulama
+  çağrısı orta düzeyde fazla inşa edilmiş.
+
+  Bulgular
+
+  B4 (bilinen sınır, hata değil). Rate limiter süreç içinde tutuluyor
+  (backend/internal/sender/ratelimit.go:13). İki worker instance çalışırsa her
+  biri Rate hızında gönderir ve kanaldaki toplam hız iki katına çıkar. 429
+  duraklaması da yalnızca o instance'ın limiter'ında kalır; channel_state
+  tablosuna yazılır ama diğer worker onu okumaz. D-01 bunu "tek sender süreci"
+  diyerek kabul ediyor, S-13'te de var. Ama compose dosyasında worker'ı --scale
+  ile çoğaltmak serbest. Savunmada "worker tek replika olmalı" diye açıkça
+  söylemek iyi olur.
+
+  Sadeleştirme notları (kümülatif liste)
+
+  - S1: Validate içindeki consent ve kanal dalları LLM yolundan erişilemiyor.
+    (Bölüm 1)
+  - S2: SQL guard'daki blok kapsamı takibi. (Bölüm 1)
+  - S3: jsondelta.go içindeki sözdizimi denetçisi katmanı üründe kullanılmıyor.
+    (Bölüm 2)
+  - S4: claimCode'un savepoint retry döngüsü. (Bölüm 3)
+  - S5: Doğrulama çağrısı (sender.go:254-257, store.go:112'deki +1 kuralı).
+    unknown durumu kalsın; ek çağrı çıkarılabilir.
+
+  Sorular
+
+  1. Worker SMS'i gönderiyor, mock 202 dönüyor, ama Accept yazılmadan önce süreç
+     kill -9 ile ölüyor. Adım adım ne olur? Mesaj kaç kez teslim edilir,
+     delivery hangi durumda biter, attempts kaç olur?
+  2. Payload neden ilk denemede saklanıyor da her denemede yeniden render
+     edilmiyor? Yeniden render edilseydi somut olarak neyi bozabilirdi?
+  3. Uçuşta 40 SMS varken bir tanesi 429 alıyor. Diğer 39'a, claim edilmiş ama
+     henüz gönderilmemiş SMS'lere ve email kanalına ne olur? Bu 429, o
+     delivery'nin 5 denemelik hakkından birini yer mi?
+
+✻ Crunched for 1m 22s · done 4:51 PM
+
+❯ 1-accept yazılmadan ölürse 30 saniye sonra lease dolar ve iş tekrar alınır.   
+  aynı key ve aynı gövde gider, mock ilk sonucu döner. mesaj bir kez teslim     
+  edilir, accepted olur, attempts 2. key hep aynı gövdeyle gitsin diye. yeniden 
+  render edilseydi isim değişince aynı key farklı gövdeyle giderdi, mock 422    
+  dönerdi. 3-sms kanalı retry after kadar durur. uçuştakiler normal biter,      
+  gönderilmemişler deneme sayılmadan kuyruğa döner. email etkilenmez. 429 5     
+  denemeden yemez, ayrı sayacı var                                              
+
+● Üç cevap da doğru. Birkaç ayrıntı ekleyeyim:
+
+  1. İkinci denemede beginSQL, önceki denemenin bıraktığı outcome_unknown = true
+     işaretini görür ve payload da saklı olduğu için wasUnknown doğru olur
+     (store.go:89). Accept yazılınca outcome_unknown = false olur
+     (queue.go:150). Bir ayrıntı daha: attempts sütunu 429'ları da sayar. 5
+     deneme sınırına bakılan sayı tries = attempts − rate_limited (store.go:86).
+     Bu senaryoda 429 olmadığı için ikisi de 2.
+  2. Doğru. FR-SND-03 de bunu istiyor: retry, ilk denemedeki gövdeyi aynen
+     gönderir.
+  3. Doğru, bir ince nokta dışında. Limiter'dan zaman rezerve edip uyumakta olan
+     bir mesaj, uyandığında kanalın duraklatıldığını görür, slotunu bırakır ve
+     gönderilmeden kalır (sender.go:156-158). Sonraki turda Release ile kuyruğa
+     döner. Uçuştakiler de kendi 429'larını alabilir; her duraklama Pause ile en
+     uzun olanı korur (ratelimit.go:43-49).
+
+  Bölüm 5'in kodunu okuyorum.
+
+  Read 4 files (ctrl+o to expand)
+
+● Bash(grep -n -B2 -A12 'events\|buffering\|proxy_read' web/nginx.conf | head
+      -50; sed -n 1858,1930p DECISIONS.md; sed -n 10,30p
+      /home/orhan/.claude/projects/-home-orh…)
+  ⎿  34-
+     35-    # Shared by /api/ and /r/. The Server-Sent Events endpoints (la
+     ter slices) need
+     … +153 lines (ctrl+o to expand)
+
+● Üç cevap da doğru. Bir ayrıntı: 3. soruda tarif ettiğin, kanalın 429'dan
+  sonraki genel davranışı. Bunun yanında, limiter'dan zaman rezerve etmiş ve
+  uyumakta olan bir mesaj uyandığında kanalın duraklatıldığını görür, slotunu
+  bırakır ve gönderilmeden kalır (sender.go:156-158). Bir sonraki turda Release
+  ile kuyruğa döner.
+
+  Bölüm 5: SSE dashboard
+
+  Akış
+
+  1. Giriş. GET /api/campaigns/{id}/events isteği
+  backend/internal/campaign/events.go:32 events'e gelir.
+  - Stream açılmadan önce durum bir kez okunur. Kampanya bulunamazsa ya da
+    onaylı değilse cevap normal hata zarfı olur, stream hiç açılmaz
+    (events.go:35-39).
+  - Stream açılınca önce retry: 2000 satırı gönderilir: tarayıcıya bağlantı
+    koparsa 2 saniye sonra yeniden bağlanmasını söyler. Ardından ilk stats olayı
+    gelir. Kampanya zaten tamamlanmışsa stream burada kapanır
+    (events.go:44-47).
+
+  2. SSE yardımcısı. backend/internal/httpapi/sse.go:22 StartSSE:
+  - Üç header yazar: text/event-stream, no-store ve X-Accel-Buffering: no.
+  - Hemen flush eder.
+  - Yazma deadline'ını 10 dakika + bir poll süresi kadar uzatır.
+  - Deadline bilerek sistem saatinden hesaplanıyor, enjekte edilen saatten değil
+    (sse.go:34-44). Socket deadline'ı gerçek zamanla karşılaştırılır; testteki
+    sahte "now" deadline'ı geçmişe atar ve bağlantı ilk yazmada kapanırdı.
+
+  3. Döngü (events.go:57-92). Her saniye Stats çağrılır. Gönderim olayı durum
+  değiştiyse yapılır:
+  - sameState (events.go:98) durumu JSON'a çevirip öncekiyle karşılaştırır. Bunu
+    yaparken sunucu saati ve heartbeat yaşı dışarıda bırakılır, çünkü bu ikisi
+    başka hiçbir şey değişmese de her saniye değişir.
+  - 15 saniye boyunca hiçbir şey gönderilmediyse proxy'ler bağlantıyı kesmesin
+    diye bir : keepalive yorumu yazılır.
+  - Stream şu durumlarda kapanır: kampanya tamamlandığında; 10 dakika dolduğunda
+    (tarayıcı yeniden bağlanır ve tam durumu alır); sunucu kapanırken
+    (httpapi.Stopping, events.go:56, slice-reviewer bulgusu; böylece stream'ler
+    kapanışı bekletmez); ya da Stats hata verdiğinde.
+
+  4. Durumun içeriği. backend/internal/campaign/stats.go:111 Stats her çağrıda
+  beş sorgu yapar:
+  - Donmuş sayılar ve son kabul zamanı (stats.go:76-78).
+  - Kanal başına sayımlar, tek geçişte FILTER ile (stats.go:79-91). queued
+    satırlar ikiye ayrılır: attempts = 0 olanlar ilk denemesini bekliyor,
+    diğerleri retry bekliyor. Kabul edilen SMS'lerin parça toplamı, son 10
+    saniyedeki throughput ve 429 sayısı da buradan gelir.
+  - Önündeki mesaj sayısı (stats.go:95-104). Claim'in sırasıyla
+    (next_attempt_at, id), başka kampanyaların bu kampanyanın sıradaki
+    mesajından önce alınacak mesajları sayılır. Ekrandaki "Sırada" ile
+    "Bekliyor" ayrımı bu sayıya dayanıyor.
+  - Kanal duraklamaları, channel_state tablosundan (stats.go:106).
+  - Worker heartbeat'i (stats.go:174). Son kalp atışı 15 saniyeden eskiyse
+    worker durmuş sayılır.
+
+  5. Proxy. web/nginx.conf:38-45:
+  - proxy_http_version 1.1 ve boş Connection header'ı ile istekler keep-alive
+    kalır.
+  - proxy_buffering off ve proxy_cache off.
+  - proxy_read_timeout 1h.
+
+  Bu ayarlar SSE için. Arka ucun gönderdiği X-Accel-Buffering: no header'ı da
+  aynı şeyi bir kez daha söylüyor.
+
+  6. Tarayıcı. web/src/composables/useSendStream.ts:
+  - Tamamlanınca kapat: completed durumu gelince sayfa stream'i kendisi kapatır
+    ve yeniden bağlanmaz (useSendStream.ts:42-45).
+  - Kendi yeniden açma mantığı: EventSource bağlantı kopunca kendi kendine
+    yeniden bağlanır, ama 503 gibi bir hata cevabından sonra bağlanmaz;
+    readyState CLOSED olur. Sayfa bu durumu yakalar ve 2 saniye sonra stream'i
+    kendisi açar (useSendStream.ts:57-60).
+  - Mesaj öncesi bekleme: 3 saniyelik bir tolerans var. Kopukluk bundan kısaysa
+    ekranda bir şey görünmez; uzunsa "durum okunamıyor" mesajı çıkar, son
+    sayılar ekranda kalır.
+  - Saat farkı: her olayla gelen sunucu saatinden skew hesaplanır
+    (useSendStream.ts:38). Böylece "1 dakikadır bir şey çıkmadı" gibi bekleme
+    hesapları tarayıcının saatine değil sunucunun saatine göre yapılır.
+
+  Seçilmeyen alternatifler (D-26)
+
+  Alternatif: Dashboard'u ayrı bir sayfa yapmak
+  Neden seçilmedi: Aynı sayılar bir tık arayla iki ekranda olurdu
+  Karar: sen (1A, "Gönderim panosu" başlığı şartıyla)
+  ────────────────────────────────────────
+  Alternatif: Tüm kampanyaları gösteren tek dashboard
+  Neden seçilmedi: CASE kampanyaları karşılaştırmayı istemiyor
+  Karar: sen
+  ────────────────────────────────────────
+  Alternatif: LISTEN/NOTIFY ile fan-out
+  Neden seçilmedi: Kanal başına saniyede 100 mesajda, değişiklik başına bir
+    bildirim, saniyede bir okumadan daha fazla trafik demek. Üstelik
+    birleştirme katmanı ve yeniden başlatmalara dayanan bir dinleyici
+    bağlantısı gerektiriyor
+  Karar: benim önerimdi, sen kabul ettin
+  ────────────────────────────────────────
+  Alternatif: WebSocket
+  Neden seçilmedi: Sayfadan sunucuya hiçbir şey gitmiyor; yeni bir protokol ve
+    nginx ayarı boşuna olurdu
+  Karar: aynı
+  ────────────────────────────────────────
+  Alternatif: 2 saniyede bir sorgulama (S5'teki hali)
+  Neden seçilmedi: Güncellemeler 2 saniye gecikirdi ve her sayfa her sorgu
+    için ayrı istek öderdi
+  Karar: aynı
+  ────────────────────────────────────────
+  Alternatif: Takılmayı yalnızca heartbeat'le anlamak
+  Neden seçilmedi: Başka kampanyayla meşgul bir worker ile hiçbir şey
+    gönderemeyen bir worker aynı sinyali verirdi
+  Karar: aynı
+  ────────────────────────────────────────
+  Alternatif: Takılmayı yalnızca 1 dakikalık zamanlayıcıyla anlamak
+  Neden seçilmedi: Sırada bekleyen bir kampanyaya "takıldı" derdi
+  Karar: aynı
+
+  Gereksiz karmaşık mı?
+
+  Hayır. Bu, projenin en sade bölümü.
+
+  - Arka uç yaklaşık 100 satır, istemci 80 satır.
+  - Değişiklik tespiti için JSON karşılaştırması kullanılıyor, yani ayrı bir
+    diff mantığı yok.
+  - Pub/sub yok. Her açık sayfa saniyede yaklaşık 5 sorguya mal oluyor; D-26
+    bunun bedelini dürüstçe yazmış.
+  - "Önündeki mesaj" sayımı ve heartbeat, senin istediğin "takıldı mı, sırada
+    mı" ayrımının en küçük hali.
+  - GET .../stats endpoint'i, stream'le aynı durumu tek seferde verdiği için
+    fazlalık gibi görünüyor, ama yalnızca 7 satır ve testler ile e2e onu
+    kullanıyor.
+
+  Sadeleştirme notu eklemiyorum.
+
+  Bulgular
+
+  B5 (küçük). Kampanya bulunamazsa ya da onaylı değilse, istemci her 2 saniyede
+  bir yeniden bağlanmayı sonsuza kadar dener. Sebep şu: sunucu hata zarfı döner
+  (events.go:35-39), sayfa da CLOSED durumunda koşulsuz olarak yeniden açar
+  (useSendStream.ts:57-60). Normal akışta dashboard yalnızca onaydan sonra
+  açıldığı için olası tek senaryo, onaylı kampanya satırının elle silinmesi. Bu
+  da 0006'daki trigger yüzünden mümkün değil. Pratikte önemsiz.
+
+  B6 (ölçek notu, D-26 zaten yazıyor). statsAheadSQL sorgusundaki iki ilişkili
+  count(*) sayfa başına saniyede bir çalışıyor ve kuyruğun önündeki satır
+  sayısıyla doğru orantılı büyüyor. Örnek veride bir sorun yok; milyonlarca
+  satırlık bir kuyrukta bir üst sınır koymak gerekirdi.
+
+  Sadeleştirme notları (kümülatif liste, değişiklik yok)
+
+  - S1: Validate içindeki consent ve kanal dalları LLM yolundan erişilemiyor.
+    (Bölüm 1)
+  - S2: SQL guard'daki blok kapsamı takibi. (Bölüm 1)
+  - S3: jsondelta.go içindeki sözdizimi denetçisi katmanı üründe kullanılmıyor.
+    (Bölüm 2)
+  - S4: claimCode'un savepoint retry döngüsü. (Bölüm 3)
+  - S5: Doğrulama çağrısı ve store.go:112'deki +1 kuralı. (Bölüm 4)
+
+  Sorular
+
+  1. Gönderim sürerken worker container'ı durduruluyor. Dashboard en geç ne
+     kadar sürede ne gösterir? Aynı anda başka bir kampanyanın arkasında
+     bekleyen bir kampanyanın ekranı bundan nasıl ayrılır?
+  2. sameState karşılaştırmasında sunucu saati ve heartbeat yaşı neden dışarıda
+     bırakılıyor? Bırakılmasaydı somut olarak ne olurdu?
+  3. Sayfa açılırken DB geçici olarak çökmüş ve /events 503 dönüyor. Tarayıcı
+     kendi başına ne yapar, sayfa buna ne ekler, pazarlamacı ne zaman ve ne
+     görür?
+
+✻ Churned for 1m 4s · done 4:54 PM
+
+❯ 1-worker durunca heartbeat kesilir, en geç 15 saniye sonra ekranda worker     
+  durdu görünür. başka kampanyanın arkasında bekleyende heartbeat taze ve       
+  önünde mesaj var, ekranda sırada yazar. 2-ikisi de hiçbir şey değişmese bile  
+  her saniye değişiyor. dışarıda bırakılmasa her saniye boşuna bir olay         
+  gönderilirdi, değişiklik kontrolünün anlamı kalmazdı. 3-tarayıcı 503 sonrası  
+  kendi bağlanmaz, bağlantı closed olur. sayfa 2 saniyede bir kendisi tekrar    
+  açar. kopukluk 3 saniyeden uzun sürerse pazarlamacı durum okunamıyor mesajını 
+  görür, db gelince sayılar gelir.                                              
+● Bash(grep -n 'Stale\|stale\|15' backend/internal/store/heartbeat.go | head; wc
+      -l backend/internal/eval/*.go backend/cmd/eval/main.go | grep -v _test;
+      python3 -I -c…)
+  ⎿  13:// HeartbeatStale is the age past which the worker's heartbeat says
+      that its send loop
+     15:const HeartbeatStale = 15 * time.Second
+     … +64 lines (ctrl+o to expand)
+
+  Read 3 files (ctrl+o to expand)
+
+● Bash(sed -n 1680,1714p DECISIONS.md; sed -n 10,40p /home/orhan/.claude/project
+      s/-home-orhan-code-smart-campaign-composer/memory/s3-eval.md; grep -n
+      '^func \|^// [A-Z…)
+  ⎿  ## D-22 The eval runs in real time, not through the Message Batches AP
+     I
+     - **Status:** accepted, 2026-11-30. Slice 3 (`ai-sessions/06-eval`), t
+     … +115 lines (ctrl+o to expand)
+
+● Bash(sed -n 360,400p backend/internal/eval/report.go; sed -n 1,30p
+      backend/internal/eval/spelling.go; sed -n 1,25p
+      backend/internal/eval/action.go; grep -rn 'Spellin…)
+  ⎿  // first text at most 10 s.
+     const (
+             gateFirstValid      = 0.90
+     … +103 lines (ctrl+o to expand)
+
+  Searched for 2 patterns (ctrl+o to expand)
+
+● Üç cevap da doğru. Birkaç ayrıntı ekleyeyim:
+
+  1. Kesin sınır yaklaşık 16 saniye: eşik 15 saniye
+     (backend/internal/store/heartbeat.go:15), üstüne stream'in 1 saniyelik
+     okuma aralığı ekleniyor. Bir de şu: heartbeat yaşı karşılaştırma dışında,
+     ama stale bayrağı içeride. Bayrak true olduğu anda durum "değişmiş"
+     sayılıyor ve olay hemen gidiyor. 2. soruyla ilgili tasarımın püf noktası
+     bu.
+  2. Doğru.
+  3. Doğru. Bir ince nokta: sayfa ilk açılışta 503 alırsa ekranda henüz hiç sayı
+     yoktur. "Son sayılar kalır" davranışı yalnızca en az bir durum gelmişse
+     geçerli.
+
+  Bölüm 6: Eval
+
+  Akış
+
+  1. Giriş ve ödeme kapısı. make eval (Makefile:122-126) cmd/eval'i çalıştırır,
+  akış backend/internal/eval/run.go:88 Runner.Run'a gelir.
+  - Önce plan ve maliyet tahmini ekrana yazılır. Ardından üç kapı sırayla
+    kontrol edilir: API anahtarı var mı, beklenen maliyet EVAL_MAX_USD'nin
+    altında mı, YES=1 verilmiş mi (run.go:100-107).
+  - Gerçek istemci ancak üç kapıdan da geçildikten sonra oluşturulur. YES=1
+    yoksa komut yalnızca tahmini yazar; para harcayan adımı her zaman sen
+    başlatırsın.
+
+  2. Plan. backend/internal/eval/plan.go:76 NewPlan:
+  - Bütün seçenek hataları birlikte toplanıp tek seferde gösterilir.
+  - Modeller ucuzdan pahalıya sıralanır. Bütçe sınırı koşuyu yarıda keserse
+    kaybolan yalnızca en pahalı modelin geri kalanı olur.
+  - Her yapılandırma şunların bir kombinasyonu: aşama × model × effort × prompt
+    biçimi.
+  - Estimate (plan.go:162) iki rakam verir. Beklenen: her çağrı tek denemede
+    biter. En kötü durum: her çağrı 3 denemenin hepsini max_tokens dolana kadar
+    kullanır. En kötü durum ekrana yazılır ama koşuyu durdurmaz.
+
+  3. Uygulamanın gönderdiği çağrının aynısı. Eval kendi prompt'unu kurmuyor.
+  callEnv.task (run.go:241-248) uygulamanın campaign.AudienceTask ve
+  campaign.ContentTask fonksiyonlarını çağırır. Böylece eval'in ölçtüğü,
+  uygulamanın birebir gönderdiği şey olur: aynı prompt, schema, max_tokens ve
+  validator. İçerik çağrısı da uygulamadaki gibi stream edilir ve ilk delta'ya
+  kadar geçen süre ölçülür (run.go:258-267).
+
+  4. Bütçe sınırı. cappedClient (run.go:341-424):
+  - Her istekten önce harcamaya bakar, istekten sonra maliyeti ekler. Çağrılar
+    tek tek çalıştığı için sınır en fazla bir deneme kadar aşılabilir.
+  - Faturalandırma varsayımları: HTTP hata cevabı faturalandırılmamış sayılır.
+    Kopan stream ya da timeout gibi, kullanım bilgisi kaybolan durumlarda tavan
+    fiyat yazılır (run.go:376-382), yani belirsiz durumlarda temkinli
+    davranılır.
+  - inputTokens "2 bayt = 1 token" varsayımıyla hesaplanıyor. Kod bunun
+    kaynaksız bir varsayım olduğunu kendisi söylüyor (run.go:396-400).
+
+  5. Kayıt. Her koşu .jsonl dosyasına yazılır, var olan dosyanın üzerine asla
+  yazılmaz (run.go:311-326).
+  - İlk satır (başlık): prompt'ların ve schema'ların tam metni, commit (backend
+    kirliyse -dirty ekiyle), vaka setinin hash'i, şehirler, en uzun isim ve
+    fiyatlar.
+  - Her çağrı için: ham çıktı, kullanım, gecikme, ilk delta süresi ve hangi
+    modelin cevap verdiği.
+
+  6. Puanlama. backend/internal/eval/grade.go, saf fonksiyonlardan oluşuyor:
+  - Ana fikir: uygulamanın kendi validator'ı kayıttaki cevaplar üzerinde yeniden
+    çalıştırılır (grade.go:103-135). make eval-report bu yüzden hiç API çağrısı
+    yapmadan eski bir koşuyu yeniden puanlayabilir.
+  - Kitle:
+    - sameRule (grade.go:169) kuralı kanonik biçime çevirip karşılaştırır: eq X
+      ile in [X] aynı sayılır, lte 29 ile between 18 29 da öyle.
+    - dropped, modelin sessizce düşürdüğü kriterleri sayar.
+    - FalseBlock, gereksiz yere bloklanan briefleri bulur.
+    - wider, kitlenin brief'in istediğinden geniş olduğu durumları bulur.
+  - İçerik:
+    - Brief'te olmayan sayılar.
+    - Enjeksiyon: vakanın içeriğe sokmaya çalıştığı metin ya da kendi başına bir
+      link.
+    - SMS'in kaç parça olduğu: en uzun isimle ve isimsiz.
+    - Kural A ve circumflex kullanımı.
+    - Yazım kontrolü (spelling.go, TDK'ya dayanan kapalı bir liste).
+    - Link'ten önce bir eylem fiili var mı (action.go).
+
+  7. Rapor. backend/internal/eval/report.go:
+  - writeGates (report.go:370), A-41 eşiklerini uygular:
+    - Kitle: düşürülen kriter sıfır olmalı; doğru kural ve yanlış blok olmaması
+      briflerin en az %95'inde tutmalı; ilk denemede geçerli cevap en az %90;
+      aşama p95 en fazla 5 saniye.
+    - İçerik: sayı değişikliği sıfır; ilk denemede geçerli cevap en az %90; ilk
+      delta p95 en fazla 10 saniye.
+    - Cevap alamayan çağrı ıskalama sayılır. Böylece briflerin yarısında timeout
+      olan bir yapılandırma, öbür yarısıyla geçemez.
+  - ledger.md dosyasına her koşu için bir satır eklenir (ledger.go). "Console"
+    sütununu, faturada görünen tutarla sen dolduruyorsun.
+
+  Seçilmeyen alternatifler
+
+  Alternatif: Message Batches (yarı fiyat)
+  Neden seçilmedi: Stream etmiyor ve gecikme ölçülemiyor. Onarım döngüsü
+    sıralı olduğu için her tur ayrı bir batch ve saatlerce bekleme olurdu.
+    Dolar sınırında durdurulamıyor. Kazanç yaklaşık $3
+  Karar: sen (D-22, C)
+  ────────────────────────────────────────
+  Alternatif: Eval'in kendi prompt'unu kurması
+  Neden seçilmedi: Uygulamanın gönderdiğinden farklı bir şey ölçülürdü
+  Karar: (EVAL-01)
+  ────────────────────────────────────────
+  Alternatif: Yalnızca ilk denemeye bakmak
+  Neden seçilmedi: Onarımdan sonra doğru kurala ulaşma oranı ayrı ölçülüyor
+  Karar: (EVAL-02)
+  ────────────────────────────────────────
+  Alternatif: Content için Opus'un varsayılan effort'u
+  Neden seçilmedi: Faz 2'de low ölçüldü. Copy PR'ından sonra varsayılan low
+    (.env.example:45)
+  Karar: sen
+  ────────────────────────────────────────
+  Alternatif: Kitle için Sonnet low
+  Neden seçilmedi: Doğruluk %96'ya düştü (U6), medium seçildi
+  Karar: sen
+  ────────────────────────────────────────
+  Alternatif: Prompt biçimi
+  Neden seçilmedi: One-part biçimi, isim korunmuş tek SMS oranında %100'e
+    karşı %58 verdi
+  Karar: sen
+  ────────────────────────────────────────
+  Alternatif: Yazım ve eylem fiilini validator'a koymak
+  Neden seçilmedi: Bunlar yalnızca ölçülüyor; prompt'ta ve validator'da yoklar
+  Karar: senin isteğin (30.11)
+
+  Toplam harcama: Console'a göre $2.98 (ledger).
+
+  Gereksiz karmaşık mı?
+
+  Kısmen evet. Bu bölümdeki en büyük kod bu. Test dışı eval kodu yaklaşık 2.600
+  satır, yani gönderim yolunun (queue, sender ve provider) toplamından daha
+  büyük.
+
+  Şart olan çekirdek (yaklaşık 900 satır): run.go, grade.go, plan.go, record.go.
+  En değerli tasarım kararları şunlar:
+  - Uygulamanın Task builder'larını yeniden kullanması.
+  - Validator'ı puanlayıcı olarak kullanması.
+  - Kaydı API'ye gitmeden yeniden puanlayabilmesi.
+  - Bütçe sınırı.
+
+  Tartışmalı kısım: spelling.go (257 satır), action.go (127 satır) ve
+  report.go'nun bunları gösteren bölümleri. Bunlar yalnızca ölçülüyor, hiçbir
+  kapı onlara bakmıyor. Her biri senin bir kararının kanıtını üretti (D-19,
+  D-23, copy PR), ama o kararlar artık alındı.
+
+  Daha basit alternatif: bu ölçümleri silmek, raporda yalnızca A-41 kapılarını
+  bırakmak. Kaybedilecek şey, o kararların make eval-report ile yeniden
+  üretilebilir kanıtı. Değiştirme diyorum, ama savunmada "eval, ürünün
+  kendisinden büyük mü?" sorusu gelirse cevabın hazır olsun: çekirdek küçük;
+  geri kalanı kararlarının kanıt arşivi.
+
+  Bulgular
+
+  B7 (küçük, yeniden üretilebilirlik). Başlık, koşunun yapıldığı andaki vaka
+  setinin hash'ini kaydediyor (run.go:140). Ama Grade puanlamayı bugünkü vaka
+  setiyle yapıyor (grade.go:321) ve iki hash'i hiç karşılaştırmıyor; rapor
+  yalnızca kayıttaki hash'i yazıyor (report.go:228). Bir vakanın gold kuralı
+  sonradan değiştiyse, eski koşu yeni gold'a göre puanlanır ve hiçbir uyarı
+  çıkmaz. Yalnızca silinmiş vakalar Unknown olarak listeleniyor. Yorumdaki "bir
+  puanlayıcı ya da validator değişmedikçe aynı notu verir" sözü vaka seti için
+  geçerli değil. Raporda "vaka seti değişti" diye tek satırlık bir uyarı yeterli
+  olurdu.
+
+  B8 (bilgi notu). ledger.md'de ilk iki örnek koşunun Console sütunu boş.
+  Faturada koşu başına tutar ayrı görünmediği için öyle bırakılmış ve bu not
+  ledger'ın başında yazılı.
+
+  Sadeleştirme notları (tam liste, değişiklik yok)
+
+  - S1: segment/validate.go:95-97 ve segment/validate.go:125-127. LLM yolundan
+    erişilemeyen consent ve kanal dalları.
+  - S2: store/sqlguard_test.go:74-176. Blok kapsamı takibi; fonksiyon düzeyinde
+    tek bir isim kümesi yeterdi.
+  - S3: llm/jsondelta.go. Üründe kullanılmayan sözdizimi denetçisi katmanı
+    (Complete/Err, sayı ve literal durum makinesi, MaxDepth).
+  - S4: campaign/approve.go:322-350. claimCode'un savepoint retry döngüsü,
+    pratikte hiç çalışmayacak ve test edilmemiş.
+  - S5: sender/sender.go:254-257 ve sender/store.go:112. Doğrulama çağrısı ve +1
+    kuralı; unknown durumu kalsın, ek çağrı çıkarılabilir.
+  - S6: eval/spelling.go, eval/action.go ve raporun ilgili bölümleri. Yalnızca
+    ölçülen, artık karar üretmeyen kısımlar.
+
+  Sorular
+
+  1. Eval neden kendi prompt'unu kurmuyor da campaign.AudienceTask ve
+     ContentTask'ı çağırıyor? Kendi kursaydı, D-09 için hangi sonuç yanıltıcı
+     olurdu?
+  2. make eval komutunu YES=1 olmadan çalıştırdın, ANTHROPIC_API_KEY de tanımlı.
+     Kaç API çağrısı yapılır, ekranda ne görürsün? Peki YES=1 ile, ama beklenen
+     maliyet EVAL_MAX_USD'nin üstündeyken?
+  3. Bir koşu sırasında stream yarıda koptu ve kullanım bilgisi gelmedi. Bu
+     deneme bütçeye nasıl yazılır, neden?
+
+✻ Cogitated for 1m 21s · done 4:57 PM
+
+❯ 1-eval uygulamanın gönderdiği çağrının aynısını ölçsün diye. kendi promptunu  
+  kursaydı model ve effort seçimi farklı bir prompt üzerinden yapılırdı. evalde 
+  iyi çıkan model üründe aynı sonucu vermeyebilirdi.2-yes olmadan hiç api       
+  çağrısı yapılmaz, ekranda sadece plan ve maliyet tahmini görünür. yes verilse 
+  bile maliyet limitin üstündeyse yine çağrı yapılmaz, budget limitde           
+  durur.2-tavan fiyattan yazılır. kullanım bilgisi gelmediği için               
+  faturalandırılmış olabilir, temkinli olsun diye en kötüsü sayılır. böylece    
+  budget limit aşılmaz                                                          
+
+● Bash(git status --short && git log -1 --oneline)
+  ⎿  82d6692 Merge pull request #10 from orhanyarkin/s7-dashboard
+
+● Üç cevap da doğru. İki küçük düzeltmem var:
+
+  - 2. soru: Kapıların sırası şöyle: önce anahtar, sonra bütçe limiti, en son
+    YES (run.go:100-107). YES=1 verilmiş ama maliyet limitin üstündeyse ekranda
+    yine plan ve tahmin görünür, ardından ErrOverCap mesajı gelir. Gerçek
+    istemci hiç oluşturulmaz.
+  - 3. soru: "Limit aşılmaz" demek tam doğru değil. Limit, sonraki isteğe
+    başlamadan önce kontrol ediliyor. Bu yüzden harcama limiti en fazla bir 
+    deneme kadar geçebilir (run.go:338-340). Tavan fiyat bu aşımı garanti olarak
+    önlemiyor; sadece harcamayı yüksek göstererek koşunun daha erken durmasını
+    sağlıyor. Ayrıca tavan hesabı "2 bayt = 1 token" varsayımına dayanıyor ve bu
+    varsayımın kaynağı yok (run.go:396-400).
+
+  Tur bitti. Dediğim gibi hiçbir dosya değişmedi: git status temiz, HEAD hâlâ
+  82d6692. Aşağıdaki listeler yalnızca bu sohbette duruyor.
+
+  Bulgular (önceliğe göre)
+
+  #: B4
+  Ne: Rate limiter ve 429 duraklaması tek process içinde tutuluyor. Worker iki
+    kopya çalışırsa limit iki katına çıkar.
+  Nerede: sender/ratelimit.go:13
+  Öneri: README'de ya da savunmada "worker tek kopya çalışır" diye açıkça
+    söyle (D-01, S-13)
+  ────────────────────────────────────────
+  #: B1
+  Ne: 4xx durumunda (örneğin 400) kullanıcı "hizmete ulaşılamadı" görüyor.
+    Tekrar denemek işe yaramaz.
+  Nerede: llm/generate.go:211-213, content_http.go:130
+  Öneri: Mesajı ayırmak tek satırlık iş
+  ────────────────────────────────────────
+  #: B7
+  Ne: Eski bir koşu yeniden puanlanırken vaka setindeki değişiklik fark
+    edilmiyor, gold değiştiyse uyarı çıkmıyor.
+  Nerede: eval/grade.go:321, report.go:228
+  Öneri: Hash'ler farklıysa tek satırlık bir uyarı
+  ────────────────────────────────────────
+  #: B2
+  Ne: "Gördüğü sayı" istemcinin beyanına dayanıyor. Güvenlik açığı değil, ama
+    preview_* sütunu bunu yansıtıyor.
+  Nerede: campaign/approve.go:234-236
+  Öneri: Savunmada bil
+  ────────────────────────────────────────
+  #: B5
+  Ne: Bulunamayan bir kampanyada istemci 2 saniyede bir sonsuza kadar yeniden
+    bağlanıyor.
+  Nerede: useSendStream.ts:57-60
+  Öneri: Trigger sayesinde pratikte olamaz
+  ────────────────────────────────────────
+  #: B6
+  Ne: "Önündeki mesaj" sayımı kuyruk büyüdükçe pahalanıyor.
+  Nerede: campaign/stats.go:95-104
+  Öneri: D-26'da zaten yazılı
+  ────────────────────────────────────────
+  #: B3
+  Ne: rule_hash jsonb'den yeniden hesaplanamıyor.
+  Nerede: approve.go:255-259
+  Öneri: Hiçbir yerde kullanılmıyor
+  ────────────────────────────────────────
+  #: B8
+  Ne: Ledger'da iki Console hücresi boş.
+  Nerede: eval/results/ledger.md
+  Öneri: Sebebi dosyada yazılı
+
+  Hiçbiri teslimi engelleyecek düzeyde değil. Kodda doğruluk hatası bulmadım.
+
+  Sadeleştirme notları
+
+  S1-S6'nın tam listesi bir önceki mesajda. En büyük ikisi S3 (jsondelta.go'nun
+  kullanılmayan sözdizimi kontrolü katmanı) ve S5 (doğrulama çağrısı). İkisi de
+  test edilmiş ve çalışıyor. Teslimden önce dokunmamanı öneririm, çünkü bu
+  aşamada risk kazançtan büyük.
+
+  Savunmada öne çıkarabileceğin güçlü yanlar
+
+  - Snapshot ile kuyruk aynı tablo, ertelenmiş FK de onaysız kuyruk işini DB
+    düzeyinde imkânsız kılıyor.
+  - Idempotency dört katmanda korunuyor. req.GetBody = nil ayrıntısı bunun en
+    ince parçası.
+  - Consent iki kez kontrol ediliyor ve iki kontrol de aynı SQL sabitini
+    kullanıyor.
+  - Eval, uygulamanın kendi Task builder'larını ve validator'larını kullanıyor,
+    eski koşular API'ye gitmeden yeniden puanlanabiliyor.
+  - SQL guard, gosec'in pgx'te gördüğü açığı kapatıyor.
+
+  İstersen bu bulgular ve notları paylaşılabilir bir sayfa olarak da
+  yayımlayabilirim.
+
+✻ Sautéed for 21s · done 4:59 PM
+
+❯ sayfa yayımlamaya gerek yok.                                                  
+
+● Tamam, yayımlamıyorum. Bulgular ve sadeleştirme notları yalnızca bu sohbette
+  kalıyor, dosyalarda hiçbir değişiklik yok. B1 ya da B7 gibi küçük bir
+  düzeltmeyi ayrı bir branch'te yapmak istersen söylemen yeterli.
+
+✻ Worked for 2s · done 5:03 PM

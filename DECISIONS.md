@@ -13,7 +13,9 @@ the sample run and budget in D-09 come from slice 3 (`ai-sessions/06-eval`); D-0
 results and its acceptance come from `ai-sessions/06b-eval`. D-23 comes from the copy
 work before slice 5 (`ai-sessions/07b-marketing-copy`), which also changed D-04, D-08
 and D-19. D-24 and D-25 come from slice 5 (`ai-sessions/08-send`), which also changed
-D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`).
+D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`). Slice 8
+(`ai-sessions/10-delivery`) changed D-01 (the send lock) and D-03 (`llm_rejected`), from
+the code tour before it (`ai-sessions/09b-code-tour`).
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -59,7 +61,8 @@ D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`).
 ---
 
 ## D-01 Queue: a Postgres table, one sender process
-- **Status:** accepted, 2026-11-28. Interview round 4.
+- **Status:** accepted, 2026-11-28. Interview round 4. Changed 2026-12-01 in slice 8: the
+  send lock keeps it to one sending worker (the code tour's B4).
 - **Context:**
   - CASE asks for an asynchronous queue with at most 100 messages per second per
     channel, and leaves the technology open.
@@ -83,6 +86,13 @@ D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`).
   - The queue sits behind a small `Queue` interface.
   - One worker process runs the sender. Its per-channel token bucket enforces 100/s for
     all its goroutines.
+  - Only one sender sends at a time (added 2026-12-01, the code tour's B4, the user's
+    decision): the sender holds a Postgres advisory lock (`sender.LockKey`) on a
+    connection of its own while it sends. A second worker on the same database stands
+    by: it sends nothing, writes no heartbeat, and takes the lock when the first stops
+    or loses it. The holder checks its lock connection every second; when the
+    connection is gone, so is the lock, and it stops sending before it takes the lock
+    again.
 - **Why:**
   - Approve plus enqueue is atomic for free, inside one transaction. There is no extra
     service and no outbox relay in `docker compose up`.
@@ -92,10 +102,22 @@ D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`).
 - **Cost:**
   - Postgres carries the queue traffic: polling, and one row update per attempt. One
     database caps the throughput.
-  - The limiter holds only while there is one sender process. A second instance would
-    double the rate, so scaling out needs a distributed limiter first (S-13).
-  - README must say when and why to move to RabbitMQ or Kafka. Each threshold needs a
-    source or is marked "(assumption)" (DEL-03).
+  - The limiter holds only while there is one sender process. Before 2026-12-01 nothing
+    enforced that: compose publishes the worker's port, so `--scale worker=2` fails on
+    it, but a worker started another way (`docker compose run`, a second host) would
+    have doubled the rate. The send lock now keeps it to one sender, so a second
+    worker adds a standby, not throughput; scaling out still needs a distributed
+    limiter (S-13). Until the holder notices a lost lock connection, two workers may
+    send for up to about a second; leases and idempotency keys still keep a message
+    from going twice.
+  - When the holder's host or its network goes away without closing the connection,
+    Postgres keeps the session, and so the lock, until TCP notices the peer is gone;
+    with the operating system's default keepalive that can take far longer than a
+    minute, and no worker sends meanwhile. The app sets no keepalive of its own
+    (assumption: OS defaults; slice 8, the slice-reviewer's m3).
+  - README must say when and why to move to RabbitMQ or Kafka (`docs/LIMITATIONS.md`,
+    linked from its Known limitations). Each threshold needs a source or is marked
+    "(assumption)" (DEL-03).
 - **Spec:** FR-SND-01, FR-SND-02, FR-APR-02, NFR-REL-03, DEL-03, A-01, A-02, A-19, A-20,
   S-13.
 
@@ -175,7 +197,8 @@ D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`).
   S-02, S-03.
 
 ## D-03 LLM output: strict backend validation, bounded repair, streamed but locked
-- **Status:** accepted, 2026-11-28. Interview rounds 2 and 6.
+- **Status:** accepted, 2026-11-28. Interview rounds 2 and 6. Changed 2026-12-01 in slice 8:
+  a request the API rejects ends with `llm_rejected` (the code tour's B1).
 - **Context:**
   - CASE calls the AI requirements the most important part. Output must be structured
     JSON and checked in the backend, and the copy must stream to the screen.
@@ -208,7 +231,11 @@ D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`).
       another model, and a refusal here is final (slice 1, the user's decision).
     - Transport errors (429, 5xx, timeout) use the SDK backoff and do not use up
       attempts. If they outlast the SDK's retries, the stage ends: `llm_unavailable`
-      or `llm_timeout`, and `canceled` when the caller cancels (FR-CNT-08).
+      or `llm_timeout`, and `canceled` when the caller cancels (FR-CNT-08). A 4xx
+      that rejects the request (a wrong key, model or setting) ends it at once with
+      `llm_rejected`: a retry gets the same answer, so the screen tells the marketer
+      to have it fixed rather than to try again (changed 2026-12-01, the code tour's
+      B1; it was `llm_unavailable`, whose "try again later" misled).
     - The SDK retry count and timeout are set explicitly, so one stage makes at most
       `3 × (1 + LLM_MAX_RETRIES)` requests (D-11).
     - Time is capped twice: each attempt has its own deadline (audience 60 s, content
@@ -754,7 +781,7 @@ D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`).
   - `make test` is slower: image builds and a Postgres start.
   - The mock can drift from real Claude (S-12 suggests record/replay).
   - Demo mode is not language understanding. Without a key, only briefs close to the
-    sample work, and the README says so.
+    sample work, and the README says so (`docs/WALKTHROUGH.md`, "Demo mode").
   - The contributor hooks still need host tools (jq, gofmt, prettier).
 - **Spec:** NFR-TST-01, NFR-TST-03, NFR-CON-01, NFR-OPS-03, FR-LLM-01, FR-MCK-01,
   FR-MCK-04, A-08, A-28, A-29, S-12.
@@ -1092,9 +1119,9 @@ D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`).
   - `APP_ENV` has no default in code; compose sets `${APP_ENV:-local}`, and the test
     profile sets `test`. With `APP_ENV=production` the app refuses this password and
     does not start. The code holds the value only to refuse it.
-  - README says that the value is for local development only, and that a changed
-    password needs `docker compose down -v`, because Postgres reads it only when its
-    volume is first created. The postgres image documentation says its variables "only
+  - README says that the value is for local development only, and `docs/SECURITY.md`
+    that a changed password needs `docker compose down -v`, because Postgres reads it
+    only when its volume is first created. The postgres image documentation says its variables "only
     have an effect if you start the container with a data directory that is empty"
     (https://hub.docker.com/_/postgres, checked 2026-11-28).
 - **Why:** `docker compose up` stays one command with no `.env`, authentication stays
@@ -1260,7 +1287,7 @@ D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`).
   - Checked in slice 0: with the same file and `expired_at` set to a past date, Trivy
     reported all 26 again and exited 1.
   - The db image is for local development and the tests only. A real deployment uses a
-    managed Postgres service (README "Security").
+    managed Postgres service (README "Security", `docs/SECURITY.md`).
 - **Decision on dependency updates (Dependabot):**
   - `.github/dependabot.yml` proposes weekly version updates for the Go modules, the
     npm packages, the GitHub Actions and the base image of every Dockerfile. The Trivy

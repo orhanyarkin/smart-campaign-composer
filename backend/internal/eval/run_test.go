@@ -517,6 +517,40 @@ func TestEval_RegradesARunFromItsRecordWithoutCalls(t *testing.T) {
 	}
 }
 
+// Covers: EVAL-01
+// A record is graded against today's case set. When that set changed since the run, a
+// gold rule may have changed under it, so the report says so; with the same set it has
+// no such line (the code tour's B7).
+func TestEvalReport_WarnsWhenTheCaseSetChangedSinceTheRun(t *testing.T) {
+	o := options()
+	clk := clock.NewFake(epoch)
+	res, err := newRunner(t, llmtest.NewScripted(clk, oracleSteps(t, plan(t, o), oneCall, time.Second)...), clk).Run(context.Background(), o)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	rec, err := eval.ReadRecord(res.RecordPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const warning = "The case set changed since this run"
+	g, err := eval.Grade(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report := eval.Report(g); strings.Contains(report, warning) {
+		t.Errorf("a run of today's case set is reported as changed:\n%s", report)
+	}
+
+	rec.Header.CasesHash = "0000000000000000"
+	if g, err = eval.Grade(rec); err != nil {
+		t.Fatal(err)
+	}
+	want := "**" + warning + "** (`0000000000000000` then, `" + eval.CasesHash() + "` now)"
+	if report := eval.Report(g); !strings.Contains(report, want) {
+		t.Errorf("the report lacks %q:\n%s", want, report)
+	}
+}
+
 // Covers: EVAL-01, EVAL-02
 func TestEvalReport_HasAccuracyLatencyTokensAndCostPerConfig(t *testing.T) {
 	o := options()

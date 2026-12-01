@@ -544,6 +544,7 @@ func TestAudienceAPI_LLMFailuresReturnControlledErrors(t *testing.T) {
 	}{
 		{llmtest.Refusal("I will not help with this brief."), http.StatusUnprocessableEntity, llm.CodeRefused},
 		{llmtest.Fail(&llm.APIError{Status: http.StatusServiceUnavailable, RequestID: "req_1"}), http.StatusServiceUnavailable, llm.CodeUnavailable},
+		{llmtest.Fail(&llm.APIError{Status: http.StatusUnauthorized, RequestID: "req_1"}), http.StatusBadGateway, llm.CodeRejected},
 		{llmtest.Fail(context.DeadlineExceeded), http.StatusGatewayTimeout, llm.CodeTimeout},
 	}
 	for _, c := range cases {

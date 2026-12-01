@@ -28,6 +28,7 @@ const KNOWN = [
   'llm_refused',
   'llm_timeout',
   'llm_unavailable',
+  'llm_rejected',
   'sms_budget_too_small',
   'brief_changed',
   'audience_blocked',

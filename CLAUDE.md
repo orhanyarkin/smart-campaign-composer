@@ -109,6 +109,11 @@ Everything runs in containers; `make help` lists the targets.
   can (their deny rules still apply). Ask the user before any other Bash workaround.
 
 ## Layout
+- `docs/`: `CASE.md`, `SPEC.md`, `PLAN.md`, and the README's long forms
+  (`WALKTHROUGH.md`, `EVAL.md`, `MEASUREMENTS.md`, `SECURITY.md`, `LIMITATIONS.md`,
+  `LOOKING-BACK.md`, `SOURCES.md`). The README keeps a short summary of each, its
+  `sh` blocks (CI runs them), the AI tooling table, the table beyond the happy path,
+  the runbook and the headings SPEC's Proofs name.
 - `backend/`: one Go module.
   - `cmd/{api,worker,mockprovider,migrate,seed,eval}`: one binary each, built into one
     image.
@@ -119,9 +124,10 @@ Everything runs in containers; `make help` lists the targets.
     error envelope, handlers), `internal/store` (pgx pool), `internal/store/migrate`
     (runner and `sql/`), `internal/store/pgtest` (per-test databases).
   - The send path: `internal/queue` (the Postgres queue: batch claim, lease token),
-    `internal/sender` (the worker's loop: rate limiter, render and consent at send,
-    retry and 429 pause), `internal/provider` (the request of one message and its HTTP
-    adapter), `internal/mockprovider` (the mock provider and its failure profile),
+    `internal/sender` (the worker's loop: the send lock that lets one worker send at a
+    time, rate limiter, render and consent at send, retry and 429 pause),
+    `internal/provider` (the request of one message and its HTTP adapter),
+    `internal/mockprovider` (the mock provider and its failure profile),
     `internal/sendtest` (approved campaigns for the send tests).
   - `.golangci.yml`: gosec and the forbidigo rules.
 - `web/`: Vite + Vue 3 + TypeScript. `src/views`, `src/api`, `src/styles` (`tokens.css`,

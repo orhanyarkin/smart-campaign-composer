@@ -243,25 +243,45 @@ func TestWorker_GracefulShutdownFinishesInFlightAndStopsClaiming(t *testing.T) {
 }
 
 // Covers: NFR-REL-05
-// The database goes away while the campaign waits: the worker cannot claim, sends
-// nothing, and goes on by itself when the database is back.
+// The database goes away twice. First while a campaign waits and before the worker has
+// the send lock: it cannot take the lock, sends nothing, and goes on by itself when the
+// database is back. Then while the worker holds the lock: it loses the lock with its
+// session, stops, takes the lock again once the database is back, and its pool, whose
+// connections the outage ended, recovers on its own.
 func TestWorker_ResumesAfterDatabaseOutage(t *testing.T) {
 	r := newRig(t, rigOptions{})
-	id := r.approve(sendtest.Copy, 20, "sms")
+	first := r.approve(sendtest.Copy, 20, "sms")
 
 	restore := pgtest.Outage(t, r.pg)
-
 	r.start(r.sender())
-	r.waitFor("the worker to report that it cannot claim", 10*time.Second, func() bool {
-		return strings.Contains(r.logs.String(), "claiming deliveries failed")
+	r.waitFor("the worker to report that it cannot take the send lock", 10*time.Second, func() bool {
+		return strings.Contains(r.logs.String(), "taking the send lock failed")
 	})
 	if n := r.mock.Deliveries(); n != 0 {
 		t.Fatalf("%d messages went out while the database was down", n)
 	}
 	restore()
-	r.waitCompleted(id, 15*time.Second)
+	r.reconnect()
+	r.waitCompleted(first, 15*time.Second)
 	if n := r.mock.Deliveries(); n != 20 {
 		t.Fatalf("%d delivered after the database came back, want 20", n)
+	}
+
+	// The second outage, while the worker holds the lock.
+	failures := strings.Count(r.logs.String(), "taking the send lock failed")
+	restore = pgtest.Outage(t, r.pg)
+	r.waitFor("the worker to lose the send lock", 10*time.Second, func() bool {
+		return strings.Contains(r.logs.String(), "lost the send lock")
+	})
+	r.waitFor("the worker to fail to take it again", 10*time.Second, func() bool {
+		return strings.Count(r.logs.String(), "taking the send lock failed") > failures
+	})
+	restore()
+	r.reconnect()
+	second, _ := sendtest.Approve(t, r.pool, r.clk, sendtest.Copy, "email") // the same 20 people
+	r.waitCompleted(second, 15*time.Second)
+	if n := r.mock.Deliveries(); n != 40 {
+		t.Fatalf("%d delivered after the second outage, want 40", n)
 	}
 }
 
