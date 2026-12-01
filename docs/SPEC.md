@@ -1482,15 +1482,25 @@ attempts.**
 - Accept:
   - The "Gönderim" step of an approved campaign is the dashboard, titled "Gönderim
     panosu"; there is no page of its own (D-26; the user's decision 1A, 2026-12-01).
-  - Per channel it shows the frozen total and four tiles (the user's decision 2A):
-    - sent: `accepted`, and for SMS how many SMS went out (FR-SND-05);
-    - waiting: `queued`, `sending` and retrying, with how many wait for a retry;
-    - not sent: `failed`, `failed_validation` and `skipped_no_consent`, each kind
-      apart below the tile;
-    - outcome unknown: `unknown`.
-  - Below the tiles, quieter: the throughput over the last 10 s, how many 429 answers
-    this campaign's messages got, and whether the channel is paused now (FR-SND-07's
-    dashboard part, moved here in `08-send`).
+  - Per channel it shows the frozen total and four counts (the user's decision 2A), in
+    one table, a row per count and a column per channel, so the same count of both
+    channels sits on one line, and every row stays at zero, so nothing jumps while the
+    send runs (the ux-reviewer's U4, `09-dashboard`):
+    - sent ("Gönderildi"): `accepted`, and under it for SMS how many SMS went out
+      (FR-SND-05), with why when they are more than the people;
+    - still to send ("Gönderilecek"): `queued`, `sending` and retrying, with how many
+      wait for a retry under it ("Bekliyor" is the stalled send's status word only);
+    - outcome unknown: `unknown`;
+    - not sent: `failed`, `failed_validation` and `skipped_no_consent`, each kind under
+      it, last, so a kind that appears moves no other count.
+  - Below the table, per channel, quieter: the throughput over the last 10 s, how many
+    429 answers this campaign's messages got, and whether the channel is paused now
+    (FR-SND-07's dashboard part, moved here in `08-send`); the speed and the pause only
+    while the state is live.
+  - A channel that sent nothing yet says why in the sentence above the table when it
+    waits behind other campaigns, never "0 kişiye gönderildi" (U1). A stopped worker's
+    banner says the one thing to do: tell the technical team if it does not recover in
+    a few minutes; the worker does not restart by itself (U3).
   - `GET /api/campaigns/{id}/events` sends the full state on connect, then each change
     within 1 s (A-22). It ends after the completed state, and the page does not ask
     again. A reconnect gets the full state again. `GET .../stats` gives the same state
@@ -1535,6 +1545,7 @@ attempts.**
 - Code: `internal/campaign/stats.go`, `internal/campaign/events.go`,
   `internal/sender/heartbeat.go`, `internal/store/migrate/sql/0009_worker_heartbeat.sql`,
   `internal/httpapi/status.go`, `web/src/components/SendDashboard.vue`,
+  `web/src/components/ui/UiCountTable.vue`,
   `web/src/composables/useSendStream.ts`, `web/src/views/StatusView.vue`
 
 **FR-OBS-02 Prometheus metrics.**

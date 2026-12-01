@@ -46,5 +46,5 @@ test('status page shows that the send service runs', async ({ page }) => {
   const value = status
     .locator('dl > div', { has: page.getByText('Gönderim servisi', { exact: true }) })
     .locator('dd')
-  await expect(value).toHaveText(/^çalışıyor, son sinyal (az önce|\d+ sn önce)$/)
+  await expect(value).toHaveText(/^çalışıyor, (az önce|\d+ sn önce) yanıt verdi$/)
 })

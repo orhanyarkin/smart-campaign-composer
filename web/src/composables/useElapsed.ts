@@ -40,6 +40,15 @@ export function formatElapsed(totalSeconds: number): string {
   return s === 0 ? `${m} dk` : `${m} dk ${s} sn`
 }
 
+/**
+ * How long something has lasted: 44 -> "44 sn'dir", 120 -> "2 dk'dır". The suffix follows
+ * the unit as it is read out (saniyedir, dakikadır).
+ */
+export function formatLasting(totalSeconds: number): string {
+  const d = formatElapsed(totalSeconds)
+  return d.endsWith('dk') ? `${d}'dır` : `${d}'dir`
+}
+
 /** A time limit in words: 180 -> "3 dakika", 90 -> "1 dakika 30 saniye", 45 -> "45 saniye". */
 export function formatLimit(totalSeconds: number): string {
   const m = Math.floor(totalSeconds / 60)

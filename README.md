@@ -125,10 +125,11 @@ signs the email (D-25).
 **The dashboard** (FR-OBS-01, D-26). Once approved, the "Gönderim" step is the
 "Gönderim panosu". It follows `GET /api/campaigns/{id}/events`, an event stream that
 sends the send's state on connect and each change within a second, and ends once the
-campaign completed. Per channel it shows four counts: sent (for SMS with the SMS that
-went out, each counted on the text sent), waiting (with the retries), not sent (each
-kind apart) and outcome unknown; below them the throughput over the last 10 s, how often
-the provider's rate limit (429) paused the channel, and a pause that lasts. The status
+campaign completed. A table holds the counts, a column per channel: approved, sent (for
+SMS with the SMS that went out, each counted on the text sent), still to send (with the
+retries), outcome unknown, and not sent (each kind apart); below it the throughput over
+the last 10 s, how often the provider's rate limit (429) paused the channel, and a pause
+that lasts. The status
 word says what the send waits for: "Durdu" with a banner when the worker's heartbeat
 (written every 5 s) is more than 15 s old; "Gönderiliyor" while messages go out;
 "Sırada" while other campaigns' messages go first, with their count; "Bekliyor", with

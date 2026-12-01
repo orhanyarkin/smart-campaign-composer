@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, shallowRef } from 'vue'
 import { fetchStatus, type ApiStatus } from '../api/status'
-import { formatElapsed } from '../composables/useElapsed'
+import { formatElapsed, formatLasting } from '../composables/useElapsed'
 import UiSection from '../components/ui/UiSection.vue'
 import UiButton from '../components/ui/UiButton.vue'
 import UiStatus, { type StatusTone } from '../components/ui/UiStatus.vue'
@@ -68,8 +68,9 @@ const rows = computed<Row[]>(() => {
   ]
 })
 
-// The worker's heartbeat (FR-OBS-01, A-23): whether the send loop runs, and when it last
-// signalled. It is read once the migrations are current.
+// The worker's heartbeat (FR-OBS-01, A-23): whether the send service runs, and when it
+// last answered, in plain words (the ux-reviewer's U13). It is read once the migrations
+// are current.
 function workerRow(s: ApiStatus | null): Row {
   const label = 'Gönderim servisi'
   const w = s?.worker
@@ -79,10 +80,11 @@ function workerRow(s: ApiStatus | null): Row {
   if (w.age_seconds === null) {
     return { label, value: 'hiç çalışmadı', tone: 'warning' }
   }
+  if (w.stale) {
+    return { label, value: `${formatLasting(w.age_seconds)} yanıt vermiyor`, tone: 'warning' }
+  }
   const age = w.age_seconds < 5 ? 'az önce' : `${formatElapsed(w.age_seconds)} önce`
-  return w.stale
-    ? { label, value: `yanıt vermiyor, son sinyal ${age}`, tone: 'warning' }
-    : { label, value: `çalışıyor, son sinyal ${age}`, tone: 'success' }
+  return { label, value: `çalışıyor, ${age} yanıt verdi`, tone: 'success' }
 }
 
 const countFormat = new Intl.NumberFormat('tr-TR')
@@ -146,10 +148,11 @@ onScopeDispose(() => inFlight?.abort())
   gap: var(--space-3);
 }
 
+/* The label sits on the value's first line, also when the value wraps (U13). */
 .status-row {
   display: grid;
   grid-template-columns: var(--label-width) 1fr;
-  align-items: center;
+  align-items: baseline;
   gap: var(--space-4);
 }
 </style>

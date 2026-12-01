@@ -68,12 +68,14 @@ test("marketer's screens match the README images", async ({ page }) => {
 
   await page.getByRole('button', { name: 'Onayla', exact: true }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gönderim panosu')
-  // The recorded completed state in place of the live stream.
+  // The recorded completed state in place of the live stream, its times set to the same
+  // fixed time as the approval's on this page, so the send does not end before it was
+  // approved (the recorded run took 11 s, within that minute).
   await page.route('**/api/campaigns/*/events', (route) =>
     route.fulfill({
       status: 200,
       headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' },
-      body: `event: stats\ndata: ${JSON.stringify(completed)}\n\n`,
+      body: `event: stats\ndata: ${JSON.stringify(completed).replace(TIME, FIXED_TIME)}\n\n`,
     }),
   )
   await page.reload()

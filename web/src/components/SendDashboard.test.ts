@@ -106,20 +106,22 @@ function render(channels: ('sms' | 'email')[] = ['sms', 'email']) {
 
 /** The status word, which is announced as it changes. */
 const statusWord = (w: VueWrapper) => w.get('.send-board-status [aria-live="polite"]').text()
-/** The rows of a channel's counts, as text. */
-const rows = (w: VueWrapper, name: string) =>
-  w
-    .findAll('.send-board-channel')
-    .find((s) => s.get('h2').text() === name)
-    ?.findAll('.ui-figure')
-    .map((r) => {
-      const note = r.find('.ui-figure-name .t-sm')
-      return {
-        label: r.get('.ui-figure-label').text(),
-        value: r.get('.ui-figure-number').text(),
-        note: note.exists() ? note.text() : '',
-      }
-    }) ?? []
+/** The count table's rows: each label, its note, and its numbers, a column per channel. */
+const rows = (w: VueWrapper) =>
+  w.findAll('.ui-count-table tbody tr').map((r) => {
+    const note = r.find('.ui-count-name .t-sm')
+    return {
+      label: r.get('.ui-count-label').text(),
+      note: note.exists() ? note.text() : '',
+      cells: r
+        .findAll('td')
+        .map((c) => (c.find('.ui-count-number').exists() ? c.get('.ui-count-number').text() : '')),
+    }
+  })
+/** One row of the count table, by its label. */
+const row = (w: VueWrapper, label: string) => rows(w).find((r) => r.label === label)
+/** The table's column heads, the channels in order. */
+const heads = (w: VueWrapper) => w.findAll('.ui-count-table thead th').map((h) => h.text())
 
 beforeEach(() => {
   FakeEventSource.all = []
@@ -184,10 +186,19 @@ it('Dashboard shows one line of progress while the campaign sends', async () => 
     'SMS 246 kişiden 200 kişiye, e-posta 286 kişiden 112 kişiye gönderildi.',
   )
   expect(wrapper.text()).toContain('“Gönderildi”, sağlayıcının mesajı kabul ettiği anlamına gelir')
-  // The counts per channel: what waits includes what is on its way and the retries.
-  expect(rows(wrapper, 'SMS').slice(0, 2)).toEqual([
-    { label: 'Gönderildi', value: '200', note: '205 SMS gitti.' },
-    { label: 'Bekliyor', value: '46', note: '4 kişiye yeniden denenecek.' },
+  // The counts, a column per channel: what is still to send includes what is on its way
+  // and the retries; more SMS than people says why beside the number (round 1's U2).
+  expect(heads(wrapper)).toEqual(['SMS', 'E-posta'])
+  expect(rows(wrapper).slice(0, 5)).toEqual([
+    { label: 'Onaylanan', note: '', cells: ['246', '286'] },
+    { label: 'Gönderildi', note: '', cells: ['200', '112'] },
+    {
+      label: 'Giden SMS',
+      note: 'Bazı alıcıların adındaki harfler yüzünden mesaj birden fazla SMS oldu.',
+      cells: ['205', ''],
+    },
+    { label: 'Gönderilecek', note: '', cells: ['46', '174'] },
+    { label: 'Yeniden denenecek', note: '', cells: ['4', '0'] },
   ])
 })
 
@@ -223,9 +234,14 @@ it('Dashboard shows the outcome per channel and the SMS that went out', async ()
     'SMS: onaylanan 246 kişiden 240 kişiye 251 SMS gönderildi, 6 kişiye gönderilmedi.',
     'E-posta: onaylanan 286 kişinin hepsine gönderildi.',
   ])
-  expect(text).toContain(
-    'Bazı alıcıların adındaki harfler yüzünden mesaj birden fazla SMS olarak gitti.',
+  // Why there are more SMS than people sits beside the number, not in the note under the
+  // result (round 1's U2).
+  expect(row(wrapper, 'Giden SMS')?.note).toBe(
+    'Bazı alıcıların adındaki harfler yüzünden mesaj birden fazla SMS oldu.',
   )
+  expect(wrapper.find('.send-board-state').text()).not.toContain('birden fazla SMS')
+  // Nothing is left to retry once completed.
+  expect(row(wrapper, 'Yeniden denenecek')).toBeUndefined()
   expect(text).toContain('Gönderilmeyen kişilere yeniden gönderilmez.')
   // A count stays on one line with its word, and "e-posta" whole (U12).
   expect(wrapper.findAll('.send-board-keep').map((k) => k.text())).toContain('251 SMS')
@@ -255,13 +271,14 @@ it('Dashboard warns when most of a channel did not go out', async () => {
   expect(wrapper.find('.ui-status--danger').exists()).toBe(false)
   expect(wrapper.findAll('.t-lead').map((l) => l.text())).toEqual([
     'SMS: onaylanan 246 kişiden 12 kişiye 12 SMS gönderildi, 234 kişiye gönderilmedi.',
-    'E-posta: onaylanan 286 kişiden 280 kişiye gönderilmedi, 6 kişinin sonucu bilinmiyor.',
+    // Nobody is known to have got it: said first (round 1's U11).
+    'E-posta: onaylanan 286 kişiden gönderildiği bilinen kimse yok; 280 kişiye gönderilmedi, 6 kişinin sonucu bilinmiyor.',
   ])
   // An outcome that stayed unknown may have gone out: its own row, never "gönderilmedi"
   // (FR-SND-06, the user's decision, 2026-12-01).
-  expect(rows(wrapper, 'E-posta').find((r) => r.label === 'Sonucu bilinmiyor')).toEqual({
+  expect(row(wrapper, 'Sonucu bilinmiyor')).toEqual({
     label: 'Sonucu bilinmiyor',
-    value: '6',
+    cells: ['0', '6'],
     note: 'Sağlayıcı yanıt vermedi; mesaj gitmiş olabilir.',
   })
   expect(wrapper.text()).toContain('Gönderilmeyen ya da sonucu bilinmeyen kişilere yeniden')
@@ -275,11 +292,19 @@ it('Dashboard says the send goes on when its state cannot be read', async () => 
       status: 'sending',
       last_sent_at: '2026-12-01T10:58:11+03:00',
       channels: [
-        channel({ channel: 'sms', frozen: 246, queued: 46, accepted: 200, sms_sent: 200 }),
+        channel({
+          channel: 'sms',
+          frozen: 246,
+          queued: 46,
+          accepted: 200,
+          sms_sent: 200,
+          throughput: 20,
+        }),
       ],
     }),
   )
   expect(wrapper.text()).toContain('SMS 246 kişiden 200 kişiye gönderildi.')
+  expect(wrapper.text()).toContain('SMS: saniyede 20 kişiye gönderiliyor (son 10 saniye).')
 
   // A short break is not shown: the browser connects again by itself.
   stream().fail()
@@ -297,6 +322,8 @@ it('Dashboard says the send goes on when its state cannot be read', async () => 
   expect(wrapper.text()).toContain('son bilgi 8 sn önce')
   expect(wrapper.text()).toContain('Gönderim bundan etkilenmez; durum gelince burada görünür.')
   expect(wrapper.text()).toContain('Son bilgiye göre SMS 246 kişiden 200 kişiye gönderilmişti.')
+  // Nothing claims a "now" the page cannot know (round 1's U6).
+  expect(wrapper.text()).not.toContain('gönderiliyor (son 10 saniye)')
 
   // The new stream brings the state back.
   await send(
@@ -363,20 +390,29 @@ it('Dashboard shows failure kinds as separate tiles', async () => {
       ],
     }),
   )
-  expect(rows(wrapper, 'SMS').map((r) => [r.label, r.value])).toEqual([
-    ['Gönderildi', '136'],
-    ['Bekliyor', '100'],
-    ['Gönderilmedi', '7'],
-    ['Sağlayıcı kabul etmedi', '4'],
-    ['Karakter sınırını aştı', '1'],
-    ['İzni geri çekildi', '2'],
-    ['Sonucu bilinmiyor', '3'],
+  // Every count has its row, at zero too, so the channels line up and nothing jumps
+  // (round 1's U4); the kinds come last, under "Gönderilmedi", so a new kind moves no
+  // other count.
+  expect(rows(wrapper).map((r) => [r.label, ...r.cells])).toEqual([
+    ['Onaylanan', '246', '286'],
+    ['Gönderildi', '136', '0'],
+    ['Giden SMS', '140', ''],
+    ['Gönderilecek', '100', '286'],
+    ['Yeniden denenecek', '0', '0'],
+    ['Sonucu bilinmiyor', '3', '0'],
+    ['Gönderilmedi', '7', '0'],
+    ['Sağlayıcı kabul etmedi', '4', '0'],
+    ['Karakter sınırını aştı', '1', '0'],
+    ['İzni geri çekildi', '2', '0'],
   ])
-  // The kinds qualify the count above them: quieter rows.
-  expect(wrapper.findAll('.ui-figure--quiet')).toHaveLength(3)
-  // A channel with nothing not sent has no kind rows, and still its four counts.
-  expect(rows(wrapper, 'E-posta')).toHaveLength(4)
-  expect(wrapper.text()).toContain('onaylanan 246 kişi')
+  // The kinds and the details qualify the count above them: quieter rows.
+  expect(wrapper.findAll('tr.ui-count-quiet').map((r) => r.get('.ui-count-label').text())).toEqual([
+    'Giden SMS',
+    'Yeniden denenecek',
+    'Sağlayıcı kabul etmedi',
+    'Karakter sınırını aştı',
+    'İzni geri çekildi',
+  ])
 })
 
 // Covers: FR-OBS-01
@@ -438,9 +474,14 @@ it('Dashboard shows a banner when the worker heartbeat is stale', async () => {
   )
   const banner = wrapper.get('.ui-banner--warning')
   expect(banner.attributes('role')).toBe('alert')
-  expect(banner.text()).toContain('Gönderim servisi yanıt vermiyor; son sinyali 45 sn önce geldi.')
+  expect(banner.text()).toContain('Gönderim servisinden haber alınamıyor.')
   expect(banner.text()).toContain('Sırada bekleyen mesajlar kaybolmaz')
+  // The one thing to do (round 1's U3).
+  expect(banner.text()).toContain('Birkaç dakika içinde düzelmezse teknik ekibe haber verin.')
   expect(statusWord(wrapper)).toBe('Durdu')
+  // How long it has been silent, beside the word, once.
+  expect(wrapper.get('.send-board-status').text()).toContain("45 sn'dir")
+  expect(wrapper.text()).not.toContain('sinyal')
 
   await send(
     stats({
@@ -467,23 +508,45 @@ it('Dashboard shows a banner when the worker heartbeat is stale', async () => {
 // long it waits; with nothing ahead and nothing going out for a minute, it has stalled
 // (D-26).
 it('Dashboard tells a campaign queued behind others from a stalled send', async () => {
-  const wrapper = render(['sms'])
-  const waiting = (ahead: number) =>
+  const wrapper = render()
+  const waiting = (sms: number, email: number) =>
     stats({
       status: 'approved',
       // Four minutes after the approval.
       now: '2026-12-01T08:02:00Z',
-      channels: [channel({ channel: 'sms', frozen: 246, queued: 246, sms_sent: 0, ahead })],
+      channels: [
+        channel({ channel: 'sms', frozen: 246, queued: 246, sms_sent: 0, ahead: sms }),
+        channel({ channel: 'email', frozen: 286, queued: 286, ahead: email }),
+      ],
     })
-  await send(waiting(1240))
+  await send(waiting(1240, 310))
   expect(wrapper.find('.ui-status--info').text()).toBe('Sırada')
+  // Said once, with each channel's count (round 1's U8).
   expect(wrapper.text()).toContain(
-    'Önce başka kampanyaların mesajları gidiyor; sıra gelince gönderim başlar.',
+    'Önce başka kampanyaların mesajları gidecek (SMS 1.240, e-posta 310); sıra gelince gönderim başlar.',
   )
-  expect(wrapper.text()).toContain('Önce başka kampanyaların 1.240 mesajı gidecek.')
+  expect(wrapper.text().match(/başka kampanyaların/g)).toHaveLength(1)
   expect(wrapper.find('.ui-status--warning').exists()).toBe(false)
 
-  await send(waiting(0))
+  // The email goes out while the SMS waits its turn: the SMS never reads "0 sent"
+  // (round 1's U1).
+  await send(
+    stats({
+      status: 'sending',
+      last_sent_at: '2026-12-01T10:58:11+03:00',
+      channels: [
+        channel({ channel: 'sms', frozen: 246, queued: 246, sms_sent: 0, ahead: 520 }),
+        channel({ channel: 'email', frozen: 286, queued: 170, accepted: 116, throughput: 12 }),
+      ],
+    }),
+  )
+  expect(statusWord(wrapper)).toBe('Gönderiliyor')
+  expect(wrapper.text()).toContain(
+    'E-posta 286 kişiden 116 kişiye gönderildi; SMS sırada, önce başka kampanyaların 520 mesajı gidecek.',
+  )
+  expect(wrapper.text()).not.toContain('0 kişiye')
+
+  await send(waiting(0, 0))
   expect(wrapper.find('.ui-status--warning').text()).toBe('Bekliyor')
   expect(wrapper.text()).toContain('Gönderim henüz başlamadı.')
 
@@ -534,16 +597,20 @@ it('Dashboard shows the throughput, the 429s and a pause per channel', async () 
     }),
   )
   const text = wrapper.text()
-  expect(text).toContain('Saniyede 98 mesaj gidiyor (son 10 saniye).')
-  expect(text).toContain('Sağlayıcının hız sınırına 3 kez takıldı.')
-  expect(text).toContain('Şu an kısa bir ara veriliyor.')
-  expect(text).toContain('Son 10 saniyede 6 mesaj gitti.')
+  // A pause that lasts is said instead of the speed, never both (round 1's U11).
+  expect(text).toContain(
+    'SMS: şu an kısa bir ara veriliyor; sağlayıcının hız sınırına 3 kez takıldı.',
+  )
+  expect(text).toContain('E-posta: son 10 saniyede 6 kişiye gönderildi.')
   expect(statusWord(wrapper)).toBe('Gönderiliyor')
   expect(text).not.toContain('429')
 
-  // Once the pause is over, it is not said.
+  // Once the pause is over, the speed is said again.
   await vi.advanceTimersByTimeAsync(2000)
-  expect(wrapper.text()).not.toContain('Şu an kısa bir ara veriliyor.')
+  expect(wrapper.text()).toContain(
+    'SMS: saniyede 98 kişiye gönderiliyor (son 10 saniye); sağlayıcının hız sınırına 3 kez takıldı.',
+  )
+  expect(wrapper.text()).not.toContain('kısa bir ara veriliyor')
 })
 
 // Covers: NFR-A11Y-01

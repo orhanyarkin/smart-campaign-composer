@@ -61,7 +61,7 @@ it('StatusView shows API and database status', async () => {
     Veritabanı: 'bağlı',
     "Migration'lar": 'güncel',
     'Örnek veri': '5.000 kullanıcı',
-    'Gönderim servisi': 'çalışıyor, son sinyal az önce',
+    'Gönderim servisi': 'çalışıyor, az önce yanıt verdi',
     LLM: 'mock',
   })
   mounted?.unmount()
@@ -231,12 +231,12 @@ it('StatusView shows when the worker last signalled', async () => {
   )
   const wrapper = await renderView()
   const row = () => wrapper.findAll('.status-row').find((r) => r.text().startsWith('Gönderim'))
-  expect(readRows(wrapper)['Gönderim servisi']).toBe('çalışıyor, son sinyal az önce')
+  expect(readRows(wrapper)['Gönderim servisi']).toBe('çalışıyor, az önce yanıt verdi')
   expect(row()?.find('.ui-status--success').exists()).toBe(true)
 
   await wrapper.get('button').trigger('click')
   await flushPromises()
-  expect(readRows(wrapper)['Gönderim servisi']).toBe('yanıt vermiyor, son sinyal 1 dk 15 sn önce')
+  expect(readRows(wrapper)['Gönderim servisi']).toBe("1 dk 15 sn'dir yanıt vermiyor")
   expect(row()?.find('.ui-status--warning').exists()).toBe(true)
 
   await wrapper.get('button').trigger('click')

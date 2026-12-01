@@ -24,14 +24,22 @@ interface SendStats {
 
 const fmt = (n: number) => new Intl.NumberFormat('tr-TR').format(n)
 
-/** The number of one count of a channel on the dashboard ("SMS", "Gönderildi"). */
-function figure(page: Page, channel: string, label: string): Locator {
-  return page
-    .locator('.send-board-channel', {
-      has: page.getByRole('heading', { level: 2, name: channel, exact: true }),
-    })
-    .locator('.ui-figure', { has: page.getByText(label, { exact: true }) })
-    .locator('.ui-figure-number')
+/**
+ * The number of one count of a channel in the dashboard's table: the row named label, the
+ * column of the channel (column 0 is SMS, 1 e-mail, when both are approved).
+ */
+function figure(page: Page, column: number, label: string): Locator {
+  return (
+    page
+      .getByRole('table', { name: 'Kanal başına gönderim sayıları' })
+      // A row's header is its label, then its note, if any.
+      .locator('tbody tr', {
+        has: page.getByRole('rowheader', { name: new RegExp(`^${label}(\\s|$)`) }),
+      })
+      .locator('td')
+      .nth(column)
+      .locator('.ui-count-number')
+  )
 }
 
 async function expectSampleAudience(page: Page) {
@@ -126,9 +134,10 @@ test('marketer runs sample brief to completed dashboard', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gönderim panosu')
   await expect(page.getByText('Onaylandı', { exact: true })).toBeVisible()
   // "Onayla" was at the bottom of the page: the new step shows from its top, its title
-  // focused, so what says it worked is in view (ui-taste).
+  // focused, so what says it worked is in view (ui-taste): the dashboard's first lines,
+  // the send queued or going; the approval record sits below the dashboard.
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
-  await expect(page.getByText('Onaylandı', { exact: true })).toBeInViewport()
+  await expect(page.locator('.send-board-status')).toBeInViewport()
   // The SMS now carries the campaign's own short link.
   await expect(sms).toContainText(/\/r\/[0-9A-Za-z]{8}/)
 
@@ -154,13 +163,14 @@ test('marketer runs sample brief to completed dashboard', async ({ page }) => {
       c.frozen,
     )
     // The dashboard's counts per channel are the send's (FR-OBS-01).
-    const name = c.channel === 'sms' ? 'SMS' : 'E-posta'
-    await expect(figure(page, name, 'Gönderildi')).toHaveText(fmt(c.accepted))
-    await expect(figure(page, name, 'Bekliyor')).toHaveText('0')
-    await expect(figure(page, name, 'Gönderilmedi')).toHaveText(
+    const col = c.channel === 'sms' ? 0 : 1
+    await expect(figure(page, col, 'Onaylanan')).toHaveText(fmt(c.frozen))
+    await expect(figure(page, col, 'Gönderildi')).toHaveText(fmt(c.accepted))
+    await expect(figure(page, col, 'Gönderilecek')).toHaveText('0')
+    await expect(figure(page, col, 'Gönderilmedi')).toHaveText(
       fmt(c.failed + c.failed_validation + c.skipped_no_consent),
     )
-    await expect(figure(page, name, 'Sonucu bilinmiyor')).toHaveText(fmt(c.unknown))
+    await expect(figure(page, col, 'Sonucu bilinmiyor')).toHaveText(fmt(c.unknown))
   }
 
   // After a reload the send is what the page opens on, and nothing can be edited.

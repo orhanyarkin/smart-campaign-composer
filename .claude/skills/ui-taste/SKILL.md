@@ -177,8 +177,10 @@ action only), `UiDetails` ("Ayrıntılar": secondary information, closed by defa
 `UiSteps`, `UiIcon` (lucide shapes copied into `icons.ts`, with their ISC notice),
 `ThemeToggle`, `UiSkeleton` (a placeholder in the shape of what loads, see "Waiting"),
 `UiSegmented` (toggle buttons with `aria-pressed` for one choice of what is shown, such
-as the recipient a message is rendered for) and `UiCheckbox` (a checkbox row with a
-figure on the right, such as a channel and its count). `UiFigure quiet` is a row that qualifies a result above it. Views compose them and do not restyle them; a new need becomes a
+as the recipient a message is rendered for), `UiCheckbox` (a checkbox row with a
+figure on the right, such as a channel and its count), and `UiCountTable` (counts side
+by side, a row per count and a column per subject, such as a send's counts per channel).
+`UiFigure quiet` is a row that qualifies a result above it. Views compose them and do not restyle them; a new need becomes a
 component here first.
 
 ## Motion (Vue)
@@ -417,10 +419,20 @@ ux-reviewer's U9).
   after a 429, never changes the word; it is said on its channel's quiet line. A
   technical signal is said in the marketer's words: the provider's rate limit ("hız
   sınırı"), never "429".
-- **Counts per channel sit side by side** on a dashboard: a `UiFigure` row per count
-  under the channel's heading and its base ("onaylanan 246 kişi"), the kinds of one
-  count as `quiet` rows under it, stacked on a phone. Every count keeps its row at
-  zero, so the rows line up across channels and do not jump while the send runs.
+- **Counts per channel sit side by side** on a dashboard, in one `UiCountTable`: a row
+  per count, a column per channel, the base first ("Onaylanan"), the details and kinds
+  of a count as `quiet` rows under it (indented, no hairline between them). Every row
+  stays at zero, so a count of both channels is on one line and nothing jumps while the
+  send runs; a row that can appear mid-run goes last (the kinds of "not sent"). Separate
+  blocks per channel let their rows drift apart (slice 7, the ux-reviewer's U4).
+- **On a dashboard each count has one carrier.** The table is the breakdown; the
+  sentence above it says each channel's part in words while the send runs, and the
+  result once it completed (the user's decisions). Nothing else prints a count again:
+  no sub-line repeating its row, no second sentence with the same numbers (U5, U8).
+- **A stopped process says what to do.** A banner for a service that stopped says the
+  waiting work is not lost and the one thing the marketer can do ("teknik ekibe haber
+  verin"), with how long it has been silent beside the status word ("44 sn'dir"),
+  never "sinyal" (U3).
 - **One name, one landmark.** A page has at most one region of a name: a block that
   repeats the name of a region below it ("SMS" in the counts and in the messages) is a
   heading, not a region.
