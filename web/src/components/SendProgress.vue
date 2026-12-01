@@ -389,10 +389,9 @@ function pieces(line: string): { text: string; keep: boolean }[] {
         <p v-if="stalled" class="t-body send-progress-line">
           {{
             state === 'queued'
-              ? 'Bir dakikadan uzun süredir gönderim başlamadı.'
-              : 'Bir dakikadan uzun süredir mesaj gitmedi.'
+              ? 'Gönderim henüz başlamadı. Sırada bekleyen mesajlar kaybolmaz; gönderim başlayınca gider.'
+              : 'Mesaj gitmiyor. Sırada bekleyen mesajlar kaybolmaz; gönderim kaldığı yerden sürer.'
           }}
-          Sırada bekleyen mesajlar kaybolmaz; gönderim kaldığı yerden sürer.
         </p>
         <template v-if="state === 'queued'">
           <p class="t-body t-num send-progress-line">

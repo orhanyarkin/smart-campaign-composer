@@ -433,6 +433,16 @@ order the work is done, what each slice closes, and when a slice counts as done.
   - While a campaign sends, the campaign view asks for its state every 2 s and shows
     one line of progress; at the end it shows the outcome per channel and the SMS that
     went out. S7 replaces the polling with the event stream.
+- **The user's decisions during `08-send`** (2026-12-01, on the reviewers' findings):
+  - The result is one line per channel with the approved people, how many got the
+    message (with the SMS that went out) and how many did not; the approval record below
+    keeps its time and a recount note only (the ux-reviewer's U2).
+  - A send that waits a minute with nothing going out shows "Bekliyor" (U18); there is
+    no warning on screen that a new campaign reaches the same people again (no frequency
+    cap, S-04; SPEC §2.2 and README say so).
+  - When the last attempt leaves the outcome unknown, one confirming call with the same
+    key follows; if that too gets no answer the delivery ends in a state of its own,
+    `unknown`, never `failed` (D-05, the slice-reviewer's findings 1 and 4).
 - **Builds:**
   - The worker process: one dispatcher per channel, graceful shutdown, and no claims
     while the database is down.
@@ -448,7 +458,8 @@ order the work is done, what each slice closes, and when a slice counts as done.
     - the idempotency key and the stored payload go through the provider adapter;
     - the provider call has the A-19 timeout, proven against a server that never
       answers (`TestProvider_CallToStalledServerTimesOut`, NFR-REL-01).
-  - Retry: classification, backoff and both caps. A 429 pauses the whole channel.
+  - Retry: classification, backoff and both caps, and the confirming call after an
+    unknown outcome. A 429 pauses the whole channel.
   - Recovery from accept-then-drop, and from a crash through lease expiry.
   - Mock provider:
     - the send API with the idempotency key;
