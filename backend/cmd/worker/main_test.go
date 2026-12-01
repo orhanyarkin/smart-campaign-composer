@@ -9,22 +9,21 @@ import (
 	"time"
 
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/clock"
-	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/obs"
-	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/sender"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/store/migrate"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/store/pgtest"
 )
 
-// Covers: FR-OBS-03
+// Covers: FR-OBS-03, FR-OBS-02
 func TestWorkerProcess_ServesHealthReadinessAndMetrics(t *testing.T) {
 	pool, _ := pgtest.NewEmptyDatabase(t)
 	ms, err := migrate.Embedded()
 	if err != nil {
 		t.Fatalf("Embedded: %v", err)
 	}
-	m := obs.NewMetrics()
-	sender.NewMetrics(m.Registry)
-	h := newHandler(slog.New(slog.DiscardHandler), pool, ms, clock.NewFake(time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)), m)
+	h, sendMetrics := newHandler(slog.New(slog.DiscardHandler), pool, ms, clock.NewFake(time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)))
+	if sendMetrics == nil {
+		t.Fatal("newHandler gave the Sender no metrics")
+	}
 	var body string
 	get := func(path string) int {
 		rec := httptest.NewRecorder()
@@ -48,8 +47,11 @@ func TestWorkerProcess_ServesHealthReadinessAndMetrics(t *testing.T) {
 			t.Errorf("%s = %d, want 200", path, code)
 		}
 	}
-	// The worker serves the send series it was given (FR-OBS-02).
-	if !strings.Contains(body, "# TYPE scc_deliveries_total ") {
-		t.Errorf("/metrics does not serve the send series")
+	// The worker serves the send series, from the registry newHandler made for the
+	// Sender (FR-OBS-02).
+	for _, name := range []string{"scc_deliveries_total", "scc_provider_requests_total", "scc_provider_request_duration_seconds", "scc_queue_depth", "scc_channel_paused"} {
+		if !strings.Contains(body, "# TYPE "+name+" ") {
+			t.Errorf("/metrics does not serve %s", name)
+		}
 	}
 }

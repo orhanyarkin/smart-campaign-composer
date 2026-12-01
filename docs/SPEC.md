@@ -168,10 +168,11 @@ gives the reason. trace-check enforces this, as described in §1.
    below.
 7. **Dashboard:** the "Gönderim" step itself, not a page of its own (D-26; the user's
    decision, 2026-12-01: CASE says the dashboard shows the send's state, so the title
-   says it is one). Per channel four tiles: sent (for SMS with the SMS that went out),
-   waiting (with how many wait for a retry), not sent (each kind apart below it) and
-   outcome unknown; below them, quieter, the throughput over the last 10 s, the 429s
-   and a pause (FR-OBS-01). A banner shows when the worker stops signalling.
+   says it is one). One table holds the counts, a column per channel: approved, sent
+   (for SMS with the SMS that went out under it), still to send (with the retries),
+   outcome unknown and not sent (each kind under it); below it, quieter, the throughput
+   over the last 10 s, the 429 answers and a pause (FR-OBS-01). A banner shows when the
+   worker stops signalling.
 
 ### 4.2 Campaign states
 `draft -> audience_ready -> content_ready -> approved -> sending -> completed`
@@ -1513,12 +1514,14 @@ attempts.**
   - The status word says what a send that has not completed waits for; the first
     match wins (D-26):
     1. a stale heartbeat: "Durdu", under the banner;
-    2. the campaign's messages go out (one is on its way, or some went in the last
-       10 s): "Gönderiliyor"; a channel that waits behind other campaigns says so on
-       its line;
+    2. the campaign's messages go out (some were accepted in the last 10 s; a message
+       on its way is not enough, since a provider that holds every call until it times
+       out keeps one on its way while nothing goes out): "Gönderiliyor"; a channel that
+       waits behind other campaigns says so, with their count, in its part of the
+       sentence above the table;
     3. other campaigns' messages ahead in a waiting channel, those the queue takes
        before this campaign's next message: "Sırada", in the info tone and with no stall
-       warning, and each channel's line gives their count;
+       warning; one sentence gives each waiting channel's count;
     4. none went out for a minute (FR-SND-09): "Bekliyor" in the warning tone, with the
        cause the numbers show: messages wait for a retry (the provider does not accept
        them), or the channel is paused (the provider asked to slow down).
@@ -1537,8 +1540,9 @@ attempts.**
   `TestCampaignStats_CountsOtherCampaignsMessagesAhead`,
   `TestCampaignStats_Reports429sThroughputAndPause`,
   `TestCampaignStats_MarksAStaleHeartbeat`, `TestSender_WritesAHeartbeatWhileItRuns`,
-  `TestStatus_ReportsTheWorkerHeartbeat` (integration), vitest
-  `Dashboard shows failure kinds as separate tiles`, vitest
+  `TestStatus_ReportsTheWorkerHeartbeat`, `TestDashboardStream_EndsWhenTheServerShutsDown`
+  (integration), vitest
+  `Dashboard shows failure kinds as separate rows`, vitest
   `Dashboard follows the event stream and closes it once completed`, vitest
   `Dashboard shows a banner when the worker heartbeat is stale`, vitest
   `Dashboard tells a campaign queued behind others from a stalled send`, vitest
@@ -1547,7 +1551,9 @@ attempts.**
   `status page shows that the send service runs`, e2e
   `API runs sample brief to completed send through nginx`
 - Code: `internal/campaign/stats.go`, `internal/campaign/events.go`,
-  `internal/sender/heartbeat.go`, `internal/store/migrate/sql/0009_worker_heartbeat.sql`,
+  `internal/sender/heartbeat.go`, `internal/sender/sender.go` (starts the heartbeat),
+  `internal/store/heartbeat.go` (the 15 s rule), `internal/httpapi/httpapi.go`
+  (`Stopping`), `internal/store/migrate/sql/0009_worker_heartbeat.sql`,
   `internal/httpapi/status.go`, `web/src/components/SendDashboard.vue`,
   `web/src/components/ui/UiCountTable.vue`,
   `web/src/composables/useSendStream.ts`, `web/src/views/StatusView.vue`
@@ -1563,8 +1569,10 @@ attempts.**
     series, and both the HTTP series. A labelled series shows every value of its fixed
     set from the start, at zero, so a scrape before the first send already lists it.
 - Tests: `TestMetrics_ExposesRequiredSeries`, `TestMetrics_LabelsComeFromFixedSets`,
-  `TestSend_RecordsDeliveriesAndProviderCallsInMetrics` (integration)
-- Code: `internal/obs`, `internal/sender/metrics.go`, `internal/llm/metrics.go`,
+  `TestSend_RecordsDeliveriesAndProviderCallsInMetrics`,
+  `TestWorkerProcess_ServesHealthReadinessAndMetrics` (integration)
+- Code: `internal/obs`, `internal/sender/metrics.go`, `internal/sender/heartbeat.go`
+  (the queue depth), `internal/llm/metrics.go`,
   `cmd/api`, `cmd/worker`
 
 **FR-OBS-03 Health endpoints.**
@@ -1982,8 +1990,8 @@ attempts.**
 - Accept:
   - One Playwright test drives brief -> audience -> stream -> approve -> completed
     dashboard, with the mock LLM and the mock provider's default failure profile.
-  - Screenshots are compared (A-33) and are the README images. CI fails when they are
-    stale, and `make screenshots` refreshes them.
+  - Screenshots are compared in CI (A-33) and are the README images. CI fails when
+    they are stale, and `make screenshots` rewrites them.
 - Tests: e2e `marketer runs sample brief to completed dashboard`, e2e
   `marketer's screens match the README images`
 - Proof: `Makefile#screenshots:`
@@ -2695,8 +2703,16 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
     stack (`web/e2e/fixtures/dashboard-completed.json`), which the test serves in place
     of the event stream; the README caption says it was recorded from a real run (the
     user's decision 3A, 2026-12-01).
-  - The baselines in `web/e2e/screenshots/` are the README images, and
-    `make screenshots` refreshes them.
+  - The baselines in `web/e2e/screenshots/` are the README images. `make screenshots`
+    writes each one anew whenever a single byte of it changed
+    (`--update-snapshots=all`), so a change to a screen rewrites them on purpose; the
+    comparison keeps a small tolerance (0.1% of the pixels) for anti-aliasing, under
+    which a change of a few words can stay.
+  - The images are compared in CI only (`CI=true`), on linux/amd64 like the
+    baselines, which are made on such a machine. The pinned image runs as arm64 on an
+    Apple Silicon machine, where fonts can render a few pixels apart, so `make e2e`
+    there drives the screens without comparing them, instead of failing for no reason
+    (the user's decision, `09-dashboard`).
 - **A-34 Time storage:** timestamps are `timestamptz` (UTC). `DISPLAY_TZ` is used only
   for display and input.
 - **A-35 Whitelist v1** is exactly the FR-AUD-02 table: `city`, `age`, and the events

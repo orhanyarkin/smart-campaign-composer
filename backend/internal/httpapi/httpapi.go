@@ -17,6 +17,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/clock"
@@ -213,9 +214,12 @@ const (
 	ShutdownTimeout = 10 * time.Second
 )
 
-// NewServer returns an http.Server with the timeouts above.
+// NewServer returns an http.Server with the timeouts above. Its requests can tell when
+// it starts to shut down (Stopping), so a stream that would stay open as long as its page
+// does ends then, instead of holding the shutdown to its timeout.
 func NewServer(addr string, h http.Handler, logger *slog.Logger) *http.Server {
-	return &http.Server{
+	stopping := make(chan struct{})
+	srv := &http.Server{
 		Addr:              addr,
 		Handler:           h,
 		ReadHeaderTimeout: readHeaderTimeout,
@@ -224,7 +228,24 @@ func NewServer(addr string, h http.Handler, logger *slog.Logger) *http.Server {
 		IdleTimeout:       idleTimeout,
 		MaxHeaderBytes:    1 << 16,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
+		BaseContext: func(net.Listener) context.Context {
+			return context.WithValue(context.Background(), stoppingKey{}, (<-chan struct{})(stopping))
+		},
 	}
+	var once sync.Once
+	srv.RegisterOnShutdown(func() { once.Do(func() { close(stopping) }) })
+	return srv
+}
+
+type stoppingKey struct{}
+
+// Stopping returns a channel that is closed when the server serving the request whose
+// context this is begins to shut down. A long-lived stream (the dashboard's) ends on it;
+// an ordinary request does not need it, since Shutdown waits for it to finish. Outside
+// such a server it returns nil, which never closes.
+func Stopping(ctx context.Context) <-chan struct{} {
+	ch, _ := ctx.Value(stoppingKey{}).(<-chan struct{})
+	return ch
 }
 
 // Serve runs srv until ctx is done, then shuts it down gracefully.

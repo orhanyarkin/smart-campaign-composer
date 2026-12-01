@@ -68,9 +68,9 @@ func run(args []string) int {
 	}
 
 	clk := clock.System{}
-	m := obs.NewMetrics()
+	h, sendMetrics := newHandler(logger, pool, ms, clk)
 	s := &sender.Sender{
-		Metrics:  sender.NewMetrics(m.Registry),
+		Metrics:  sendMetrics,
 		DB:       pool,
 		Queue:    &queue.Postgres{DB: pool, Clock: clk, Lease: queue.DefaultLease},
 		Provider: provider.NewHTTP(cfg.Send.ProviderURL, cfg.Send.ProviderTimeout, len(sender.Channels)*sender.InFlight, clk),
@@ -84,7 +84,7 @@ func run(args []string) int {
 	var sending sync.WaitGroup
 	sending.Go(func() { s.Run(ctx) })
 
-	srv := httpapi.NewServer(cfg.WorkerAddr, newHandler(logger, pool, ms, clk, m), logger)
+	srv := httpapi.NewServer(cfg.WorkerAddr, h, logger)
 	logger.Info("listening", "addr", cfg.WorkerAddr)
 	code := 0
 	if err := httpapi.Serve(ctx, srv); err != nil {
@@ -104,10 +104,13 @@ func seed() uint64 {
 	return binary.LittleEndian.Uint64(b[:])
 }
 
-// newHandler serves only the shared health and metrics endpoints; m carries the send
-// series too (FR-OBS-02).
-func newHandler(logger *slog.Logger, pool *pgxpool.Pool, ms []migrate.Migration, clk clock.Clock, m *obs.Metrics) http.Handler {
+// newHandler serves only the shared health and metrics endpoints. Its /metrics carries
+// the send series too (FR-OBS-02), recorded by the Sender that gets the returned Metrics:
+// the registry and the series are made here, in one place the process test calls.
+func newHandler(logger *slog.Logger, pool *pgxpool.Pool, ms []migrate.Migration, clk clock.Clock) (http.Handler, *sender.Metrics) {
+	m := obs.NewMetrics()
+	send := sender.NewMetrics(m.Registry)
 	mux := http.NewServeMux()
 	obs.Register(mux, logger, m, store.ReadinessChecks(pool, ms)...)
-	return httpapi.Wrap(mux, logger, m, clk)
+	return httpapi.Wrap(mux, logger, m, clk), send
 }

@@ -51,9 +51,14 @@ func (a *API) events(w http.ResponseWriter, r *http.Request) {
 	end := time.NewTimer(streamLimit)
 	defer end.Stop()
 	var silent time.Duration
+	// The server shutting down ends the stream, so it does not hold the shutdown; the
+	// browser connects again to the next process (the slice-reviewer's finding 1).
+	stopping := httpapi.Stopping(ctx)
 	for {
 		select {
 		case <-ctx.Done():
+			return
+		case <-stopping:
 			return
 		case <-end.C:
 			return

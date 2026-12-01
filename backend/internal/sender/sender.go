@@ -85,6 +85,7 @@ func (s *Sender) Run(ctx context.Context) {
 	}
 	dispatchers.Go(func() { s.sweep(ctx) })
 	dispatchers.Go(func() { s.heartbeat(ctx) })
+	dispatchers.Go(func() { s.watchQueueDepth(ctx) })
 	dispatchers.Wait()
 
 	done := make(chan struct{})

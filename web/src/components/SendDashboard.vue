@@ -116,8 +116,12 @@ const pausedNow = (c: ChannelStats) => c.paused_until !== null && secondsUntil(c
 const tried = computed(
   () => sum((c) => c.sending + c.retrying + c.accepted + notSentOf(c) + c.unknown) > 0,
 )
-/** The campaign's own messages go out: one is on its way, or some went in the last 10 s. */
-const moving = computed(() => channels.value.some((c) => c.sending > 0 || c.throughput > 0))
+/**
+ * The campaign's own messages go out: some were accepted in the last 10 s. A message on
+ * its way is not enough, since a provider that holds every call until it times out keeps
+ * one on its way all the time while nothing goes out (the slice-reviewer's finding 5).
+ */
+const moving = computed(() => channels.value.some((c) => c.throughput > 0))
 /** The channels that wait behind other campaigns' messages. */
 const behind = computed(() => channels.value.filter((c) => waitingOf(c) > 0 && c.ahead > 0))
 /** The channels that wait while a 429 pause lasts. */
@@ -204,6 +208,14 @@ const sofar = computed(() => {
     return `${approvedPeople.value} gönderilmek üzere sırada; henüz hiçbir şey gönderilmedi.`
   }
   const parts = sentClause.value ? [sentClause.value] : []
+  // A channel that sent some and whose rest waits behind other campaigns says so too.
+  for (const c of channels.value.filter((c) => c.accepted > 0)) {
+    if (phase.value !== 'behind' && waitingOf(c) > 0 && c.ahead > 0) {
+      parts.push(
+        `${channelName(c.channel, false)} için kalanlar sırada, önce başka kampanyaların ${n(c.ahead)} mesajı gidecek`,
+      )
+    }
+  }
   for (const c of channels.value.filter((c) => c.accepted === 0)) {
     const name = channelName(c.channel, false)
     if (phase.value !== 'behind' && waitingOf(c) > 0 && c.ahead > 0) {
@@ -428,6 +440,8 @@ const channelLines = computed(() => {
     } else if (live && c.throughput > 0) {
       said.push(`son 10 saniyede ${n(Math.round(c.throughput * 10))} kişiye gönderildi`)
     }
+    // The count is of the provider's 429 answers, not of pauses: the calls in flight can
+    // get several for one pause (D-26), so no pause is claimed per answer (finding 3).
     if (c.rate_limited === 1) {
       said.push(
         done
@@ -437,7 +451,7 @@ const channelLines = computed(() => {
     } else if (c.rate_limited > 1) {
       said.push(
         done
-          ? `sağlayıcının hız sınırına ${n(c.rate_limited)} kez takıldı, her seferinde kısa bir ara verildi`
+          ? `sağlayıcının hız sınırına ${n(c.rate_limited)} kez takıldı, kısa aralar verildi`
           : `sağlayıcının hız sınırına ${n(c.rate_limited)} kez takıldı`,
       )
     }

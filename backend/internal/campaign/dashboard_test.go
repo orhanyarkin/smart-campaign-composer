@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -26,10 +27,11 @@ import (
 // board is an approved send on a fresh database, with the dashboard's routes served
 // over real HTTP, so its event stream arrives as the browser gets it.
 type board struct {
-	t    *testing.T
-	pool *pgxpool.Pool
-	clk  *clock.Fake
-	srv  *httptest.Server
+	t       *testing.T
+	pool    *pgxpool.Pool
+	clk     *clock.Fake
+	handler http.Handler
+	srv     *httptest.Server
 }
 
 func newBoard(t *testing.T) *board {
@@ -44,7 +46,8 @@ func newBoard(t *testing.T) *board {
 	}
 	mux := http.NewServeMux()
 	api.Register(mux)
-	b.srv = httptest.NewServer(httpapi.Wrap(mux, logger, obs.NewMetrics(), b.clk))
+	b.handler = httpapi.Wrap(mux, logger, obs.NewMetrics(), b.clk)
+	b.srv = httptest.NewServer(b.handler)
 	t.Cleanup(b.srv.Close)
 	return b
 }
@@ -102,7 +105,13 @@ type stream struct {
 
 func (b *board) open(id string) *stream {
 	b.t.Helper()
-	req, err := http.NewRequestWithContext(b.t.Context(), http.MethodGet, b.srv.URL+"/api/campaigns/"+id+"/events", nil)
+	return b.openAt(b.srv.URL, id)
+}
+
+// openAt opens campaign id's stream on the server at base.
+func (b *board) openAt(base, id string) *stream {
+	b.t.Helper()
+	req, err := http.NewRequestWithContext(b.t.Context(), http.MethodGet, base+"/api/campaigns/"+id+"/events", nil)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -280,8 +289,8 @@ func TestCampaignStats_CountsEachTerminalStatusSeparately(t *testing.T) {
 
 // Covers: FR-OBS-01
 // A campaign approved behind another waits its turn: it counts the other campaign's
-// messages the queue takes first, queued or leased; the first campaign has none ahead,
-// and a completed one is not asked (D-26).
+// messages the queue takes first, queued or leased; the first campaign has none ahead
+// (D-26).
 func TestCampaignStats_CountsOtherCampaignsMessagesAhead(t *testing.T) {
 	b := newBoard(t)
 	first := b.approve(5, "sms")
@@ -329,6 +338,14 @@ func TestCampaignStats_Reports429sThroughputAndPause(t *testing.T) {
 	if sms.PausedUntil == nil || *sms.PausedUntil != t0.Add(3*time.Second).Format(time.RFC3339) || email.PausedUntil != nil {
 		t.Errorf("pauses: sms %v, email %v; want sms until %s, email none (it ended)", sms.PausedUntil, email.PausedUntil, t0.Add(3*time.Second))
 	}
+
+	// A completed campaign waits for nothing: its queue (pause, messages ahead) is not
+	// read, while its 429s stay.
+	b.exec("UPDATE campaigns SET status = 'completed', updated_at = $2 WHERE id = $1::uuid", id, t0)
+	done := channelOf(t, b.stats(id), "sms")
+	if done.PausedUntil != nil || done.Ahead != 0 || done.RateLimited != 2 {
+		t.Errorf("completed: %+v; want no pause, nothing ahead, the 2 429s", done)
+	}
 }
 
 // Covers: FR-OBS-01
@@ -350,5 +367,42 @@ func TestCampaignStats_MarksAStaleHeartbeat(t *testing.T) {
 		if w.Stale != c.stale || w.AgeSeconds == nil || *w.AgeSeconds != int(c.age/time.Second) {
 			t.Errorf("heartbeat %s old: %+v; want stale %v", c.age, w, c.stale)
 		}
+	}
+}
+
+// Covers: FR-OBS-01
+// A stream stays open as long as its page does, so the server's shutdown ends it at once
+// instead of waiting its timeout out and exiting with an error; the browser connects again
+// to the next process (the slice-reviewer's finding 1).
+func TestDashboardStream_EndsWhenTheServerShutsDown(t *testing.T) {
+	b := newBoard(t)
+	id := b.approve(2, "sms")
+	srv := httpapi.NewServer("", b.handler, slog.New(slog.DiscardHandler))
+	var lc net.ListenConfig
+	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(ln) }()
+	s := b.openAt("http://"+ln.Addr().String(), id)
+	if _, ok := s.next(time.Second); !ok {
+		t.Fatal("no first event")
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), httpapi.ShutdownTimeout)
+	defer cancel()
+	start := time.Now() //nolint:forbidigo // a test measures the shutdown in real time
+	if err := srv.Shutdown(ctx); err != nil {
+		t.Fatalf("Shutdown with an open stream: %v", err)
+	}
+	if took := time.Since(start); took > 2*time.Second { //nolint:forbidigo // as above
+		t.Fatalf("Shutdown waited %s for the stream", took)
+	}
+	if _, ok := s.next(time.Second); ok {
+		t.Fatal("the stream goes on after the shutdown")
+	}
+	if err := <-served; !errors.Is(err, http.ErrServerClosed) {
+		t.Fatalf("Serve = %v", err)
 	}
 }

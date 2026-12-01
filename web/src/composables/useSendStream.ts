@@ -11,9 +11,9 @@ import { statsStreamUrl, type SendStats } from '../api/campaigns'
 // a longer one says that the state cannot be read, while the last numbers stay.
 
 /** The wait before the page opens a stream again after the browser gave up on one. */
-export const RECONNECT_MS = 2000
+const RECONNECT_MS = 2000
 /** How long a break may last before the page says the state cannot be read. */
-export const GRACE_MS = 3000
+const GRACE_MS = 3000
 
 export function useSendStream(campaignId: string) {
   const stats = shallowRef<SendStats | null>(null)

@@ -44,7 +44,7 @@ async function fixTimesAndCodes(page: Page) {
 // Covers: NFR-OPS-04
 test("marketer's screens match the README images", async ({ page }) => {
   // The approval starts a real send of 532 messages; the image of its dashboard is the
-  // recorded one, so the test does not wait for it.
+  // recorded one, and the test waits for the real send to end at its close.
   test.setTimeout(120_000)
   await page.setViewportSize({ width: 1280, height: 960 })
   await fixTimesAndCodes(page)
@@ -81,4 +81,19 @@ test("marketer's screens match the README images", async ({ page }) => {
   await page.reload()
   await expect(page.getByText('Tamamlandı', { exact: true })).toBeVisible()
   await expect(page).toHaveScreenshot('04-gonderim-panosu.png')
+
+  // The real send this approval started ends before the next test, so no later test
+  // waits behind it (the slice-reviewer's finding 7).
+  const id = new URL(page.url()).pathname.split('/').pop()
+  await expect
+    .poll(
+      async () =>
+        (
+          (await (await page.request.get(`/api/campaigns/${id}/stats`)).json()) as {
+            status: string
+          }
+        ).status,
+      { timeout: 90_000, intervals: [1000] },
+    )
+    .toBe('completed')
 })

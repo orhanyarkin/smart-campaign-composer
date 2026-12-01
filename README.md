@@ -128,7 +128,8 @@ sends the send's state on connect and each change within a second, and ends once
 campaign completed. A table holds the counts, a column per channel: approved, sent (for
 SMS with the SMS that went out, each counted on the text sent), still to send (with the
 retries), outcome unknown, and not sent (each kind apart); below it the throughput over
-the last 10 s, how often the provider's rate limit (429) paused the channel, and a pause
+the last 10 s, how many 429 answers the provider's rate limit gave (each pauses the
+channel; answers to calls in flight together share one pause), and a pause
 that lasts. The status
 word says what the send waits for: "Durdu" with a banner when the worker's heartbeat
 (written every 5 s) is more than 15 s old; "Gönderiliyor" while messages go out;
@@ -193,9 +194,12 @@ with a data directory that is empty": the postgres image documentation,
 https://hub.docker.com/_/postgres, checked 2026-11-28.)
 
 ### Screens
-The sample brief in the light theme, from the e2e test against the running stack
-(`make screenshots` refreshes them; CI fails when one is stale). The times and the
-short-link code are fixed for the images (A-33).
+The sample brief in the light theme, from the e2e test against the running stack. CI
+compares them on every run and fails when one is stale; `make e2e` elsewhere drives
+the screens without comparing them, since fonts can render a few pixels apart on
+another architecture, such as an Apple Silicon Mac. `make screenshots` rewrites them
+on a linux/amd64 machine, like CI's. The times and the short-link code are fixed for
+the images (A-33).
 
 ![The audience step: the rule in plain Turkish and the count per channel](web/e2e/screenshots/01-kitle.png)
 
@@ -230,7 +234,7 @@ Every target runs in containers. `make help` lists them all.
 | `make typecheck` | vue-tsc over the app, its tests and the Playwright and Vite configs |
 | `make trace` | `scripts/trace-check`: every SPEC requirement is proven or listed in "Not done" |
 | `make smoke` | A fresh `docker compose up`, `make status`, `make e2e` (the browser tests and the API happy path), then `docker compose down` |
-| `make screenshots` | Against the running stack: writes the README images in `web/e2e/screenshots/` again (A-33) |
+| `make screenshots` | Against the running stack, on linux/amd64: rewrites the README images in `web/e2e/screenshots/` (A-33) |
 | `make security` | gitleaks (tree and history), govulncheck, `npm audit --audit-level=high`, and `make trivy` |
 | `make trivy` | Trivy over every image compose runs (backend, web, db); HIGH and CRITICAL fail |
 | `make test-down` | Removes the test containers |

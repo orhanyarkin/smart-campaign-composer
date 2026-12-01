@@ -143,11 +143,6 @@ export interface SendStats {
   worker: WorkerHeartbeat
 }
 
-/** How far the send of an approved campaign has come (FR-SND-09), asked once. */
-export function getStats(id: string, signal?: AbortSignal): Promise<SendStats> {
-  return call('GET', `/api/campaigns/${encodeURIComponent(id)}/stats`, { signal })
-}
-
 /**
  * The dashboard's event stream (FR-OBS-01): a `stats` event with the whole send's state
  * on connect and on every change, until the campaign completed.

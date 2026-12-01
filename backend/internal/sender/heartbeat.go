@@ -19,25 +19,36 @@ const queueDepthSQL = `SELECT channel, count(*) FROM deliveries WHERE status = '
 
 // heartbeat writes the heartbeat right away, then every Heartbeat while the send loop
 // runs, so the dashboard can tell a worker that stopped from a send that waits (D-26).
-// The queue depth is read with it.
 func (s *Sender) heartbeat(ctx context.Context) {
-	every := s.Heartbeat
-	if every <= 0 {
-		every = HeartbeatEvery
-	}
 	for ctx.Err() == nil {
 		if _, err := s.DB.Exec(ctx, heartbeatSQL, s.Clock.Now()); err != nil && ctx.Err() == nil {
 			s.Logger.WarnContext(ctx, "writing the heartbeat failed; trying again", "error", err)
 		}
+		sleep(ctx, s.heartbeatEvery())
+	}
+}
+
+func (s *Sender) heartbeatEvery() time.Duration {
+	if s.Heartbeat > 0 {
+		return s.Heartbeat
+	}
+	return HeartbeatEvery
+}
+
+// watchQueueDepth reads the queue depth as often as the heartbeat is written, in a loop
+// of its own: a count over a long queue never delays the heartbeat, which would show the
+// worker as stopped while it sends (the slice-reviewer's finding 6).
+func (s *Sender) watchQueueDepth(ctx context.Context) {
+	if s.Metrics == nil {
+		return
+	}
+	for ctx.Err() == nil {
 		s.readQueueDepth(ctx)
-		sleep(ctx, every)
+		sleep(ctx, s.heartbeatEvery())
 	}
 }
 
 func (s *Sender) readQueueDepth(ctx context.Context) {
-	if s.Metrics == nil {
-		return
-	}
 	rows, err := s.DB.Query(ctx, queueDepthSQL)
 	if err != nil {
 		if ctx.Err() == nil {
