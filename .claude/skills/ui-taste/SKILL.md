@@ -272,6 +272,14 @@ voice and what an SMS costs, not encodings, APIs or prompts (the user's rule aft
   as a rejected answer being rewritten, is told as progress, in the info tone, never in
   red. An error says what happened, whether anything was saved or sent, and the one
   thing to do next.
+- **An error only someone else can fix** (a setting of the app, such as `llm_rejected`)
+  says that the marketer's own input is not the cause, so they do not change what is
+  right (editing the brief would clear the audience and meet the same error), and says
+  whom to tell. It has no primary action; a retry for after the fix stays secondary,
+  and no sentence beside it says that the button is useless. It stays red like every
+  failed step: the warning tone is for work that waits or stalled and may go on by
+  itself, such as a send whose worker stopped (slice 8, the ux-reviewer's U1, U2 and
+  U4, the user's wording "Yapay zekâ ayarlarında bir sorun var, brief'iniz sorunsuz.").
 - **Sentences end with punctuation.** Every sentence ends with a period (or a question
   mark): errors, warnings, hints, notes, banner titles and list items that are
   sentences. Labels, headings, buttons, step names, status labels (`UiStatus`:
