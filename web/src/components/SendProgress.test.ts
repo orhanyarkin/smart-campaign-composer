@@ -1,9 +1,11 @@
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ChannelStats, SendStats } from '../api/campaigns'
 import SendProgress from './SendProgress.vue'
 
 let mounted: VueWrapper | undefined
+
+const APPROVED = '2026-12-01T10:58:00+03:00'
 
 function channel(
   c: Partial<ChannelStats> & Pick<ChannelStats, 'channel' | 'frozen'>,
@@ -20,15 +22,30 @@ function channel(
   }
 }
 
+function stats(s: Partial<SendStats> & Pick<SendStats, 'status' | 'channels'>): SendStats {
+  return {
+    zone: 'Europe/Istanbul',
+    approved_at: APPROVED,
+    last_sent_at: null,
+    completed_at: null,
+    ...s,
+  }
+}
+
 /** Stubs fetch so that each stats request gets the next answer, the last one again. */
-function serve(...answers: SendStats[]) {
+function serve(...answers: (SendStats | number)[]) {
   let n = 0
   const fetchMock = vi.fn((url: string) => {
     expect(url).toBe('/api/campaigns/c1/stats')
-    const body = answers[Math.min(n, answers.length - 1)]
+    const answer = answers[Math.min(n, answers.length - 1)]
     n++
+    if (typeof answer === 'number') {
+      return Promise.resolve(
+        new Response(JSON.stringify({ code: 'unavailable', message: 'x' }), { status: answer }),
+      )
+    }
     return Promise.resolve(
-      new Response(JSON.stringify(body), {
+      new Response(JSON.stringify(answer), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       }),
@@ -38,8 +55,20 @@ function serve(...answers: SendStats[]) {
   return fetchMock
 }
 
+function render() {
+  mounted = mount(SendProgress, {
+    props: { campaignId: 'c1' },
+    global: { stubs: { RouterLink: RouterLinkStub } },
+  })
+  return mounted
+}
+
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+  })
+  // Twelve seconds after the approval.
+  vi.setSystemTime(new Date('2026-12-01T07:58:12Z'))
 })
 
 afterEach(() => {
@@ -52,12 +81,16 @@ afterEach(() => {
 // Covers: FR-SND-09
 it('SendProgress shows one line of progress while the campaign sends', async () => {
   const fetchMock = serve(
-    {
+    stats({
       status: 'approved',
-      channels: [channel({ channel: 'sms', frozen: 246, queued: 246, sms_sent: 0 })],
-    },
-    {
+      channels: [
+        channel({ channel: 'sms', frozen: 246, queued: 246, sms_sent: 0 }),
+        channel({ channel: 'email', frozen: 286, queued: 286 }),
+      ],
+    }),
+    stats({
       status: 'sending',
+      last_sent_at: '2026-12-01T10:58:13+03:00',
       channels: [
         channel({
           channel: 'sms',
@@ -70,25 +103,30 @@ it('SendProgress shows one line of progress while the campaign sends', async () 
         }),
         channel({ channel: 'email', frozen: 286, queued: 174, accepted: 112 }),
       ],
-    },
+    }),
   )
-  mounted = mount(SendProgress, { props: { campaignId: 'c1' } })
+  const wrapper = render()
   await flushPromises()
-  // Before the worker reaches it, nothing has gone out yet, and it says so.
-  expect(mounted.text()).toContain('Mesajlar gönderim için sırada; henüz hiçbir şey gönderilmedi.')
+  // Before the worker reaches it: a status, how long it has waited, and that nothing went.
+  expect(wrapper.text()).toContain('Sırada')
+  expect(wrapper.text()).toContain('onaydan bu yana 12 sn')
+  expect(wrapper.text()).toContain('Mesajlar gönderim için sırada; henüz hiçbir şey gönderilmedi.')
 
   await vi.advanceTimersByTimeAsync(2000)
   await flushPromises()
   expect(fetchMock).toHaveBeenCalledTimes(2)
-  expect(mounted.text()).toContain('Gönderiliyor')
-  // One line: the messages as a whole, never every state.
-  expect(mounted.text()).toContain(
-    '532 mesajdan 312 tanesi gönderildi; 4 tanesi yeniden denenecek.',
+  // One line, per channel, in people; the time is the last message's, so a stall shows.
+  expect(wrapper.text()).toContain('Gönderiliyor')
+  expect(wrapper.text()).toContain('son gönderim 1 sn önce')
+  expect(wrapper.text()).toContain(
+    'SMS 246 kişiden 200 kişiye, e-posta 286 kişiden 112 kişiye gönderildi.',
   )
-  expect(mounted.find('dl').exists()).toBe(false)
+  // Two sentences of one muted line, with the space between them.
+  expect(wrapper.text()).toContain('ayrıca bildirilmiyor. 4 mesaj yeniden denenecek.')
+  expect(wrapper.text()).toContain('“Gönderildi”, sağlayıcının mesajı kabul ettiği anlamına gelir')
+  expect(wrapper.find('dl').exists()).toBe(false)
   // The status word is announced; the count, which changes every 2 s, is not.
-  const live = mounted.get('[aria-live="polite"]')
-  expect(live.text()).toBe('Gönderiliyor')
+  expect(wrapper.get('[aria-live="polite"]').text()).toBe('Gönderiliyor')
 
   // It keeps asking while the campaign sends.
   await vi.advanceTimersByTimeAsync(2000)
@@ -97,40 +135,75 @@ it('SendProgress shows one line of progress while the campaign sends', async () 
 
 // Covers: FR-SND-09
 it('SendProgress shows the outcome per channel and the SMS that went out', async () => {
-  const fetchMock = serve({
-    status: 'completed',
-    channels: [
-      channel({
-        channel: 'sms',
-        frozen: 246,
-        accepted: 240,
-        failed: 3,
-        skipped_no_consent: 2,
-        failed_validation: 1,
-        sms_sent: 251,
-      }),
-      channel({ channel: 'email', frozen: 286, accepted: 286 }),
-    ],
-  })
-  mounted = mount(SendProgress, { props: { campaignId: 'c1' } })
+  const fetchMock = serve(
+    stats({
+      status: 'completed',
+      last_sent_at: '2026-12-01T11:00:02+03:00',
+      completed_at: '2026-12-01T11:00:03+03:00',
+      channels: [
+        channel({
+          channel: 'sms',
+          frozen: 246,
+          accepted: 240,
+          failed: 3,
+          skipped_no_consent: 2,
+          failed_validation: 1,
+          sms_sent: 251,
+        }),
+        channel({ channel: 'email', frozen: 286, accepted: 286 }),
+      ],
+    }),
+  )
+  const wrapper = render()
   await flushPromises()
-  const text = mounted.text()
+  const text = wrapper.text()
   expect(text).toContain('Tamamlandı')
-  // How many SMS went out, counted per message as sent, beside the people.
-  expect(text).toContain('240 kişiye 251 SMS ve 286 kişiye e-posta gönderildi.')
-  // Each way a message did not go out, apart, with its reason; the email had none.
-  const rows = mounted.findAll('.ui-figure').map((r) => r.text())
+  expect(text).toContain('1 Aralık 2026 11:00')
+  // How many SMS went out, counted per message as sent, beside the people, and why the
+  // SMS are more than the people.
+  expect(wrapper.get('.t-lead').text()).toBe('240 kişiye 251 SMS ve 286 kişiye e-posta gönderildi.')
+  expect(text).toContain('Bazı alıcıların adıyla mesaj birden fazla SMS olarak gitti.')
+  // What did not go out: its sum per channel, then each way apart, with its reason.
+  expect(text).toContain('SMS 6 kişiye gönderilmedi; bu kişilere yeniden gönderilmez.')
+  const rows = wrapper.findAll('.ui-figure').map((r) => r.text())
   expect(rows).toHaveLength(3)
   expect(rows[0]).toContain('SMS gönderilemedi')
   expect(rows[0]).toContain('3')
   expect(rows[1]).toContain('SMS sınırı aştı')
-  expect(rows[1]).toContain('kesilip gönderilmedi')
+  expect(rows[1]).toContain('kısaltılmadı ve gönderilmedi')
   expect(rows[2]).toContain('SMS izni geri çekildi')
   expect(text).not.toContain('E-posta gönderilemedi')
-  // "Gönderildi" says what is known, no more.
+  expect(wrapper.findAll('.ui-figure--quiet')).toHaveLength(3)
+  // "Gönderildi" says what is known, no more; and the flow ends with its next action.
   expect(text).toContain('alıcıya ulaşıp ulaşmadığı ayrıca bildirilmiyor.')
+  expect(wrapper.getComponent(RouterLinkStub).props('to')).toBe('/')
 
   // A completed send is not asked for again.
   await vi.advanceTimersByTimeAsync(10_000)
   expect(fetchMock).toHaveBeenCalledTimes(1)
+})
+
+// Covers: FR-SND-09
+it('SendProgress says the send goes on when its state cannot be fetched', async () => {
+  serve(
+    stats({
+      status: 'sending',
+      last_sent_at: '2026-12-01T10:58:11+03:00',
+      channels: [
+        channel({ channel: 'sms', frozen: 246, queued: 46, accepted: 200, sms_sent: 200 }),
+      ],
+    }),
+    503,
+  )
+  const wrapper = render()
+  await flushPromises()
+  expect(wrapper.text()).toContain('SMS 246 kişiden 200 kişiye gönderildi.')
+
+  await vi.advanceTimersByTimeAsync(2000)
+  await flushPromises()
+  // The last numbers stay, with how old they are; the status says it is unknown, not lost.
+  expect(wrapper.get('[aria-live="polite"]').text()).toBe('Durum alınamıyor')
+  expect(wrapper.text()).toContain('son bilgi 2 sn önce')
+  expect(wrapper.text()).toContain('SMS 246 kişiden 200 kişiye gönderildi.')
+  expect(wrapper.text()).toContain('Gönderim bundan etkilenmez; durum gelince burada görünür.')
 })

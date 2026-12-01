@@ -115,6 +115,12 @@ export interface ChannelStats {
 export interface SendStats {
   status: Campaign['status']
   channels: ChannelStats[]
+  /** The display zone of the times, which are RFC 3339 in it; a time not yet come is null. */
+  zone: string
+  approved_at: string
+  /** When a message was last accepted. */
+  last_sent_at: string | null
+  completed_at: string | null
 }
 
 /** How far the send of an approved campaign has come (FR-SND-09). */

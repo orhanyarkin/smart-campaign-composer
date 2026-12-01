@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -18,6 +19,13 @@ import (
 type SendStats struct {
 	Status   Status         `json:"status"`
 	Channels []ChannelStats `json:"channels"`
+	// The times the screen says the send's state with (RFC 3339 in the display zone),
+	// so a send that stalls shows it: when it was approved, when a message was last
+	// accepted, and when the campaign completed. A time that has not come is null.
+	Zone        string  `json:"zone"`
+	ApprovedAt  string  `json:"approved_at"`
+	LastSentAt  *string `json:"last_sent_at"`
+	CompletedAt *string `json:"completed_at"`
 }
 
 // ChannelStats are one channel's deliveries, each state apart (SPEC §4.3).
@@ -39,8 +47,9 @@ type ChannelStats struct {
 }
 
 const (
-	statsFrozenSQL = "SELECT c.status, a.frozen_sms, a.frozen_email FROM campaigns c " +
-		"JOIN approvals a ON a.campaign_id = c.id WHERE c.id = $1::uuid"
+	statsFrozenSQL = "SELECT c.status, c.updated_at, a.frozen_sms, a.frozen_email, a.approved_at, " +
+		"(SELECT max(accepted_at) FROM deliveries d WHERE d.campaign_id = c.id) " +
+		"FROM campaigns c JOIN approvals a ON a.campaign_id = c.id WHERE c.id = $1::uuid"
 	statsCountsSQL = `SELECT channel,
 	count(*) FILTER (WHERE status = 'queued' AND attempts = 0),
 	count(*) FILTER (WHERE status = 'queued' AND attempts > 0),
@@ -53,9 +62,9 @@ const (
 FROM deliveries WHERE campaign_id = $1::uuid GROUP BY channel`
 )
 
-// Stats reads campaign id's send. A campaign that is not approved has none
-// (ErrNoApproval).
-func Stats(ctx context.Context, db *pgxpool.Pool, id string) (SendStats, error) {
+// Stats reads campaign id's send, its times in zone. A campaign that is not approved
+// has none (ErrNoApproval).
+func Stats(ctx context.Context, db *pgxpool.Pool, id string, zone *time.Location) (SendStats, error) {
 	if !uuidText.MatchString(id) {
 		return SendStats{}, ErrNotFound
 	}
@@ -64,8 +73,11 @@ func Stats(ctx context.Context, db *pgxpool.Pool, id string) (SendStats, error) 
 		frozenSMS     *int
 		frozenEmail   *int
 		campaignState string
+		updatedAt     time.Time
+		approvedAt    time.Time
+		lastSent      *time.Time
 	)
-	err := db.QueryRow(ctx, statsFrozenSQL, id).Scan(&campaignState, &frozenSMS, &frozenEmail)
+	err := db.QueryRow(ctx, statsFrozenSQL, id).Scan(&campaignState, &updatedAt, &frozenSMS, &frozenEmail, &approvedAt, &lastSent)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if _, err := Get(ctx, db, id); err != nil {
 			return SendStats{}, err
@@ -75,7 +87,19 @@ func Stats(ctx context.Context, db *pgxpool.Pool, id string) (SendStats, error) 
 	if err != nil {
 		return SendStats{}, fmt.Errorf("reading the frozen counts: %w", err)
 	}
+	at := func(t time.Time) string { return t.In(zone).Format(time.RFC3339) }
 	st.Status = Status(campaignState)
+	st.Zone, st.ApprovedAt = zone.String(), at(approvedAt)
+	if lastSent != nil {
+		s := at(*lastSent)
+		st.LastSentAt = &s
+	}
+	if st.Status == Completed {
+		// The sweeper completes the campaign and sets updated_at in the same write
+		// (FR-SND-09); nothing changes an approved campaign's row after that.
+		s := at(updatedAt)
+		st.CompletedAt = &s
+	}
 	byChannel := map[string]*ChannelStats{}
 	for _, ch := range []struct {
 		name   string
@@ -127,7 +151,7 @@ func Stats(ctx context.Context, db *pgxpool.Pool, id string) (SendStats, error) 
 
 // stats is GET /api/campaigns/{id}/stats.
 func (a *API) stats(w http.ResponseWriter, r *http.Request) {
-	st, err := Stats(r.Context(), a.DB, r.PathValue("id"))
+	st, err := Stats(r.Context(), a.DB, r.PathValue("id"), a.Approvals.Zone)
 	if err != nil {
 		a.fail(w, r, err)
 		return

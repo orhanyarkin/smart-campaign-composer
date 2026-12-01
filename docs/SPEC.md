@@ -1273,16 +1273,24 @@ attempts.**
     `completed`, even when the last two finish at the same moment.
   - The terminal counts add up to the frozen total.
   - `GET /api/campaigns/{id}/stats` gives, per channel, the frozen total, the count in
-    each delivery state, and for SMS the parts of the accepted messages (FR-SND-05).
+    each delivery state, and for SMS the parts of the accepted messages (FR-SND-05); and
+    the times the screen states the send with: when it was approved, when a message was
+    last accepted, and when it completed.
   - The "Gönderim" step (the user's decision, 2026-12-01): while the campaign sends it
     asks every 2 s and shows one line of progress; when it is completed it shows the
     outcome per channel, each failure kind apart, and how many SMS went out. The
     dashboard (S7) replaces the polling.
+  - Every state has a status word, a time and a sentence, and the time moves only when
+    the send does (how long it has waited since approval, since a message last went out,
+    or when it completed), so a stalled send shows; when the state cannot be fetched,
+    the screen says so, keeps the last numbers with their age, and says the send goes on
+    (the ux-reviewer's U3 and U4, 08-send).
 - Tests: `TestCampaign_CompletesWhenAllDeliveriesTerminal`,
   `TestCampaign_FinalCountsSumToFrozenAudience`,
   `TestCampaignStats_SMSSentIsThePartsOfAcceptedMessages` (integration), vitest
   `SendProgress shows one line of progress while the campaign sends`, vitest
-  `SendProgress shows the outcome per channel and the SMS that went out`
+  `SendProgress shows the outcome per channel and the SMS that went out`, vitest
+  `SendProgress says the send goes on when its state cannot be fetched`
 - Code: `internal/sender/store.go` (`completeSQL`), `internal/queue/queue.go` (the first claim),
   `internal/campaign/stats.go`, `web/src/components/SendProgress.vue`
 

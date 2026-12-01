@@ -178,7 +178,7 @@ action only), `UiDetails` ("Ayrıntılar": secondary information, closed by defa
 `ThemeToggle`, `UiSkeleton` (a placeholder in the shape of what loads, see "Waiting"),
 `UiSegmented` (toggle buttons with `aria-pressed` for one choice of what is shown, such
 as the recipient a message is rendered for) and `UiCheckbox` (a checkbox row with a
-figure on the right, such as a channel and its count). Views compose them and do not restyle them; a new need becomes a
+figure on the right, such as a channel and its count). `UiFigure quiet` is a row that qualifies a result above it. Views compose them and do not restyle them; a new need becomes a
 component here first.
 
 ## Motion (Vue)
@@ -400,6 +400,20 @@ ux-reviewer's U9).
   (the legal footer). A draft that will not be used says so in words beside its box
   ("Bu taslak kullanılmayacak."), and the legend that explains the marks is hidden
   while there is no usable copy.
+- **A process has one shape in every state** (slice 5, the ux-reviewer's U3): a status
+  word, a time, a sentence ("Sırada", "Gönderiliyor", "Tamamlandı", "Durum
+  alınamıyor"). The time moves only when the process does ("onaydan bu yana 12 sn",
+  "son gönderim 3 sn önce", the completion time), never a clock of when the page last
+  asked, so a stall shows. When the state cannot be read, the screen says so in the info
+  tone, keeps the last numbers with their age, and says whether the process goes on.
+- **A result leads; its exceptions follow, quieter** (slice 5, the ux-reviewer's U2): the
+  result sentence at `.t-lead`; then one sentence that sums the exceptions per channel
+  and says whether anything more happens to them ("SMS 6 kişiye gönderilmedi; bu
+  kişilere yeniden gönderilmez."); then each kind in `UiFigure quiet` rows with its
+  reason. Information, never red, and never heavier than the result.
+- **A finished flow ends with its next action** (slice 5, the ux-reviewer's U10): under
+  the result of a completed send, one line, "Yeni bir kampanya başlatın.", links to a new
+  brief. The last step stays the current one while its page is open.
 
 ## Screenshot checklist
 Score pass or fail, with the fix for every fail. Do not ship with a fail.

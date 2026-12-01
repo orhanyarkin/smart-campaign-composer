@@ -51,6 +51,7 @@ const {
   open = null,
   level = 2,
   linksFinal = false,
+  sent = false,
 } = defineProps<{
   texts: Record<ContentField, string>
   renderContext: RenderContext
@@ -66,6 +67,12 @@ const {
   level?: 2 | 3
   /** The links are the campaign's own (after approval), not samples. */
   linksFinal?: boolean
+  /**
+   * The send completed: the SMS that went out are counted above, per message, so the
+   * estimate under the SMS goes into its details, in the past tense (the ux-reviewer's
+   * U1, 08-send).
+   */
+  sent?: boolean
 }>()
 const emit = defineEmits<{
   saved: [campaign: Campaign]
@@ -127,6 +134,7 @@ const sms = computed(() => {
     ownReasons: cost.outside.length > 0 ? smsCostReasons(cost) : [],
     reasons: cost.outside.length > 0 ? [] : smsCostReasons(cost),
     length: `${hasNames.value ? 'En uzun isimle' : 'SMS'} ${number.format(cost.length)} karakter, sınır ${number.format(LIMITS['sms.body'])}.`,
+    estimated: `Onayda ${hasNames.value ? 'en uzun isimle ' : ''}${number.format(cost.parts)} SMS olarak hesaplanmıştı.`,
   }
 })
 
@@ -226,7 +234,7 @@ const show = (ch: Channel) => channels.includes(ch)
         <div v-else class="content-message-view">
           <ContentPreview :body="preview.sms" :dimmed="mode === 'rejected'" />
           <template v-if="sms">
-            <div class="content-cost-block">
+            <div v-if="!sent" class="content-cost-block">
               <p
                 class="t-sm t-num"
                 :class="sms.parts > 1 ? 'content-cost' : 't-muted'"
@@ -238,10 +246,11 @@ const show = (ch: Channel) => channels.includes(ch)
               <p v-for="reason in sms.ownReasons" :key="reason" class="t-sm">{{ reason }}</p>
             </div>
             <UiDetails summary="SMS ayrıntıları">
+              <p v-if="sent" class="t-num">{{ sms.estimated }}</p>
               <p class="t-num">{{ sms.length }}</p>
               <p v-for="reason in sms.reasons" :key="reason">
-                {{ reason }} SMS sayısı kişinin ismine göre değişebilir; kesin sayı gönderimde belli
-                olur.
+                {{ reason }} SMS sayısı kişinin ismine göre değişebilir;
+                {{ sent ? 'gönderilen sayı yukarıda.' : 'kesin sayı gönderimde belli olur.' }}
               </p>
               <p>{{ linkNote }}</p>
             </UiDetails>

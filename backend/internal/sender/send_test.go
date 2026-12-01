@@ -552,7 +552,7 @@ func TestCampaign_FinalCountsSumToFrozenAudience(t *testing.T) {
 	id := r.approve(sendtest.Copy, 100, "sms", "email")
 	r.start(r.sender())
 	r.waitCompleted(id, 30*time.Second)
-	st, err := campaign.Stats(t.Context(), r.pool, id)
+	st, err := campaign.Stats(t.Context(), r.pool, id, time.UTC)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -577,7 +577,7 @@ func TestCampaignStats_SMSSentIsThePartsOfAcceptedMessages(t *testing.T) {
 	s.Provider = refuse(s.Provider, key(id, 3, "sms"))
 	r.start(s)
 	r.waitCompleted(id, 10*time.Second)
-	st, err := campaign.Stats(t.Context(), r.pool, id)
+	st, err := campaign.Stats(t.Context(), r.pool, id, time.UTC)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -591,6 +591,16 @@ func TestCampaignStats_SMSSentIsThePartsOfAcceptedMessages(t *testing.T) {
 	b, _ := json.Marshal(st)
 	if !strings.Contains(string(b), `"sms_sent":3`) {
 		t.Fatalf("the answer %s does not name sms_sent", b)
+	}
+	// The times the screen says the state with: approved, last sent, completed, in order.
+	if st.ApprovedAt == "" || st.LastSentAt == nil || st.CompletedAt == nil || st.Zone != "UTC" {
+		t.Fatalf("times = %q, %v, %v in %q", st.ApprovedAt, st.LastSentAt, st.CompletedAt, st.Zone)
+	}
+	approved, _ := time.Parse(time.RFC3339, st.ApprovedAt)
+	lastSent, _ := time.Parse(time.RFC3339, *st.LastSentAt)
+	completed, _ := time.Parse(time.RFC3339, *st.CompletedAt)
+	if lastSent.Before(approved.Truncate(time.Second)) || completed.Before(lastSent) {
+		t.Fatalf("approved %s, last sent %s, completed %s are out of order", approved, lastSent, completed)
 	}
 }
 
