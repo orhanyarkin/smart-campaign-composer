@@ -229,7 +229,7 @@ by one newline.
   - `db`: Postgres.
   - `migrate` and `seed`: one-shot jobs.
   - `api`: Go, REST plus SSE.
-  - `worker`: Go sender, one instance.
+  - `worker`: Go sender; one sends at a time, under an advisory lock (D-01).
   - `mock-provider`: Go.
   - `web`: the Vue 3 + Vite build behind nginx, which proxies `/api` and `/r/` to the
     api, with buffering off so SSE works.
@@ -261,8 +261,9 @@ by one newline.
     when the rule lists unsupported criteria. A run that ends without a rule answers
     the error envelope: 422 `generation_failed` or `llm_refused`, 503
     `llm_unavailable`, 502 `llm_rejected`, 504 `llm_timeout`, with
-    `details.attempts`; a client that went away gets no answer. 409 `campaign_approved` after approval, 409 `brief_changed`
-    when the brief was edited during the run (slice 1).
+    `details.attempts`; a client that went away gets no answer. 409
+    `campaign_approved` after approval, 409 `brief_changed` when the brief was edited
+    during the run (slice 1).
   - The content call refuses before the LLM with the error envelope: 409
     `audience_required` (no rule yet), 409 `audience_blocked` (FR-AUD-05), 409
     `campaign_approved`, 422 `sms_budget_too_small` with the budget in `details`
@@ -2020,7 +2021,11 @@ attempts.**
   - Each setting under `.claude/` has a stated purpose, a test or proof (TOOL-01..10),
     and a row in the README "AI tooling" table.
   - A setting with no use is removed, not kept for show.
-- Proof: `README.md#AI tooling`
+  - The files under `.claude/` that git ignores (`settings.local.json`, `worktrees/`)
+    are one contributor's and are not part of the repository.
+- Proof: `README.md#AI tooling`, `README.md#extraKnownMarketplaces`
+- Code: `.claude/settings.json`, `.claude/hooks/`, `.claude/agents/`,
+  `.claude/skills/ui-taste/`, `.claude/claude-security-guidance.md`
 
 ### 7.6 Accessibility (NFR-A11Y)
 **NFR-A11Y-01 Keyboard, focus, live regions, contrast and motion.**
@@ -2098,7 +2103,15 @@ is verified.
 **TOOL-04 Plugins.**
 - Accept: every enabled plugin has a README row saying where it is used. An unused
   plugin is removed before delivery.
-- Proof: `README.md#AI tooling`
+  - The audit of slice 8 (2026-12-01) read the session exports for each plugin's use:
+    `frontend-design` was never loaded and is removed. `typescript-lsp` and
+    `jdtls-lsp`, on in the user's own settings, are turned off for this project in
+    `.claude/settings.json`, which overrides the user's settings per plugin (the
+    user's decision: the TypeScript code is under `web/`, so a server started at the
+    root reports errors that are not there, and there is no Java).
+- Proof: `README.md#AI tooling`,
+  `.claude/settings.json#"typescript-lsp@claude-plugins-official": false`
+- Code: `.claude/settings.json`
 
 **TOOL-05 `make verify`.**
 - Accept: it runs lint, typecheck, test, trace-check and smoke (compose up, API happy
@@ -2233,8 +2246,15 @@ is verified.
   - a "Sources" section.
   - Every claim about the outside world carries a source link and checked date, or is
     marked "(assumption)" (§1). This includes the RabbitMQ/Kafka scale thresholds.
+  - Added by the user at the start of slice 8 (`10-delivery`, 2026-12-01): a table of
+    what the tests cover beyond the happy path, each row with a test that exists; the
+    slice 5 send measurement; a short runbook; and "Looking back", from the code tour
+    (`ai-sessions/09b-code-tour.txt`) and from where the agent was wrong, taken only
+    from `ai-sessions/` and `DECISIONS.md` with the line that shows each.
 - Proof: `README.md#Known limitations`, `README.md#Not done`, `README.md#AI tooling`,
-  `README.md#Sources`
+  `README.md#Sources`, `README.md#Beyond the happy path`, `README.md#Measurements`,
+  `README.md#Runbook`, `README.md#Looking back`
+- Code: `README.md`, `ai-sessions/README.md`
 
 **DEL-04 DECISIONS.md.**
 - Accept: one entry per decision (context, decision, rejected alternatives,

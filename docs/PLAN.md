@@ -541,7 +541,23 @@ order the work is done, what each slice closes, and when a slice counts as done.
 - **Retires:** a CASE flow step with lower technical risk, so it comes after the risky
   send work.
 
-### S8 Delivery check (`10-delivery`)
+### S8 Delivery check (`10-delivery`, branch `s8-delivery`)
+- **The user's decisions at the start of `10-delivery`** (2026-12-01):
+  - First fix three findings of the code tour (`09b-code-tour`): B1, a request the
+    Claude API rejects gets its own code and the screen says, in the user's words, that
+    it is a setting to fix; B4, a Postgres advisory lock lets one worker send at a
+    time, with tests; B7, the eval report says when the case set changed since the run.
+  - The README also gets a table of what the tests cover beyond the happy path, the
+    slice 5 measurement, a short runbook, and "Looking back", from the tour's findings
+    and from where the agent was wrong, taken only from `ai-sessions/` and
+    `DECISIONS.md`, nothing invented.
+  - `ai-sessions/README.md` gets the user's note, in Turkish as written with an
+    English translation, and says that slice 6 merged into slice 5.
+  - `typescript-lsp` and `jdtls-lsp` are turned off for this project; `frontend-design`
+    is removed.
+  - A clean clone runs `docker compose up`, `make test` and `make e2e` with no API key,
+    and every README command is run, except the eval lines with `YES=1`, which spend the
+    user's money; then the reviewers.
 - **Builds:**
   - The full README:
     - setup from a clean clone and a short architecture summary;
