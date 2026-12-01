@@ -5,12 +5,13 @@ rule and SMS/email copy, a human approves it, and the messages go through a queu
 mock provider while a dashboard shows live status. Vue frontend, Go backend; everything
 runs in Docker.
 
-> **Status:** slices 1-3 are built. A brief becomes a validated audience rule, counted
-> per channel on 5,000 seeded users, and then an SMS and an email that stream onto the
-> screen field by field and pass the backend's checks before approval opens. The eval
-> compared the three Claude models on 26 briefs and chose Sonnet 5.5 for the audience
-> rule and Opus 5.5 for the copy (D-09). Approval, sending and the dashboard follow in
-> slices 4-8. "Not done" below lists every requirement that is still open.
+> **Status:** slices 1-7 are built (slice 6 was merged into slice 5). A brief becomes a
+> validated audience rule, counted per channel on 5,000 seeded users, and then an SMS
+> and an email that stream onto the screen field by field and pass the backend's checks
+> before approval opens. The eval compared the three Claude models on 26 briefs and
+> chose the models in D-09. Once approved, the messages go through the queue to the mock
+> provider, with its failures, and the send step is a live dashboard. Slice 8 finishes
+> this README. "Not done" below lists every requirement that is still open.
 
 - Requirements: [`docs/SPEC.md`](docs/SPEC.md) (the case brief is
   [`docs/CASE.md`](docs/CASE.md))
@@ -119,15 +120,24 @@ most real SMS providers take none, and their adapter would ask for the message's
 by its id instead.
 Each SMS is counted in parts on the text that goes out. The SMS carries the sender ID
 `SMS_SENDER_ID` (at most 11 ASCII letters, digits and spaces), not `SENDER_NAME`, which
-signs the email (D-25). The "Gönderim" step follows the send, asking every 2 s: one line
-of progress while it sends, with how long since a message last went out, so a stall
-shows; then one line per channel ("SMS: onaylanan 246 kişiden 240 kişiye 251 SMS
-gönderildi, 6 kişiye gönderilmedi."), and each way a message did not go out, with its
-reason. When messages wait and none has gone out for a minute, the status reads
-"Bekliyor" in the warning tone. "Gönderildi" means the provider accepted the message; no
-delivery report says it reached the phone (§2.2 of the spec). There is no frequency cap
-yet (S-04): a new campaign is a new send, so people who got an earlier campaign get the
-new one too. The live dashboard comes in slice 7.
+signs the email (D-25).
+
+**The dashboard** (FR-OBS-01, D-26). Once approved, the "Gönderim" step is the
+"Gönderim panosu". It follows `GET /api/campaigns/{id}/events`, an event stream that
+sends the send's state on connect and each change within a second, and ends once the
+campaign completed. Per channel it shows four counts: sent (for SMS with the SMS that
+went out, each counted on the text sent), waiting (with the retries), not sent (each
+kind apart) and outcome unknown; below them the throughput over the last 10 s, how often
+the provider's rate limit (429) paused the channel, and a pause that lasts. The status
+word says what the send waits for: "Durdu" with a banner when the worker's heartbeat
+(written every 5 s) is more than 15 s old; "Gönderiliyor" while messages go out;
+"Sırada" while other campaigns' messages go first, with their count; "Bekliyor", with
+the cause, when none went out for a minute. At the end one line per channel says the
+result ("SMS: onaylanan 246 kişiden 240 kişiye 251 SMS gönderildi, 6 kişiye
+gönderilmedi."). "Gönderildi" means the provider accepted the message; no delivery
+report says it reached the phone (§2.2 of the spec). The status page shows the
+heartbeat too. There is no frequency cap yet (S-04): a new campaign is a new send, so
+people who got an earlier campaign get the new one too.
 
 **Demo mode.** With no API key the app uses a demo LLM. It reads the brief with keyword
 rules over a small Turkish vocabulary: city names, "son N gün/hafta/ay", sepet,
@@ -181,6 +191,24 @@ the local data. (The image's variables "only have an effect if you start the con
 with a data directory that is empty": the postgres image documentation,
 https://hub.docker.com/_/postgres, checked 2026-11-28.)
 
+### Screens
+The sample brief in the light theme, from the e2e test against the running stack
+(`make screenshots` refreshes them; CI fails when one is stale). The times and the
+short-link code are fixed for the images (A-33).
+
+![The audience step: the rule in plain Turkish and the count per channel](web/e2e/screenshots/01-kitle.png)
+
+![The messages step: the SMS and the email as the longest name gets them, checked](web/e2e/screenshots/02-mesajlar.png)
+
+![The approval step: the channels counted again and the messages that go out](web/e2e/screenshots/03-onay.png)
+
+![The send dashboard of a completed send](web/e2e/screenshots/04-gonderim-panosu.png)
+
+The dashboard image shows a completed state recorded from a real run of the default
+stack (`web/e2e/fixtures/dashboard-completed.json`), replayed in place of the live
+stream: the mock's random failures and 429s make each run's numbers different (the
+user's decision, 2026-12-01).
+
 ### Tests
 Every test runs in containers, on the mock LLM and with no API key: Go with the race
 detector against a throwaway Postgres, vitest for the web app, and the shell tests for
@@ -200,7 +228,8 @@ Every target runs in containers. `make help` lists them all.
 | `make lint` | gofmt, go vet, golangci-lint (gosec, forbidigo), ESLint, Prettier, shellcheck |
 | `make typecheck` | vue-tsc over the app, its tests and the Playwright and Vite configs |
 | `make trace` | `scripts/trace-check`: every SPEC requirement is proven or listed in "Not done" |
-| `make smoke` | A fresh `docker compose up`, `make status`, `make e2e`, then `docker compose down` |
+| `make smoke` | A fresh `docker compose up`, `make status`, `make e2e` (the browser tests and the API happy path), then `docker compose down` |
+| `make screenshots` | Against the running stack: writes the README images in `web/e2e/screenshots/` again (A-33) |
 | `make security` | gitleaks (tree and history), govulncheck, `npm audit --audit-level=high`, and `make trivy` |
 | `make trivy` | Trivy over every image compose runs (backend, web, db); HIGH and CRITICAL fail |
 | `make test-down` | Removes the test containers |
@@ -382,10 +411,6 @@ Every requirement that is still open, with the slice planned to close it
 (`docs/PLAN.md`). `scripts/trace-check` fails when an open requirement is missing from
 this list, and each slice removes its own IDs when it closes them.
 
-- FR-OBS-01 (planned: S7)
-- NFR-A11Y-01 (planned: S7)
-- NFR-OPS-04 (planned: S7)
-- TOOL-05 (planned: S7)
 - DEL-03 (planned: S8)
 - NFR-OPS-05 (planned: S8)
 - TOOL-04 (planned: S8)

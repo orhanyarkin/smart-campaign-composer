@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, shallowRef } from 'vue'
 import { fetchStatus, type ApiStatus } from '../api/status'
+import { formatElapsed } from '../composables/useElapsed'
 import UiSection from '../components/ui/UiSection.vue'
 import UiButton from '../components/ui/UiButton.vue'
 import UiStatus, { type StatusTone } from '../components/ui/UiStatus.vue'
@@ -62,9 +63,27 @@ const rows = computed<Row[]>(() => {
       tone: s?.migrations === 'current' ? 'success' : s ? 'warning' : 'neutral',
     },
     seedRow(s),
+    workerRow(s),
     { label: 'LLM', value: s ? s.llm_provider : 'bilinmiyor', tone: s ? 'info' : 'neutral' },
   ]
 })
+
+// The worker's heartbeat (FR-OBS-01, A-23): whether the send loop runs, and when it last
+// signalled. It is read once the migrations are current.
+function workerRow(s: ApiStatus | null): Row {
+  const label = 'Gönderim servisi'
+  const w = s?.worker
+  if (!w) {
+    return { label, value: 'bilinmiyor', tone: 'neutral' }
+  }
+  if (w.age_seconds === null) {
+    return { label, value: 'hiç çalışmadı', tone: 'warning' }
+  }
+  const age = w.age_seconds < 5 ? 'az önce' : `${formatElapsed(w.age_seconds)} önce`
+  return w.stale
+    ? { label, value: `yanıt vermiyor, son sinyal ${age}`, tone: 'warning' }
+    : { label, value: `çalışıyor, son sinyal ${age}`, tone: 'success' }
+}
 
 const countFormat = new Intl.NumberFormat('tr-TR')
 

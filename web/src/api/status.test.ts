@@ -6,6 +6,7 @@ const validBody = {
   migrations: 'current',
   seeded_users: 5000,
   llm_provider: 'mock',
+  worker: { last_beat_at: '2026-12-01T10:58:00+03:00', age_seconds: 3, stale: false },
 }
 
 function stubFetch(response: Response | Error) {
@@ -44,6 +45,10 @@ it('status API client rejects a body of the wrong shape', async () => {
     { ...validBody, seeded_users: -1 },
     { ...validBody, seeded_users: 2.5 },
     { ...validBody, seeded_users: '5000' },
+    { ...validBody, worker: undefined },
+    { ...validBody, worker: { stale: 'no', last_beat_at: null, age_seconds: null } },
+    { ...validBody, worker: { stale: true, last_beat_at: 'gestern', age_seconds: 3 } },
+    { ...validBody, worker: { stale: false, last_beat_at: null, age_seconds: -1 } },
   ]
   for (const body of wrongShapes) {
     expect(isApiStatus(body), JSON.stringify(body)).toBe(false)
@@ -67,6 +72,7 @@ it('status API client reads the body of a 503 response that has the status shape
     migrations: 'unknown',
     seeded_users: 0,
     llm_provider: 'anthropic',
+    worker: null,
   }
   stubFetch(jsonResponse(degraded, 503))
 

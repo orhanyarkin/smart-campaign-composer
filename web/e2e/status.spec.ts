@@ -36,3 +36,15 @@ test('status page shows the seeded users and the mock LLM', async ({ page }) => 
   await expect(value('Örnek veri')).toHaveText('5.000 kullanıcı')
   await expect(value('LLM')).toHaveText('mock')
 })
+
+// The worker of that stack writes its heartbeat, and the status page says it runs
+// (FR-OBS-01, A-23).
+// Covers: FR-OBS-01
+test('status page shows that the send service runs', async ({ page }) => {
+  await page.goto('/durum')
+  const status = page.getByRole('region', { name: 'Bağlantılar' })
+  const value = status
+    .locator('dl > div', { has: page.getByText('Gönderim servisi', { exact: true }) })
+    .locator('dd')
+  await expect(value).toHaveText(/^çalışıyor, son sinyal (az önce|\d+ sn önce)$/)
+})

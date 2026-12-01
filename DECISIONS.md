@@ -1905,9 +1905,10 @@ D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`).
     throughput over the last 10 s, the 429 answers this campaign's messages got, and
     the channel's pause; and the worker's last heartbeat, stale after 15 s.
   - The status word follows the first match: a stale heartbeat ("Durdu", with a
-    banner), messages ahead ("Sırada", in the info tone), messages going out
-    ("Gönderiliyor"), none out for a minute ("Bekliyor", with the cause the numbers
-    show). A pause shows on its channel's line only.
+    banner), the campaign's own messages going out ("Gönderiliyor"; a channel that
+    waits behind others says so on its line), messages ahead and none going out
+    ("Sırada", in the info tone), none out for a minute ("Bekliyor", with the cause the
+    numbers show). A pause shows on its channel's line only.
   - The dashboard counts 429 answers, not pauses: a channel's 64 calls in flight can
     get several 429s for one pause, and only the answers are kept per campaign
     (`deliveries.rate_limited`); the pause is per channel, for every campaign

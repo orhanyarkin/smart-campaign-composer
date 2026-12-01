@@ -2,7 +2,13 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import StatusView from './StatusView.vue'
 
-const okBody = { database: 'ok', migrations: 'current', seeded_users: 5000, llm_provider: 'mock' }
+const okBody = {
+  database: 'ok',
+  migrations: 'current',
+  seeded_users: 5000,
+  llm_provider: 'mock',
+  worker: { last_beat_at: '2026-12-01T10:58:00+03:00', age_seconds: 3, stale: false },
+}
 
 let mounted: VueWrapper | undefined
 
@@ -55,6 +61,7 @@ it('StatusView shows API and database status', async () => {
     Veritabanı: 'bağlı',
     "Migration'lar": 'güncel',
     'Örnek veri': '5.000 kullanıcı',
+    'Gönderim servisi': 'çalışıyor, son sinyal az önce',
     LLM: 'mock',
   })
   mounted?.unmount()
@@ -62,7 +69,13 @@ it('StatusView shows API and database status', async () => {
   // (b) 503 with the same body shape: the API answers, the database does not.
   stubFetch(
     jsonResponse(
-      { database: 'unavailable', migrations: 'unknown', seeded_users: 0, llm_provider: 'mock' },
+      {
+        database: 'unavailable',
+        migrations: 'unknown',
+        seeded_users: 0,
+        llm_provider: 'mock',
+        worker: null,
+      },
       503,
     ),
   )
@@ -72,6 +85,7 @@ it('StatusView shows API and database status', async () => {
     Veritabanı: 'erişilemiyor',
     "Migration'lar": 'bilinmiyor',
     'Örnek veri': 'bilinmiyor',
+    'Gönderim servisi': 'bilinmiyor',
     LLM: 'mock',
   })
   mounted?.unmount()
@@ -84,6 +98,7 @@ it('StatusView shows API and database status', async () => {
     Veritabanı: 'erişilemiyor',
     "Migration'lar": 'bilinmiyor',
     'Örnek veri': 'bilinmiyor',
+    'Gönderim servisi': 'bilinmiyor',
     LLM: 'bilinmiyor',
   })
 })
@@ -92,7 +107,13 @@ it('StatusView shows API and database status', async () => {
 it('StatusView shows pending migrations and the anthropic provider', async () => {
   stubFetch(
     jsonResponse(
-      { database: 'ok', migrations: 'pending', seeded_users: 0, llm_provider: 'anthropic' },
+      {
+        database: 'ok',
+        migrations: 'pending',
+        seeded_users: 0,
+        llm_provider: 'anthropic',
+        worker: null,
+      },
       503,
     ),
   )
@@ -104,6 +125,7 @@ it('StatusView shows pending migrations and the anthropic provider', async () =>
     Veritabanı: 'bağlı',
     "Migration'lar": 'bekleyen var',
     'Örnek veri': 'bilinmiyor',
+    'Gönderim servisi': 'bilinmiyor',
     LLM: 'anthropic',
   })
 })
@@ -144,7 +166,13 @@ it('StatusView reloads the status when Yenile is pressed', async () => {
   const fetchMock = stubFetch(
     jsonResponse(okBody),
     jsonResponse(
-      { database: 'unavailable', migrations: 'unknown', seeded_users: 0, llm_provider: 'mock' },
+      {
+        database: 'unavailable',
+        migrations: 'unknown',
+        seeded_users: 0,
+        llm_provider: 'mock',
+        worker: null,
+      },
       503,
     ),
   )
@@ -168,7 +196,13 @@ it('StatusView ignores an older answer that arrives after a newer one', async ()
   stubFetch(
     stale,
     jsonResponse(
-      { database: 'unavailable', migrations: 'pending', seeded_users: 0, llm_provider: 'mock' },
+      {
+        database: 'unavailable',
+        migrations: 'pending',
+        seeded_users: 0,
+        llm_provider: 'mock',
+        worker: null,
+      },
       503,
     ),
   )
@@ -184,4 +218,28 @@ it('StatusView ignores an older answer that arrives after a newer one', async ()
 
   expect(readRows(mounted).Veritabanı).toBe('erişilemiyor')
   expect(readRows(mounted)["Migration'lar"]).toBe('bekleyen var')
+})
+
+// Covers: FR-OBS-01
+// Whether the send loop runs, and when it last signalled (A-23): fresh, stale, never.
+it('StatusView shows when the worker last signalled', async () => {
+  const withWorker = (worker: unknown) => jsonResponse({ ...okBody, worker })
+  stubFetch(
+    withWorker({ last_beat_at: '2026-12-01T10:58:00+03:00', age_seconds: 4, stale: false }),
+    withWorker({ last_beat_at: '2026-12-01T10:57:00+03:00', age_seconds: 75, stale: true }),
+    withWorker({ last_beat_at: null, age_seconds: null, stale: true }),
+  )
+  const wrapper = await renderView()
+  const row = () => wrapper.findAll('.status-row').find((r) => r.text().startsWith('Gönderim'))
+  expect(readRows(wrapper)['Gönderim servisi']).toBe('çalışıyor, son sinyal az önce')
+  expect(row()?.find('.ui-status--success').exists()).toBe(true)
+
+  await wrapper.get('button').trigger('click')
+  await flushPromises()
+  expect(readRows(wrapper)['Gönderim servisi']).toBe('yanıt vermiyor, son sinyal 1 dk 15 sn önce')
+  expect(row()?.find('.ui-status--warning').exists()).toBe(true)
+
+  await wrapper.get('button').trigger('click')
+  await flushPromises()
+  expect(readRows(wrapper)['Gönderim servisi']).toBe('hiç çalışmadı')
 })

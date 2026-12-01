@@ -1338,13 +1338,14 @@ attempts.**
 - Tests: `TestCampaign_CompletesWhenAllDeliveriesTerminal`,
   `TestCampaign_FinalCountsSumToFrozenAudience`,
   `TestCampaignStats_SMSSentIsThePartsOfAcceptedMessages` (integration), vitest
-  `SendProgress shows one line of progress while the campaign sends`, vitest
-  `SendProgress shows the outcome per channel and the SMS that went out`, vitest
-  `SendProgress says the send goes on when its state cannot be fetched`, vitest
-  `SendProgress warns when most of a channel did not go out`, vitest
-  `SendProgress says when the send has stalled`
+  `Dashboard shows one line of progress while the campaign sends`, vitest
+  `Dashboard shows the outcome per channel and the SMS that went out`, vitest
+  `Dashboard says the send goes on when its state cannot be read`, vitest
+  `Dashboard warns when most of a channel did not go out`, vitest
+  `Dashboard says when the send has stalled`
 - Code: `internal/sender/store.go` (`completeSQL`), `internal/queue/queue.go` (the first claim),
-  `internal/campaign/stats.go`, `web/src/components/SendProgress.vue`
+  `internal/campaign/stats.go`, `web/src/components/SendDashboard.vue`,
+  `web/src/composables/useSendStream.ts`
 
 ### 6.6 Mock provider (FR-MCK)
 **FR-MCK-01 Configurable, seeded failure profile (A-21).**
@@ -1500,13 +1501,17 @@ attempts.**
   - The status word says what a send that has not completed waits for; the first
     match wins (D-26):
     1. a stale heartbeat: "Durdu", under the banner;
-    2. other campaigns' messages ahead in a channel, those the queue takes before this
-       campaign's next message: "Sırada", with their count, in the info tone and with
-       no stall warning;
-    3. messages go out: "Gönderiliyor";
+    2. the campaign's messages go out (one is on its way, or some went in the last
+       10 s): "Gönderiliyor"; a channel that waits behind other campaigns says so on
+       its line;
+    3. other campaigns' messages ahead in a waiting channel, those the queue takes
+       before this campaign's next message: "Sırada", in the info tone and with no stall
+       warning, and each channel's line gives their count;
     4. none went out for a minute (FR-SND-09): "Bekliyor" in the warning tone, with the
        cause the numbers show: messages wait for a retry (the provider does not accept
        them), or the channel is paused (the provider asked to slow down).
+  - The 429s are said in the marketer's words, as the provider's rate limit ("hız
+    sınırı"), never as a status code.
   - A pause shows on its channel's line only. At the default 1% 429 with Retry-After
     1 s (A-21) a channel pauses for a moment about once a second, which must not make
     the status word flicker.
@@ -1524,7 +1529,9 @@ attempts.**
   `Dashboard shows a banner when the worker heartbeat is stale`, vitest
   `Dashboard tells a campaign queued behind others from a stalled send`, vitest
   `Dashboard shows the throughput, the 429s and a pause per channel`, vitest
-  `StatusView shows when the worker last signalled`
+  `StatusView shows when the worker last signalled`, e2e
+  `status page shows that the send service runs`, e2e
+  `API runs sample brief to completed send through nginx`
 - Code: `internal/campaign/stats.go`, `internal/campaign/events.go`,
   `internal/sender/heartbeat.go`, `internal/store/migrate/sql/0009_worker_heartbeat.sql`,
   `internal/httpapi/status.go`, `web/src/components/SendDashboard.vue`,
@@ -1962,7 +1969,8 @@ attempts.**
     dashboard, with the mock LLM and the mock provider's default failure profile.
   - Screenshots are compared (A-33) and are the README images. CI fails when they are
     stale, and `make screenshots` refreshes them.
-- Tests: e2e `marketer runs sample brief to completed dashboard`
+- Tests: e2e `marketer runs sample brief to completed dashboard`, e2e
+  `marketer's screens match the README images`
 - Proof: `Makefile#screenshots:`
 - Code: `web/e2e`, `Makefile`
 
@@ -2658,16 +2666,20 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
   - Playwright `toHaveScreenshot` runs in the pinned Playwright image.
   - Screenshots use the light theme only (`colorScheme: 'light'`), so the README images
     show a single theme.
-  - Dynamic elements (times, ids, short-link codes) carry `data-dynamic` and are hidden
-    through `stylePath` CSS. Playwright's `mask` is not used, because it paints boxes
-    into the baseline and the README would show them.
+  - The steps before the send come from the live stack, the same on every run with the
+    demo LLM and the seed, apart from two things in the API's answers: the times (when
+    the audience was counted, when the campaign was approved) and the campaign's
+    short-link code. The test sets them to fixed values on their way to the page, so
+    every image is whole. (Planned first: hide them with `data-dynamic` and `stylePath`
+    CSS; changed in slice 7, since a hidden time leaves a gap in the README image and
+    shifts the words after it by the time's width. Playwright's `mask` is not used
+    either: it paints boxes into the baseline.)
   - The e2e stack runs the mock's default failure profile (slice 5), so the 429s, the
-    throughput and the times of a send differ from run to run. The dashboard is
+    throughput and the outcome of a send differ from run to run. The dashboard is
     therefore screenshotted from a completed state recorded from a real run of that
-    stack, which the test serves in place of the event stream; the README caption says
-    it was recorded from a real run (the user's decision 3A, 2026-12-01). The steps
-    before it come from the live stack, the same on every run with the demo LLM and the
-    seed.
+    stack (`web/e2e/fixtures/dashboard-completed.json`), which the test serves in place
+    of the event stream; the README caption says it was recorded from a real run (the
+    user's decision 3A, 2026-12-01).
   - The baselines in `web/e2e/screenshots/` are the README images, and
     `make screenshots` refreshes them.
 - **A-34 Time storage:** timestamps are `timestamptz` (UTC). `DISPLAY_TZ` is used only

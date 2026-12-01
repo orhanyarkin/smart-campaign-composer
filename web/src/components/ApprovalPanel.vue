@@ -12,7 +12,7 @@
 // - a longer name entered the audience and a message no longer fits: the message's edit
 //   opens in the messages step, saying why (the user's decision 3A);
 // - nobody in the selected channels: the rows show the new zero, and "Onayla" waits.
-// Once approved, the step is the send: how far it has come (SendProgress), then the
+// Once approved, the step is the send's live dashboard (SendDashboard), then the
 // frozen counts, the time and the approved messages with their real links; the
 // audience is never counted live again.
 import { computed, shallowRef, watch } from 'vue'
@@ -37,7 +37,7 @@ import { LIMITS, smsCost } from '../composables/useLimits'
 import ApprovalSummary from './ApprovalSummary.vue'
 import ContentMessages from './ContentMessages.vue'
 import ContentOrigin from './ContentOrigin.vue'
-import SendProgress from './SendProgress.vue'
+import SendDashboard from './SendDashboard.vue'
 import UiBanner from './ui/UiBanner.vue'
 import UiButton from './ui/UiButton.vue'
 import UiSection from './ui/UiSection.vue'
@@ -299,7 +299,7 @@ const approvedChannels = computed(() => approval.value?.channels ?? [])
     <!-- Approved: the step is the send now. How far it has come leads (FR-SND-09), then
          what went into the queue, as it was frozen. -->
     <template v-else-if="approval">
-      <SendProgress
+      <SendDashboard
         :campaign-id="campaign.id"
         :frozen="approval.frozen_counts"
         :channels="approval.channels"

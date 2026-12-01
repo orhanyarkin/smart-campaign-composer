@@ -409,6 +409,21 @@ ux-reviewer's U9).
   nothing has moved for a minute while work waits, the word says it in the warning tone
   ("Bekliyor"), with whether the waiting work is lost (U18). Waits are counted on the
   server's clock; "az önce" stands for the first seconds, never "0 sn" (U17, U20).
+- **A live dashboard says what a wait is waiting for** (slice 7, D-26): the status word
+  takes the first cause that holds: the worker stopped ("Durdu", with a warning
+  banner), the campaign's messages go out ("Gönderiliyor"), other campaigns' messages
+  go first ("Sırada", in the info tone, never a warning), nothing went out for a minute
+  ("Bekliyor", with the cause the numbers show). A state of a second, such as a pause
+  after a 429, never changes the word; it is said on its channel's quiet line. A
+  technical signal is said in the marketer's words: the provider's rate limit ("hız
+  sınırı"), never "429".
+- **Counts per channel sit side by side** on a dashboard: a `UiFigure` row per count
+  under the channel's heading and its base ("onaylanan 246 kişi"), the kinds of one
+  count as `quiet` rows under it, stacked on a phone. Every count keeps its row at
+  zero, so the rows line up across channels and do not jump while the send runs.
+- **One name, one landmark.** A page has at most one region of a name: a block that
+  repeats the name of a region below it ("SMS" in the counts and in the messages) is a
+  heading, not a region.
 - **A result leads; its exceptions follow, quieter** (slice 5, the ux-reviewer's U2 and
   the user's decision): the result at `.t-lead`, one line per channel with its base,
   what happened and what did not ("SMS: onaylanan 246 kişiden 240 kişiye 251 SMS

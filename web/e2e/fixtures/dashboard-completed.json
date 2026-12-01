@@ -1,0 +1,48 @@
+{
+  "status": "completed",
+  "channels": [
+    {
+      "channel": "sms",
+      "frozen": 246,
+      "queued": 0,
+      "retrying": 0,
+      "sending": 0,
+      "accepted": 242,
+      "failed": 4,
+      "failed_validation": 0,
+      "skipped_no_consent": 0,
+      "unknown": 0,
+      "sms_sent": 242,
+      "throughput": 20.9,
+      "rate_limited": 1,
+      "paused_until": null,
+      "ahead": 0
+    },
+    {
+      "channel": "email",
+      "frozen": 286,
+      "queued": 0,
+      "retrying": 0,
+      "sending": 0,
+      "accepted": 284,
+      "failed": 2,
+      "failed_validation": 0,
+      "skipped_no_consent": 0,
+      "unknown": 0,
+      "throughput": 26.3,
+      "rate_limited": 5,
+      "paused_until": null,
+      "ahead": 0
+    }
+  ],
+  "zone": "Europe/Istanbul",
+  "now": "2026-12-01T13:27:30+03:00",
+  "approved_at": "2026-12-01T13:27:18+03:00",
+  "last_sent_at": "2026-12-01T13:27:29+03:00",
+  "completed_at": "2026-12-01T13:27:29+03:00",
+  "worker": {
+    "last_beat_at": "2026-12-01T13:27:26+03:00",
+    "age_seconds": 3,
+    "stale": false
+  }
+}
