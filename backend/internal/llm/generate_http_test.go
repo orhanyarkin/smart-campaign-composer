@@ -408,6 +408,10 @@ func TestGeneration_RejectedRequestEndsWithLLMRejectedAndIsNotRetried(t *testing
 			if srv.requests() != 1 {
 				t.Errorf("%d requests, want 1: a %d is not retried", srv.requests(), status)
 			}
+			// The log names the status, so an operator can tell a key from a model.
+			if want := fmt.Sprintf(`"http_status":%d`, status); !bytes.Contains(h.logs.Bytes(), []byte(want)) {
+				t.Errorf("the attempt's log line lacks %s:\n%s", want, h.logs.String())
+			}
 		})
 	}
 }

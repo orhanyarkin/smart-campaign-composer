@@ -82,7 +82,10 @@ func (s *Sender) holdLock(ctx context.Context, lost context.CancelFunc, conn *pg
 		if ctx.Err() != nil {
 			return
 		}
-		cctx, cancel := context.WithTimeout(ctx, lockCheckTimeout)
+		// A stop must not cut the check short: pgx closes a connection whose query is
+		// cancelled, and that would free the lock while the calls in flight are still
+		// being recorded (the slice-reviewer's m2).
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lockCheckTimeout)
 		_, err := conn.Exec(cctx, checkLockSQL)
 		cancel()
 		if err != nil && ctx.Err() == nil {

@@ -70,6 +70,37 @@ func TestSend_StandbyWorkerTakesOverWhenTheSenderStops(t *testing.T) {
 	}
 }
 
+// Covers: FR-OBS-01
+// A worker that stands by writes no heartbeat, so the dashboard's heartbeat is always
+// the sending worker's: a standby beside a stalled sender cannot hide the stall.
+func TestSender_StandbyWritesNoHeartbeat(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	ctx := context.Background()
+	holder, err := pgx.ConnectConfig(ctx, r.pool.Config().ConnConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = holder.Close(context.Background()) })
+	var took bool
+	if err := holder.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", sender.LockKey).Scan(&took); err != nil || !took {
+		t.Fatalf("the test could not take the send lock: %v", err)
+	}
+
+	s := r.sender()
+	s.Heartbeat = 20 * time.Millisecond
+	r.start(s)
+	r.waitFor("the worker to stand by", 5*time.Second, func() bool { return strings.Contains(r.logs.String(), standingBy) })
+	time.Sleep(200 * time.Millisecond) // ten heartbeats' worth
+	if at := r.beatAt(); !at.IsZero() {
+		t.Fatalf("the standby wrote a heartbeat at %v", at)
+	}
+
+	if _, err := holder.Exec(ctx, "SELECT pg_advisory_unlock($1)", sender.LockKey); err != nil {
+		t.Fatal(err)
+	}
+	r.waitFor("the heartbeat once the worker holds the lock", 5*time.Second, func() bool { return !r.beatAt().IsZero() })
+}
+
 // Covers: FR-SND-02, NFR-REL-05
 // The lock lives in a session of its own. When that session ends (a database restart,
 // or a connection cut), the lock is free for another worker: the sender notices, stops
@@ -100,9 +131,12 @@ func TestSend_WorkerThatLosesTheLockStopsSendingUntilItTakesItAgain(t *testing.T
 	r.waitFor("the worker to notice", 5*time.Second, func() bool {
 		return strings.Contains(r.logs.String(), "lost the send lock")
 	})
+	r.waitFor("the worker to stand by", 5*time.Second, func() bool {
+		return strings.Contains(r.logs.String(), standingBy)
+	})
 
 	id := r.approve(sendtest.Copy, 20, "sms")
-	time.Sleep(1500 * time.Millisecond)
+	time.Sleep(time.Second)
 	if n := r.mock.Deliveries(); n != 0 {
 		t.Fatalf("%d messages went out while another session held the send lock", n)
 	}

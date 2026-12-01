@@ -56,7 +56,8 @@ flowchart LR
   idempotency key, after checking consent again (D-05, D-24). One worker sends at a
   time, under a Postgres advisory lock.
 - **The dashboard** is an event stream from the api that reads the deliveries once a
-  second (D-26); every process serves `/healthz`, `/readyz` and `/metrics`.
+  second (D-26); the api, the worker and the mock provider serve `/healthz`, `/readyz`
+  and `/metrics`.
 - **What runs where in tests:** the LLM is always the mock and the provider the mock
   provider, so no test needs a key (D-10).
 
@@ -418,9 +419,12 @@ channel, both channels at once, on one worker:
 | Slice 5, 2026-12-01 (pull request #9) | 97.8 to 98.5 | 0 |
 | Slice 8, 2026-12-01, after the send lock, three runs | 97.5 to 97.8 | 0 |
 
-This is `TestSend_DispatchLogAtMost100PerChannelInAnySlidingSecond` under the race
-detector, which also asserts that no sliding second holds more than 100. The limit, not
-the database, sets the speed. The slice 8 runs were on an AMD Ryzen 5 7500F (8 threads)
+This is the one shared run, under the race detector, of
+`TestSend_NoRateLimit429sAndAtLeast90PerSecondWithoutFailures`, which logs these
+figures and asserts at least 90 a second and no 429, and of
+`TestSend_DispatchLogAtMost100PerChannelInAnySlidingSecond`, which asserts that no
+sliding second holds more than 100; the mock answers each call in 50 to 300 ms. The
+limit, not the database, sets the speed. The slice 8 runs were on an AMD Ryzen 5 7500F (8 threads)
 under WSL2 with Docker 29.9.3.
 
 **Failures and recovery, by hand on the stack** (slice 5, pull request #9): a send of
@@ -514,8 +518,8 @@ the same table):
 | İYS | The consent fields on the user table stand in for İYS (below) |
 | DKIM, SPF and DMARC | The sending provider signs; RFC 8058 needs its signature to cover the unsubscribe headers (FR-CNT-15). The mock signs nothing |
 | A third-party or branded short link | Our own `/r/{code}` redirect covers the SMS link (below) |
-| Several sending workers | One worker sends at a time, under an advisory lock; a second stands by. Scaling out needs a distributed limiter first (below) |
-| SMS sender ID registration | Turkish networks take only a registered sender ID; the sending provider registers it. `SMS_SENDER_ID` is an obvious placeholder (D-25) |
+| Several sending workers | One worker sends at a time, under an advisory lock; a second stands by. Scaling out needs a distributed limiter first (below). If the sending worker's host drops off the network without closing its connection, the lock stays with it until TCP notices, which with the operating system's default keepalive can take well over a minute (assumption; D-01) |
+| SMS sender ID registration | Turkish networks block messages with an unregistered sender ID from 2026-11-18 (Twilio's Turkey guidelines, https://www.twilio.com/en-us/guidelines/tr/sms, checked 2026-12-01); the sending provider registers it. `SMS_SENDER_ID` is an obvious placeholder (D-25) |
 | A mock provider that survives a restart | Its dedupe record and delivery counts live in memory, so a mock restarted during a send forgets them. A real provider keeps them |
 | Editing the rule by hand, event order, OR across fields | The rule comes only from the brief (S-01, S-02) |
 | HTML email | Plain text only, marked `tr` |
@@ -598,10 +602,10 @@ The commands run from the repository's root. The ports are those of
 | The dashboard says "Durdu" (the worker's heartbeat is older than 15 s) | `docker compose ps worker`, `docker compose logs --tail 50 worker` | `docker compose restart worker`. Leases run out after 30 s and the deliveries are claimed again; the idempotency keys keep anything from going out twice |
 | The dashboard says "Bekliyor", with retries | `docker compose logs --tail 50 mock-provider`, and the worker's `scc_provider_requests_total` at http://127.0.0.1:8082/metrics | The provider is failing or slow; the worker keeps retrying for up to 5 attempts per message |
 | The dashboard says "Sırada" | The count of messages ahead | Nothing: other campaigns' messages go first |
-| A second worker was started | `docker compose logs worker` shows "another worker holds the send lock; standing by" | Nothing: it takes over when the first stops |
+| A second worker was started (`docker compose run worker`, or on another host) | Its own log says "another worker holds the send lock; standing by": `docker compose ps -a` names it (`scc-worker-run-…`), and `docker logs <name>` shows the log; `docker compose logs worker` shows only the first | Nothing: it takes over when the first stops |
 | "Yapay zekâ ayarlarında bir sorun var" (`llm_rejected`) | `docker compose logs --tail 50 api` | The key, the model or a setting in `.env` is wrong; fix it and run `docker compose up -d api`, which starts the api again with it |
 | "Yapay zekâ hizmetine ulaşılamadı" (`llm_unavailable`) | `make status` shows which LLM is active, and `docker compose logs --tail 50 api` the failed calls | Try again later: the Claude API was unreachable, overloaded or rate-limited after the SDK's own retries |
-| `make trivy` (or `make security`) fails on a HIGH in the web or db image whose fixed version it names | The image's `apk upgrade` layer came from Docker's build cache, made before the fix was published; CI builds without that cache. Seen on 2026-12-01, with an OpenSSL fix out the same day | `docker compose build --no-cache web db`, then run the scan again |
+| `make trivy` (or `make security`) fails on a HIGH in the web or db image whose fixed version it names | The image's `apk upgrade` layer came from Docker's build cache, made before the fixed package was out; CI builds without that cache. Seen in this repo on 2026-12-01: Trivy named OpenSSL 3.5.9-r2 as the fix, and a build without the cache installed it | `docker compose build --no-cache web db`, then run the scan again |
 | Start again with fresh data | | `docker compose down -v`, then `docker compose up`; this deletes the local database |
 
 ## AI tooling
@@ -620,12 +624,12 @@ for, and how it is checked (NFR-OPS-05).
 | `.claude/agents/ux-reviewer.md` | An independent reviewer of the screens, run whenever a slice or a pull request changes one, before the slice-reviewer. It gets screenshots of every state in both widths and themes and a manifest of how each was reached, never the code or the diff, and judges them as the marketer who uses the app: the point of each screen, language, truth, hierarchy, alignment, each width, the states. It has only Read, Grep and Glob; the main agent fixes the findings and posts them with their outcome on the pull request (D-20). | `test_ux_reviewer_agent_is_read_only`, `test_ux_reviewer_prompt_judges_screens_for_the_marketer` (TOOL-11) |
 | `.claude/settings.json` `extraKnownMarketplaces` | Names the marketplaces of the `vue-best-practices` and `go` plugins (`vuejs-ai/skills`, `spf13/go-skills` on GitHub), so a clone of the repo can install them. | Proof `.claude/settings.json` (NFR-OPS-05) |
 | Plugin `gopls-lsp` | Go language server: definitions, references and diagnostics in `backend/`. | Used: its diagnostics flagged a deprecated `ast.Ident.Obj` in a subagent's SQL guard draft (`ai-sessions/04-audience.txt`) (TOOL-04) |
-| Plugins `typescript-lsp` and `jdtls-lsp`, turned off | Both are on in the user's own Claude Code settings; `.claude/settings.json` turns them off for this repository (the user's decision, 2026-12-01). The TypeScript code lives under `web/`, and a TypeScript language server started at the repository root does not find it, so it reports errors that are not there; `make typecheck` (vue-tsc) checks that code. There is no Java in the project. | Proof `.claude/settings.json` (TOOL-04) |
+| Plugins `typescript-lsp` and `jdtls-lsp`, turned off | Both are on in the user's own Claude Code settings; `.claude/settings.json` turns them off for this repository (the user's decision, 2026-12-01). The user saw it report errors that are not there: the TypeScript code lives under `web/`, and the server starts at the repository root; `make typecheck` (vue-tsc) checks that code. There is no Java in the project. | Proof `.claude/settings.json` (TOOL-04) |
 | Plugin `go` (go-skills) | Go guidance for writing and reviewing the backend. | Used: loaded while writing the first Go package (config, clock, lint rules) in `ai-sessions/03-skeleton.txt` (TOOL-04) |
 | Plugin `vue-best-practices` | Vue 3 Composition API and TypeScript guidance for `web/`. | Used: loaded in `04-audience`, `05b-content` and `07-approval` (TOOL-04) |
 | `.claude/skills/ui-taste/SKILL.md` | The project's visual rules for every change under `web/src`: the "Tezgah" direction (steps, no cards, one accent, the rule sentence ahead of the counts), the design tokens, the shared components, Vue motion, the accessibility rules of NFR-A11Y-01, a don't list and a screenshot checklist. Adapted from the user's personal ui-taste skill, without its third-party screenshots. | `test_ui_taste_skill_tokens_match_web_tokens`: its tokens equal `web/src/styles/tokens.css` (TOOL-08) |
 | Plugin `context7` | Current library documentation while writing code against a pinned version. | Used once: how Vite's `?raw` CSS import behaves under vitest (`ai-sessions/04-audience.txt`) (TOOL-04) |
-| Plugin `security-guidance` | Pattern warnings on edits, and a review of the diff at the end of a turn and on each commit and push, with `.claude/claude-security-guidance.md` added to its review prompt. | It runs on every edit, commit and push and speaks only when it finds something; no session export shows a finding from it (TOOL-04) |
+| Plugin `security-guidance` | Pattern warnings on edits, and a review of the diff at the end of a turn and on each commit and push, with `.claude/claude-security-guidance.md` added to its review prompt (the plugin's own README, version 2.0.21, read 2026-12-01). | It runs on every edit, commit and push and speaks only when it finds something; no session export shows a finding from it (TOOL-04) |
 
 Removed before delivery (TOOL-04): the plugin `frontend-design`, planned for the UI
 foundation in slice 1, which no session ever loaded.
@@ -665,20 +669,22 @@ are, since the risk of touching them before delivery was larger than the gain
 (`09b-code-tour.txt:1698`):
 - **The streaming JSON parser** (`llm/jsondelta.go`) is a full syntax checker; only the
   tests use that part (about 120 lines). A tolerant scan of the three string fields
-  would do in about 50, at the cost of the fuzz test's "same as `encoding/json`".
+  would do in about 50, at the cost of the fuzz test's "same as `encoding/json`"
+  (`09b-code-tour.txt:652`).
 - **The confirming call after an unknown outcome**, and the rule that allows one call
   past the attempt cap for it, solve a narrow case; ending in `unknown` at once would
-  be honest too.
+  be honest too (`09b-code-tour.txt:1141`).
 - **The eval's spelling and action-verb measures** (`spelling.go` and `action.go`, about
   380 lines, and their report sections) feed no gate. They are the evidence for decisions
   already taken. The eval outside its tests is about 2,600 lines, more than the send
-  path; its core is about 900.
+  path; its core is about 900 (`09b-code-tour.txt:1552`).
 - **The short code's retry on a collision** (`approve.go`) guards against a clash in a
-  space of 62^8 codes (about 2.2 × 10^14) and has no test.
+  space of 62^8 codes (about 2.2 × 10^14) and has no test (`09b-code-tour.txt:870`).
 - **The SQL guard's block-scope tracking** (about 100 lines) handles SQL constants
-  declared inside a function, and the code declares none.
+  declared inside a function, and the code declares none (`09b-code-tour.txt:380`).
 - **The consent and "not a channel" branches in the rule validator** cannot be reached
-  from the LLM path, since the decoder rejects those values first.
+  from the LLM path, since the decoder rejects those values first
+  (`09b-code-tour.txt:398`).
 
 ### Where the agent was wrong
 The code was written by Claude Code and its subagents, on decisions the user made. The
@@ -724,8 +730,8 @@ same kinds of mistake came back across slices.
 - It took the proof that gosec catches SQL built from strings on `database/sql`, while
   the project uses pgx, where gosec sees nothing (`03-skeleton.txt:5824`), and wrote a
   wrong reason about golangci-lint into D-11 (`03-skeleton.txt:5855`). It found both
-  itself; that self-check is why an independent reviewer runs at the end of every slice
-  (D-14).
+  itself, in a last check after an advisor review (`03-skeleton.txt:5821`); that
+  self-check is why an independent reviewer runs at the end of every slice (D-14).
 - It wrote into D-18 that GitHub's page on protected branches names no plans
   (`04-audience.txt:3926`); the user pointed to the box that does
   (`04-audience.txt:5259`), and the agent found that its reading had skipped it

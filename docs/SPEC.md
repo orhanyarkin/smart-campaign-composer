@@ -78,7 +78,7 @@ disagree, fix one of them in the same change.
 | İYS integration | The user-table consent fields stand in for İYS |
 | DKIM signing, SPF and DMARC | The sending provider signs, and RFC 8058 needs its signature to cover the unsubscribe headers (FR-CNT-15). The mock signs nothing |
 | Third-party SMS link shortener | Our own minimal `/r/{code}` redirect covers SMS (FR-CNT-16) |
-| Several sending workers | The limiter is in-process, so an advisory lock lets one worker send at a time and a second one stands by (D-01). Real: a distributed limiter (S-13) |
+| Several sending workers | The limiter is in-process, so an advisory lock lets one worker send at a time and a second one stands by (D-01). A holder whose host drops off the network keeps the lock until TCP notices (assumption: OS keepalive defaults). Real: a distributed limiter (S-13) |
 | SMS sender ID registration | Turkish networks take only a registered alphanumeric sender ID (§13); the sending provider registers it. `SMS_SENDER_ID` is an obvious placeholder (D-25) |
 | A mock provider that survives a restart | Its dedupe record and delivery counts live in memory, so a mock restarted during a send forgets them. A real provider keeps them |
 | Rule editing by hand, event-order operator, OR across fields | The rule only comes from the brief. See Suggestions |
@@ -1557,7 +1557,7 @@ attempts.**
   `TestCampaignStats_CountsOtherCampaignsMessagesAhead`,
   `TestCampaignStats_Reports429sThroughputAndPause`,
   `TestCampaignStats_MarksAStaleHeartbeat`, `TestSender_WritesAHeartbeatWhileItRuns`,
-  `TestStatus_ReportsTheWorkerHeartbeat`, `TestDashboardStream_EndsWhenTheServerShutsDown`
+  `TestSender_StandbyWritesNoHeartbeat`, `TestStatus_ReportsTheWorkerHeartbeat`, `TestDashboardStream_EndsWhenTheServerShutsDown`
   (integration), vitest
   `Dashboard shows failure kinds as separate rows`, vitest
   `Dashboard follows the event stream and closes it once completed`, vitest
@@ -1712,8 +1712,12 @@ attempts.**
   - On SIGTERM, the worker stops claiming, finishes in-flight work within 10 s and
     exits 0.
   - Anything left over is reclaimed by lease expiry.
-- Tests: `TestWorker_GracefulShutdownFinishesInFlightAndStopsClaiming`
-- Code: `cmd/worker/main.go`, `internal/sender/sender.go` (`Run`)
+  - The send lock is let go only after the calls in flight are recorded, so a worker
+    that stands by takes over only then (slice 8).
+- Tests: `TestWorker_GracefulShutdownFinishesInFlightAndStopsClaiming`,
+  `TestSend_StandbyWorkerTakesOverWhenTheSenderStops`
+- Code: `cmd/worker/main.go`, `internal/sender/sender.go` (`Run`),
+  `internal/sender/lock.go` (`dropLock`)
 
 **NFR-REL-04 Startup is idempotent.**
 - Accept:
@@ -1743,9 +1747,13 @@ attempts.**
   `TestSend_ProviderDownExhaustsRetriesThenFails`,
   `TestGeneration_LLMUnavailableReturnsControlledError`,
   `TestGeneration_RejectedRequestEndsWithLLMRejectedAndIsNotRetried`,
+  `TestSend_WorkerThatLosesTheLockStopsSendingUntilItTakesItAgain`,
   `TestAudienceAPI_LLMFailuresReturnControlledErrors`, vitest
   `AudiencePanel says the brief is fine when the AI settings reject the request`
-- Code: `internal/sender/sender.go` (claims tried again), `internal/llm`
+- Code: `internal/sender/sender.go` (claims tried again), `internal/sender/lock.go`
+  (`takeLock`: the lock tried again), `internal/llm`, `internal/campaign/http.go`,
+  `internal/campaign/content_http.go`, `web/src/components/AudiencePanel.vue`,
+  `web/src/components/ContentEditor.vue`
 
 ### 7.2 Concurrency and repeated requests (NFR-CON)
 **NFR-CON-01 Race detector.**

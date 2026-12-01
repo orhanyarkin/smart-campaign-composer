@@ -13,7 +13,9 @@ the sample run and budget in D-09 come from slice 3 (`ai-sessions/06-eval`); D-0
 results and its acceptance come from `ai-sessions/06b-eval`. D-23 comes from the copy
 work before slice 5 (`ai-sessions/07b-marketing-copy`), which also changed D-04, D-08
 and D-19. D-24 and D-25 come from slice 5 (`ai-sessions/08-send`), which also changed
-D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`).
+D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`). Slice 8
+(`ai-sessions/10-delivery`) changed D-01 (the send lock) and D-03 (`llm_rejected`), from
+the code tour before it (`ai-sessions/09b-code-tour`).
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -108,6 +110,11 @@ D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`).
     limiter (S-13). Until the holder notices a lost lock connection, two workers may
     send for up to about a second; leases and idempotency keys still keep a message
     from going twice.
+  - When the holder's host or its network goes away without closing the connection,
+    Postgres keeps the session, and so the lock, until TCP notices the peer is gone;
+    with the operating system's default keepalive that can take far longer than a
+    minute, and no worker sends meanwhile. The app sets no keepalive of its own
+    (assumption: OS defaults; slice 8, the slice-reviewer's m3).
   - README must say when and why to move to RabbitMQ or Kafka. Each threshold needs a
     source or is marked "(assumption)" (DEL-03).
 - **Spec:** FR-SND-01, FR-SND-02, FR-APR-02, NFR-REL-03, DEL-03, A-01, A-02, A-19, A-20,
@@ -189,7 +196,8 @@ D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`).
   S-02, S-03.
 
 ## D-03 LLM output: strict backend validation, bounded repair, streamed but locked
-- **Status:** accepted, 2026-11-28. Interview rounds 2 and 6.
+- **Status:** accepted, 2026-11-28. Interview rounds 2 and 6. Changed 2026-12-01 in slice 8:
+  a request the API rejects ends with `llm_rejected` (the code tour's B1).
 - **Context:**
   - CASE calls the AI requirements the most important part. Output must be structured
     JSON and checked in the backend, and the copy must stream to the screen.

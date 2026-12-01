@@ -74,6 +74,12 @@ func (s *Sender) Run(ctx context.Context) {
 	if s.Poll <= 0 {
 		s.Poll = DefaultPoll
 	}
+	// Once per Run, not per hold of the lock: a call still in flight from a lost hold may
+	// read its channel's limiter, and a 429 pause outlives the hold it came in.
+	s.limiters = map[string]*Limiter{}
+	for _, ch := range Channels {
+		s.limiters[ch] = NewLimiter(s.Rate)
+	}
 	for {
 		conn := s.takeLock(ctx)
 		if conn == nil {
@@ -96,10 +102,6 @@ func (s *Sender) Run(ctx context.Context) {
 // send, and waits up to Grace for the calls in flight to finish and be recorded
 // (NFR-REL-03). Whatever is still leased after that is reclaimed when the lease runs out.
 func (s *Sender) send(ctx context.Context) {
-	s.limiters = map[string]*Limiter{}
-	for _, ch := range Channels {
-		s.limiters[ch] = NewLimiter(s.Rate)
-	}
 	var (
 		inFlight    sync.WaitGroup
 		dispatchers sync.WaitGroup

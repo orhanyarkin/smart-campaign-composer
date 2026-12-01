@@ -96,6 +96,19 @@ func newRig(t *testing.T, o rigOptions) *rig {
 	return r
 }
 
+// reconnect gives the test's own reads a pool of their own after a database outage,
+// whose idle connections the outage ended. The senders keep the pool they were given,
+// so their own recovery from those connections stays under test.
+func (r *rig) reconnect() {
+	r.t.Helper()
+	pool, err := pgxpool.NewWithConfig(context.Background(), r.pool.Config())
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.t.Cleanup(pool.Close)
+	r.pool = pool
+}
+
 // sender returns a sender over the rig, with the dispatch log recorded.
 func (r *rig) sender() *sender.Sender {
 	return &sender.Sender{
