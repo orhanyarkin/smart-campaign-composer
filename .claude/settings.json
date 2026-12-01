@@ -23,8 +23,9 @@
   },
   "enabledPlugins": {
     "gopls-lsp@claude-plugins-official": true,
+    "typescript-lsp@claude-plugins-official": false,
+    "jdtls-lsp@claude-plugins-official": false,
     "security-guidance@claude-plugins-official": true,
-    "frontend-design@claude-plugins-official": true,
     "context7@claude-plugins-official": true,
     "vue-best-practices@vue-skills": true,
     "go@go-skills": true
