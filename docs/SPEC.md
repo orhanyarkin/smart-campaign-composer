@@ -260,8 +260,8 @@ by one newline.
   - The audience call answers 200 with the preview, or with `blocked` and the catalog
     when the rule lists unsupported criteria. A run that ends without a rule answers
     the error envelope: 422 `generation_failed` or `llm_refused`, 503
-    `llm_unavailable`, 504 `llm_timeout`, with `details.attempts`; a client that went
-    away gets no answer. 409 `campaign_approved` after approval, 409 `brief_changed`
+    `llm_unavailable`, 502 `llm_rejected`, 504 `llm_timeout`, with
+    `details.attempts`; a client that went away gets no answer. 409 `campaign_approved` after approval, 409 `brief_changed`
     when the brief was edited during the run (slice 1).
   - The content call refuses before the LLM with the error envelope: 409
     `audience_required` (no rule yet), 409 `audience_blocked` (FR-AUD-05), 409
@@ -639,9 +639,11 @@ attempts.**
     message without the model's words.
   - Transport errors (429, 5xx, timeout) use the SDK's backoff and do not use up attempts.
     If they outlast the SDK's retries, the stage ends without a repair attempt:
-    `llm_unavailable` for a connection error, a 429 or 5xx, or a 4xx that rejects the
-    request, and `llm_timeout` for a deadline (FR-LLM-03). A cancel by the caller ends
-    it with `canceled`.
+    `llm_unavailable` for a connection error, a 429 or 5xx, and `llm_timeout` for a
+    deadline (FR-LLM-03). A 4xx that rejects the request (400, 401, 403, 404: a wrong
+    key, model or setting) is not retried and ends it with `llm_rejected`, since trying
+    again gets the same answer until the configuration is fixed (the code tour's B1,
+    2026-12-01). A cancel by the caller ends it with `canceled`.
   - When attempts run out, the error is `generation_failed`, nothing is saved, and the
     output is never used unvalidated.
   - Every attempt increments `scc_llm_attempts_total{stage,outcome,reason}`, a valid one
@@ -653,6 +655,7 @@ attempts.**
   `TestGeneration_DoesNotRetryRefusal`, `TestGeneration_DoesNotRetryRefusalFromTheAPI`,
   `TestGeneration_TreatsMaxTokensTruncationAsInvalid`,
   `TestGeneration_TransportErrorsDoNotConsumeRepairAttempts`,
+  `TestGeneration_RejectedRequestEndsWithLLMRejectedAndIsNotRetried`,
   `TestGeneration_CountsFailedAttemptsByReason`,
   `TestGeneration_LogsSchemaViolationAsAnomalyWithoutContent`,
   `TestAudienceAPI_ReturnsAttemptsUsed` (the attempt rows hold the raw output)
@@ -713,13 +716,16 @@ attempts.**
       `llm_refused` (with "Yeniden üret" beside it), and alone for `sms_budget_too_small`
       and `audience_blocked`, where the same audience gives the same answer; "Güncel
       durumu yükle" for `brief_changed`, `audience_required` and `campaign_approved`,
-      which loads the campaign as it is now and opens the step its status needs.
+      which loads the campaign as it is now and opens the step its status needs. For
+      `llm_rejected` no action is primary: the panel says it is a setting to fix and
+      to tell the technical team, and keeps a plain "Yeniden üret" for after the fix
+      (the user's words, 2026-12-01; the audience step says the same).
     - A cancel that lands after the last answer still saves nothing.
     - Each code has its own sentence, ending with a period: `generation_failed` (with
       the last attempt's problems in the marketer's words, one sentence per code, never
       the repair note), `llm_refused` (never the model's words), `llm_timeout`,
-      `llm_unavailable`, `sms_budget_too_small`, a broken connection, a cancel, and
-      `superseded` (the page loads the current state).
+      `llm_unavailable`, `llm_rejected`, `sms_budget_too_small`, a broken connection, a
+      cancel, and `superseded` (the page loads the current state).
     - A stream from the LLM that breaks after it started is not retried: the SDK
       retries a request only until its response starts (SDK v2.15.0,
       `internal/requestconfig`), and the docs say the SDK ends the stream with an error
@@ -1718,11 +1724,15 @@ attempts.**
   - DB down: `/readyz` returns 503, the API returns 503 JSON, and the worker stops
     claiming and resumes when the DB returns.
   - Provider down: retries until they run out, then `failed`.
-  - LLM down: controlled error (`llm_unavailable`, FR-CNT-08).
+  - LLM down: controlled error (`llm_unavailable`, FR-CNT-08). An LLM API that
+    rejects our request (a wrong key, model or setting) gets its own controlled error,
+    `llm_rejected`, and the screen says that trying again does not help (B1).
 - Tests: `TestWorker_ResumesAfterDatabaseOutage`,
   `TestSend_ProviderDownExhaustsRetriesThenFails`,
   `TestGeneration_LLMUnavailableReturnsControlledError`,
-  `TestAudienceAPI_LLMFailuresReturnControlledErrors`
+  `TestGeneration_RejectedRequestEndsWithLLMRejectedAndIsNotRetried`,
+  `TestAudienceAPI_LLMFailuresReturnControlledErrors`, vitest
+  `AudiencePanel says a rejected request is a setting to fix, not a retry`
 - Code: `internal/sender/sender.go` (claims tried again), `internal/llm`
 
 ### 7.2 Concurrency and repeated requests (NFR-CON)

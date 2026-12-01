@@ -208,7 +208,11 @@ D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`).
       another model, and a refusal here is final (slice 1, the user's decision).
     - Transport errors (429, 5xx, timeout) use the SDK backoff and do not use up
       attempts. If they outlast the SDK's retries, the stage ends: `llm_unavailable`
-      or `llm_timeout`, and `canceled` when the caller cancels (FR-CNT-08).
+      or `llm_timeout`, and `canceled` when the caller cancels (FR-CNT-08). A 4xx
+      that rejects the request (a wrong key, model or setting) ends it at once with
+      `llm_rejected`: a retry gets the same answer, so the screen tells the marketer
+      to have it fixed rather than to try again (changed 2026-12-01, the code tour's
+      B1; it was `llm_unavailable`, whose "try again later" misled).
     - The SDK retry count and timeout are set explicitly, so one stage makes at most
       `3 × (1 + LLM_MAX_RETRIES)` requests (D-11).
     - Time is capped twice: each attempt has its own deadline (audience 60 s, content

@@ -101,8 +101,9 @@ func NewGenerator(o Options) (*Generator, error) {
 //   - A max_tokens stop counts as an invalid answer.
 //   - A refusal is final: CodeRefused, no retry.
 //   - A call that returns no answer (timeout, 429/5xx after the SDK's retries, LLM
-//     unreachable) ends the stage with CodeTimeout or CodeUnavailable. It never uses up
-//     a repair attempt, and never starts another.
+//     unreachable, a request the API rejects) ends the stage with CodeTimeout,
+//     CodeUnavailable or CodeRejected. It never uses up a repair attempt, and never
+//     starts another.
 //   - When the attempts run out, the error is CodeGenerationFailed.
 //
 // Each attempt gets the shorter of task.AttemptTimeout and the time left in the stage;
@@ -210,7 +211,7 @@ func (g *Generator) failedCall(ctx context.Context, att *Attempt, err error) *Er
 	}
 	if apiErr, ok := errors.AsType[*APIError](err); ok && rejected(apiErr.Status) {
 		att.Reason = ReasonRequestRejected
-		return &Error{Code: CodeUnavailable, Message: "the LLM API rejected the request", Err: err}
+		return &Error{Code: CodeRejected, Message: "the LLM API rejected the request", Err: err}
 	}
 	att.Reason = ReasonUnavailable
 	return &Error{Code: CodeUnavailable, Message: "the LLM could not be reached", Err: err}

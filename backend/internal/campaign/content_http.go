@@ -129,6 +129,8 @@ func (a *API) failure(r *http.Request, err error, attempts int) failedEvent {
 		f.Code, f.Message = string(code), "Yanıt süresi içinde gelmedi."
 	case code == llm.CodeUnavailable:
 		f.Code, f.Message = string(code), "Yapay zekâ hizmetine ulaşılamadı ya da yanıt yarıda kesildi."
+	case code == llm.CodeRejected:
+		f.Code, f.Message = string(code), rejectedMessage
 	case errors.Is(err, ErrBriefChanged):
 		f.Code, f.Message = "brief_changed", "Brief bu sırada değişti; mesajları yeniden üretin."
 	case errors.Is(err, ErrApproved):

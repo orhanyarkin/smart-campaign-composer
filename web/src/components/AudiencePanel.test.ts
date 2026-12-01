@@ -208,6 +208,37 @@ it('AudiencePanel shows a controlled API error and keeps the campaign draft', as
   expect(button(wrapper, 'Kitleyi yeniden çıkar').exists()).toBe(true)
 })
 
+// Covers: FR-AUD-11, NFR-REL-05
+it('AudiencePanel says a rejected request is a setting to fix, not a retry', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() =>
+      Promise.resolve(
+        jsonResponse(
+          {
+            code: 'llm_rejected',
+            message:
+              'Yapay zekâ hizmeti isteği reddetti. Bu bir ayar sorunu, yeniden denemek işe yaramaz. Teknik ekibe haber verin.',
+            details: { attempts: 1 },
+          },
+          502,
+        ),
+      ),
+    ),
+  )
+  const wrapper = render()
+  await button(wrapper, 'Kitleyi çıkar').trigger('click')
+  await flushPromises()
+  const alert = wrapper.get('[role="alert"]').text()
+  expect(alert).toContain('Yapay zekâ hizmeti isteği reddetti.')
+  expect(alert).toContain(
+    'Bu bir ayar sorunu, yeniden denemek işe yaramaz. Teknik ekibe haber verin.',
+  )
+  expect(alert).not.toContain('Yeniden deneyebilirsiniz')
+  // The retry stays for after the fix, but it is not the primary action.
+  expect(button(wrapper, 'Kitleyi yeniden çıkar').classes()).not.toContain('ui-button--primary')
+})
+
 // Covers: FR-AUD-08
 it('AudiencePanel shows the stored rule after a reload', async () => {
   const stored: Preview = {

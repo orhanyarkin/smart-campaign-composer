@@ -144,9 +144,13 @@ const (
 	CodeTimeout Code = "llm_timeout"
 	// CodeRefused: the model declined. A refusal is final and is not retried.
 	CodeRefused Code = "llm_refused"
-	// CodeUnavailable: the LLM could not be reached, kept failing with 429 or 5xx, or
-	// rejected the request.
+	// CodeUnavailable: the LLM could not be reached, or kept failing with 429 or 5xx.
+	// Trying again later may work.
 	CodeUnavailable Code = "llm_unavailable"
+	// CodeRejected: the LLM API rejected the request with a client error that a retry
+	// does not fix (400, 401, 403, 404 and the like): a wrong key, model or setting on
+	// our side (the code tour's B1).
+	CodeRejected Code = "llm_rejected"
 	// CodeCanceled: the caller canceled the context, for example a client disconnect.
 	CodeCanceled Code = "canceled"
 )

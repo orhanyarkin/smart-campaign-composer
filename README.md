@@ -81,7 +81,9 @@ When a generation ends without copy, the partial text is cleared and the panel s
 what happened, that nothing was saved, and what to do next: Claude could not meet the
 rules in 3 attempts (with the last problems, in the marketer's words), refused the
 brief, ran out of time, could not be reached, or the connection broke; "İptal" stops it
-at once. An audience whose
+at once. When the Claude API rejects the request itself (a wrong key, model or setting),
+both steps say it is a setting to fix and to tell the technical team, since trying
+again gets the same answer (`llm_rejected`). An audience whose
 longest name leaves too little room in the SMS is stopped before any call to Claude.
 
 Then the marketer reviews and approves. A switch above the checked messages renders

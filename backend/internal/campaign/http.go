@@ -230,6 +230,10 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 			httpapi.WriteError(w, http.StatusGatewayTimeout, string(llm.CodeTimeout), "Yanıt süresi içinde gelmedi.", attempts)
 		case llm.CodeUnavailable:
 			httpapi.WriteError(w, http.StatusServiceUnavailable, string(llm.CodeUnavailable), "Yapay zekâ hizmetine şu an ulaşılamıyor.", attempts)
+		case llm.CodeRejected:
+			// Our request is at fault (a key, a model or a setting), not the service: a retry
+			// gets the same answer, so the operator has to fix the configuration (B1).
+			httpapi.WriteError(w, http.StatusBadGateway, string(llm.CodeRejected), rejectedMessage, attempts)
 		case llm.CodeCanceled:
 			// The client went away (İptal); there is nobody to answer. The status is the one
 			// nginx logs for that case, so the access log and the metrics do not count the
@@ -260,6 +264,11 @@ func (a *API) withLimits(c Campaign) Campaign {
 // statusClientClosedRequest is the status nginx logs when the client closes the
 // connection before the answer (it is not in the HTTP standard).
 const statusClientClosedRequest = 499
+
+// rejectedMessage tells the marketer that a retry does not help when the LLM API rejects
+// our request (llm_rejected), in the user's words of 2026-12-01. It names no key or
+// model: the marketer does not know what those are.
+const rejectedMessage = "Yapay zekâ hizmeti isteği reddetti. Bu bir ayar sorunu, yeniden denemek işe yaramaz. Teknik ekibe haber verin."
 
 func (a *API) showAudience(w http.ResponseWriter, r *http.Request) {
 	p, err := a.Audience.Show(r.Context(), r.PathValue("id"))

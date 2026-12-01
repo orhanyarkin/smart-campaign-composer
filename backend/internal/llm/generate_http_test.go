@@ -359,14 +359,14 @@ func TestGeneration_LLMUnavailableReturnsControlledError(t *testing.T) {
 		}
 	})
 
-	t.Run("a rejected request is not retried", func(t *testing.T) {
-		srv := newLLMServer(t, httpErr(http.StatusUnauthorized))
+	t.Run("429 on every try", func(t *testing.T) {
+		srv := newLLMServer(t, httpErr(http.StatusTooManyRequests))
 		v := &rejectAll{}
 		h := newHTTPHarness(t, srv.URL, 2, time.Minute)
-		res, err := h.gen.Generate(context.Background(), newTask(llm.StageContent, v.validate))
-		check(t, res, err, v, llm.ReasonRequestRejected)
-		if srv.requests() != 1 {
-			t.Errorf("%d requests, want 1: a 401 is not retried", srv.requests())
+		res, err := h.gen.Generate(context.Background(), newTask(llm.StageAudience, v.validate))
+		check(t, res, err, v, llm.ReasonUnavailable)
+		if srv.requests() != 3 {
+			t.Errorf("%d requests, want the first and 2 retries", srv.requests())
 		}
 	})
 
@@ -383,4 +383,31 @@ func TestGeneration_LLMUnavailableReturnsControlledError(t *testing.T) {
 			t.Errorf("second stage: output %q, error %v", res.Output, err)
 		}
 	})
+}
+
+// Covers: FR-CNT-08, NFR-REL-05
+// A client error that a retry does not fix (a wrong key, model or setting) is not
+// "unavailable": the stage ends at once with llm_rejected, so the screen does not tell
+// the marketer to try again later (the code tour's B1).
+func TestGeneration_RejectedRequestEndsWithLLMRejectedAndIsNotRetried(t *testing.T) {
+	for _, status := range []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			srv := newLLMServer(t, httpErr(status))
+			v := &rejectAll{}
+			h := newHTTPHarness(t, srv.URL, 2, time.Minute)
+			res, err := h.gen.Generate(context.Background(), newTask(llm.StageContent, v.validate))
+			if got := llm.CodeOf(err); got != llm.CodeRejected {
+				t.Fatalf("error code = %q (%v), want %q", got, err, llm.CodeRejected)
+			}
+			if res.Output != nil || v.calls.Load() != 0 {
+				t.Errorf("output %q, %d validations; nothing may be produced", res.Output, v.calls.Load())
+			}
+			if len(res.Attempts) != 1 || res.Attempts[0].Reason != llm.ReasonRequestRejected {
+				t.Errorf("attempts = %+v, want one attempt with reason %s", res.Attempts, llm.ReasonRequestRejected)
+			}
+			if srv.requests() != 1 {
+				t.Errorf("%d requests, want 1: a %d is not retried", srv.requests(), status)
+			}
+		})
+	}
 }

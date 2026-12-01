@@ -215,8 +215,11 @@ type Action = 'retry' | 'editBrief' | 'reload'
 interface Failure {
   title: string
   body: string
-  /** The action that fixes it, and one more where it helps. */
-  primary: Action
+  /**
+   * The action that fixes it, and one more where it helps. A failure the marketer
+   * cannot fix has no primary action, only a quiet retry for after it is fixed.
+   */
+  primary?: Action
   secondary?: Action
 }
 
@@ -248,6 +251,14 @@ function failure(code: FailureCode, message: string): Failure {
         title: 'Yapay zekâ hizmetine ulaşılamadı ya da yanıt yarıda kesildi.',
         body: `${nothingSaved} Biraz sonra yeniden deneyin.`,
         primary: 'retry',
+      }
+    case 'llm_rejected':
+      // Our request is at fault, not the service: a retry gets the same answer until
+      // the configuration is fixed (the code tour's B1, the user's words).
+      return {
+        title: 'Yapay zekâ hizmeti isteği reddetti.',
+        body: `${nothingSaved} Bu bir ayar sorunu, yeniden denemek işe yaramaz. Teknik ekibe haber verin.`,
+        secondary: 'retry',
       }
     case 'broken':
       return {
@@ -520,7 +531,7 @@ const attemptsNote = computed(() => {
       </UiBanner>
       <div class="content-actions">
         <template v-if="fail">
-          <UiButton variant="primary" @click="act(fail.primary)">{{
+          <UiButton v-if="fail.primary" variant="primary" @click="act(fail.primary)">{{
             ACTION_LABELS[fail.primary]
           }}</UiButton>
           <UiButton v-if="fail.secondary" @click="act(fail.secondary)">{{
