@@ -67,8 +67,12 @@ function serve(approveAnswer: (init?: RequestInit) => Promise<Response>) {
   return fetchMock
 }
 
+// The dashboard that follows an approval has its own tests (SendDashboard.test.ts).
 async function render(requested: string[]) {
-  mounted = mount(ApprovalPanel, { props: { campaign: campaignWith(requested) } })
+  mounted = mount(ApprovalPanel, {
+    props: { campaign: campaignWith(requested) },
+    global: { stubs: { SendDashboard: true } },
+  })
   await flushPromises()
   return mounted
 }
@@ -323,7 +327,7 @@ it('ApprovalSummary asks again on audience_changed and shows both counts', async
   expect(wrapper.emitted('approveAgain')).toHaveLength(1)
 
   // Once approved, the record keeps its time and, for a channel counted again, both
-  // counts; the frozen counts themselves are in the send's lines (SendProgress, the
+  // counts; the frozen counts themselves are in the send's lines (SendDashboard, the
   // user's decision on the ux-reviewer's U2, 2026-12-01).
   await wrapper.setProps({
     mode: 'approved',

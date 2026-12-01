@@ -7,7 +7,7 @@
 //   so, and when the audience grew the marketer is asked again;
 // - approved: the time of the approval, and for a channel whose count the approval made
 //   again, both counts (it can narrow: someone left the rule or revoked consent). The
-//   frozen counts themselves are in the send's lines above it (SendProgress).
+//   frozen counts themselves are in the send's lines above it (SendDashboard).
 import { computed } from 'vue'
 import { CHANNELS, type Channel, type ChannelCounts } from '../api/campaigns'
 import UiBanner from './ui/UiBanner.vue'
@@ -58,7 +58,7 @@ function seenBefore(ch: Channel): string {
     : `Gördüğünüz: ${number.format(before)} kişi.`
 }
 
-// Approved, the counts are the send's, beside what went out (SendProgress; the user's
+// Approved, the counts are the send's, beside what went out (SendDashboard; the user's
 // decision on the ux-reviewer's U2, 2026-12-01). The record keeps its time, and both
 // counts of a channel the approval counted again (FR-APR-05).
 const recountedLines = computed(() =>

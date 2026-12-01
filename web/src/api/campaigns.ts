@@ -112,6 +112,21 @@ export interface ChannelStats {
   unknown: number
   /** SMS only: the parts of the accepted SMS, each counted on the text sent. */
   sms_sent?: number
+  /** The campaign's accepted messages a second over the last 10 s. */
+  throughput: number
+  /** The 429 answers the campaign's messages got: the provider's rate limit (FR-SND-07). */
+  rate_limited: number
+  /** When the channel's pause after a 429 ends, while it lasts (for every campaign). */
+  paused_until: string | null
+  /** Other campaigns' messages the queue takes before this campaign's next one (D-26). */
+  ahead: number
+}
+
+/** The worker's heartbeat (A-23): stale when older than 15 s or never written. */
+export interface WorkerHeartbeat {
+  last_beat_at: string | null
+  age_seconds: number | null
+  stale: boolean
 }
 
 export interface SendStats {
@@ -125,11 +140,15 @@ export interface SendStats {
   /** When a message was last accepted. */
   last_sent_at: string | null
   completed_at: string | null
+  worker: WorkerHeartbeat
 }
 
-/** How far the send of an approved campaign has come (FR-SND-09). */
-export function getStats(id: string, signal?: AbortSignal): Promise<SendStats> {
-  return call('GET', `/api/campaigns/${encodeURIComponent(id)}/stats`, { signal })
+/**
+ * The dashboard's event stream (FR-OBS-01): a `stats` event with the whole send's state
+ * on connect and on every change, until the campaign completed.
+ */
+export function statsStreamUrl(id: string): string {
+  return `/api/campaigns/${encodeURIComponent(id)}/events`
 }
 
 /**

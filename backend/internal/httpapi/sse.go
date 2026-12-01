@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/clock"
@@ -40,6 +41,24 @@ func ExtendWriteDeadline(w http.ResponseWriter, limit time.Duration) {
 
 func extendWriteDeadline(rc *http.ResponseController, limit time.Duration) {
 	_ = rc.SetWriteDeadline(clock.System{}.Now().Add(limit))
+}
+
+// Comment writes a comment line, which the browser ignores, and flushes it: it keeps an
+// idle stream open through proxies.
+func (s *SSE) Comment(text string) error {
+	if _, err := s.w.Write([]byte(": " + text + "\n\n")); err != nil {
+		return err
+	}
+	return s.rc.Flush()
+}
+
+// Retry tells the browser how long to wait before it connects again after the stream
+// ends.
+func (s *SSE) Retry(d time.Duration) error {
+	if _, err := s.w.Write([]byte("retry: " + strconv.FormatInt(d.Milliseconds(), 10) + "\n\n")); err != nil {
+		return err
+	}
+	return s.rc.Flush()
 }
 
 // Send writes one event with a JSON data line and flushes it.

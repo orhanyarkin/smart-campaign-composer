@@ -198,6 +198,8 @@ services:
       target: e2e
     environment:
       E2E_BASE_URL: http://web:8080
+      # CI sets CI=true: only then are the README images compared (A-33).
+      CI: ${CI:-}
     # Chromium needs more shared memory than Docker's 64 MB default.
     shm_size: 1gb
 

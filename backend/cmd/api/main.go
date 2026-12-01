@@ -101,6 +101,9 @@ func newHandler(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, ms [
 		Ping:        pool.Ping,
 		Migrations:  func(ctx context.Context) error { return migrate.Check(ctx, pool, ms) },
 		SeededUsers: func(ctx context.Context) (int, error) { return seed.CountUsers(ctx, pool) },
+		Worker: func(ctx context.Context) (store.Worker, error) {
+			return store.Heartbeat(ctx, pool, clk.Now(), cfg.DisplayZone)
+		},
 		LLMProvider: string(cfg.LLMProvider),
 	})
 	return httpapi.Wrap(mux, logger, m, clk), nil

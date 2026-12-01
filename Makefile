@@ -11,7 +11,7 @@ WEB := $(COMPOSE) --profile test run --rm web-dev
 # Every image compose runs outside the test profile.
 SCAN_IMAGES := scc-backend:local scc-web:local scc-db:local
 
-.PHONY: help tools-image web-image test test-go test-web test-shell lint lint-go lint-web lint-shell typecheck trace security gitleaks npm-audit govulncheck trivy test-down status e2e smoke verify eval eval-report
+.PHONY: help tools-image web-image test test-go test-web test-shell lint lint-go lint-web lint-shell typecheck trace security gitleaks npm-audit govulncheck trivy test-down status e2e screenshots smoke verify eval eval-report
 
 verify: lint typecheck test trace smoke ## Run before saying a task is done: everything CI checks
 
@@ -91,6 +91,18 @@ npm-audit: web-image ## Known vulnerabilities in the web dependencies, high and 
 e2e: ## Playwright against the running stack (start it with `docker compose up`)
 	$(COMPOSE) --profile test build --quiet e2e
 	$(COMPOSE) --profile test run --rm e2e
+
+# The README images (A-33, NFR-OPS-04): the screenshot test runs against the running
+# stack and writes every baseline anew into web/e2e/screenshots, mounted into the e2e
+# container, whether or not it changed beyond the comparison's tolerance (a change of a
+# few words can stay under it). It runs as the host user, so the files it writes are
+# the user's. CI compares on linux/amd64, so run it on such a machine (Linux, WSL, an
+# Intel Mac): the image runs as arm64 on Apple Silicon, where fonts can render apart.
+screenshots: ## Rewrite the README screenshots against the running stack (on linux/amd64)
+	$(COMPOSE) --profile test build --quiet e2e
+	$(COMPOSE) --profile test run --rm --user "$$(id -u):$$(id -g)" -e HOME=/tmp \
+	  -e UPDATE_SCREENSHOTS=1 -v "$(CURDIR)/web/e2e/screenshots:/app/e2e/screenshots" \
+	  e2e npx playwright test screenshots.spec.ts --update-snapshots=all --output /tmp/test-results
 
 # The eval (EVAL-01) calls the real Claude API, so it spends money: it needs the key in
 # the environment compose reads and YES=1, and without YES it only prints the plan and

@@ -12,6 +12,15 @@ export interface ApiStatus {
   /** Users in the database; 0 until the migrations are current and the seed has run. */
   seeded_users: number
   llm_provider: (typeof LLM_PROVIDERS)[number]
+  /** The worker's heartbeat (A-23); null until the migrations are current. */
+  worker: WorkerStatus | null
+}
+
+/** The send loop's heartbeat: stale when older than 15 s or never written. */
+export interface WorkerStatus {
+  last_beat_at: string | null
+  age_seconds: number | null
+  stale: boolean
 }
 
 export const STATUS_URL = '/api/status'
@@ -33,17 +42,37 @@ function isCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0
 }
 
-/** Strict runtime check: every field present and one of the known values. */
-export function isApiStatus(value: unknown): value is ApiStatus {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isWorker(value: unknown): value is WorkerStatus | null {
+  if (value === null) {
+    return true
+  }
+  if (!isObject(value)) {
     return false
   }
-  const body = value as Record<string, unknown>
+  const beat = value.last_beat_at
+  const age = value.age_seconds
   return (
-    isOneOf(DATABASE_STATES, body.database) &&
-    isOneOf(MIGRATION_STATES, body.migrations) &&
-    isCount(body.seeded_users) &&
-    isOneOf(LLM_PROVIDERS, body.llm_provider)
+    typeof value.stale === 'boolean' &&
+    (beat === null || (typeof beat === 'string' && !Number.isNaN(Date.parse(beat)))) &&
+    (age === null || isCount(age))
+  )
+}
+
+/** Strict runtime check: every field present and one of the known values. */
+export function isApiStatus(value: unknown): value is ApiStatus {
+  if (!isObject(value)) {
+    return false
+  }
+  return (
+    isOneOf(DATABASE_STATES, value.database) &&
+    isOneOf(MIGRATION_STATES, value.migrations) &&
+    isCount(value.seeded_users) &&
+    isOneOf(LLM_PROVIDERS, value.llm_provider) &&
+    isWorker(value.worker)
   )
 }
 

@@ -19,7 +19,20 @@ import (
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/store/pgtest"
 )
 
+// statusNow is the api's clock in the status tests.
+var statusNow = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+
+// statusOf asks for the status, and sets the heartbeat aside, so the rest compares as a
+// value; whether a heartbeat came is in the report's Worker.Stale, which
+// TestStatus_ReportsTheWorkerHeartbeat checks.
 func statusOf(t *testing.T, pool *pgxpool.Pool, ms []migrate.Migration) (int, httpapi.StatusBody) {
+	t.Helper()
+	code, body := statusAt(t, pool, ms)
+	body.Worker = nil
+	return code, body
+}
+
+func statusAt(t *testing.T, pool *pgxpool.Pool, ms []migrate.Migration) (int, httpapi.StatusBody) {
 	t.Helper()
 	var logs bytes.Buffer
 	h := testHandler(t, &logs, func(mux *http.ServeMux, logger *slog.Logger) {
@@ -27,6 +40,9 @@ func statusOf(t *testing.T, pool *pgxpool.Pool, ms []migrate.Migration) (int, ht
 			Ping:        pool.Ping,
 			Migrations:  func(ctx context.Context) error { return migrate.Check(ctx, pool, ms) },
 			SeededUsers: func(ctx context.Context) (int, error) { return seed.CountUsers(ctx, pool) },
+			Worker: func(ctx context.Context) (store.Worker, error) {
+				return store.Heartbeat(ctx, pool, statusNow, time.UTC)
+			},
 			LLMProvider: string(config.LLMMock),
 		})
 	})
@@ -86,5 +102,42 @@ func TestStatusAPI_ReportsDatabaseAndMigrationState(t *testing.T) {
 	want = httpapi.StatusBody{Database: "unavailable", Migrations: "unknown", LLMProvider: "mock"}
 	if code != http.StatusServiceUnavailable || body != want {
 		t.Errorf("with the database down: %d %+v, want 503 %+v", code, body, want)
+	}
+}
+
+// Covers: FR-OBS-01
+// The status page says whether the send loop runs: no heartbeat yet, a fresh one, and
+// one past 15 s, which does not fail the report (A-23).
+func TestStatus_ReportsTheWorkerHeartbeat(t *testing.T) {
+	ms, err := migrate.Embedded()
+	if err != nil {
+		t.Fatalf("Embedded: %v", err)
+	}
+	pool, _ := pgtest.NewEmptyDatabase(t)
+	if code, body := statusAt(t, pool, ms); code != http.StatusServiceUnavailable || body.Worker != nil {
+		t.Fatalf("before migrating: %d, worker %+v; want no heartbeat read", code, body.Worker)
+	}
+	if _, err := migrate.Apply(t.Context(), pool, ms); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	code, body := statusAt(t, pool, ms)
+	if code != http.StatusOK || body.Worker == nil || !body.Worker.Stale || body.Worker.LastBeatAt != nil {
+		t.Fatalf("no heartbeat yet: %d, worker %+v; want 200 and a stale worker that never beat", code, body.Worker)
+	}
+	for _, c := range []struct {
+		age   time.Duration
+		stale bool
+	}{{3 * time.Second, false}, {15 * time.Second, false}, {16 * time.Second, true}} {
+		if _, err := pool.Exec(t.Context(),
+			"INSERT INTO worker_heartbeat (id, beat_at) VALUES (true, $1) ON CONFLICT (id) DO UPDATE SET beat_at = $1",
+			statusNow.Add(-c.age)); err != nil {
+			t.Fatal(err)
+		}
+		code, body := statusAt(t, pool, ms)
+		w := body.Worker
+		if code != http.StatusOK || w == nil || w.Stale != c.stale || w.AgeSeconds == nil ||
+			*w.AgeSeconds != int(c.age/time.Second) || w.LastBeatAt == nil {
+			t.Errorf("heartbeat %s old: %d, worker %+v; want 200, stale %v", c.age, code, w, c.stale)
+		}
 	}
 }

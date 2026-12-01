@@ -13,7 +13,7 @@ the sample run and budget in D-09 come from slice 3 (`ai-sessions/06-eval`); D-0
 results and its acceptance come from `ai-sessions/06b-eval`. D-23 comes from the copy
 work before slice 5 (`ai-sessions/07b-marketing-copy`), which also changed D-04, D-08
 and D-19. D-24 and D-25 come from slice 5 (`ai-sessions/08-send`), which also changed
-D-05.
+D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`).
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -54,6 +54,7 @@ D-05.
 | D-23 | A recipient without a first name gets the copy without the form of address | accepted |
 | D-24 | Claim from the queue in batches, send one message per provider request | accepted |
 | D-25 | The SMS carries a sender ID of its own, not the sender's name | accepted |
+| D-26 | The send step is the live dashboard, fed by one event stream per open page | accepted |
 
 ---
 
@@ -1853,3 +1854,76 @@ D-05.
   - Registering the ID with the Turkish operators is the sending provider's work and is
     not built here (§2.2); the mock accepts any ID that passes the startup check.
 - **Spec:** FR-SND-03, A-39, A-43, §2.2, §13 "SMS sender ID".
+
+## D-26 The send step is the live dashboard, fed by one event stream per open page
+- **Status:** accepted, 2026-12-01. Slice 7 (`ai-sessions/09-dashboard`): the user
+  chose where the dashboard lives and what it shows; how it is fed and how it tells a
+  stalled send from a queued one are my proposals, which the user accepted with the
+  plan.
+- **Context:**
+  - CASE step 5: "Canlı izlenir — Dashboard gönderim durumunu gösterir". Slice 5 made
+    the "Gönderim" step show the send, asking for its state every 2 s, and left the
+    event stream, the heartbeat and the 429s to this slice.
+  - After approval the marketer is already on the "Gönderim" step, which shows the
+    send's counts per channel.
+  - Slice 5 calls a send "Bekliyor" when nothing went out for a minute. The queue takes
+    each channel's due messages oldest first (FR-SND-01), across campaigns, so a
+    campaign approved behind a large one waits with nothing wrong, and the screen
+    called it stalled (noted in `08-send`).
+- **Options considered:**
+  - Where the dashboard lives:
+    1. The "Gönderim" step itself, titled "Gönderim panosu" so that the screen says it
+       is the dashboard. **(chosen by the user)**
+    2. A page of its own per campaign, with the step keeping a summary. The same
+       numbers would be on two screens, one click apart.
+    3. One dashboard of every campaign, beside the step. Nothing in CASE asks to
+       compare campaigns, and the single worker's state shows on every campaign anyway.
+  - How it is fed:
+    1. SSE from the api, each open stream reading the state from the database once a
+       second (A-22). **(chosen)**
+    2. The worker notifies through Postgres `LISTEN/NOTIFY`, and the api fans out. It
+       sends fewer reads, but at 100 messages a second per channel a notification per
+       change is more traffic than a read per second, and it needs a coalescing layer
+       and a listener connection that must survive restarts.
+    3. WebSocket. Nothing goes from the page to the server, so it adds a protocol and
+       nginx settings for nothing.
+    4. Keep asking every 2 s (slice 5). Updates come up to 2 s late, and every page
+       pays for a request per ask.
+  - How a stalled send is told from a queued one:
+    1. The worker's heartbeat, plus the count of other campaigns' messages that the
+       queue takes before this campaign's next one, per channel. **(chosen)**
+    2. The heartbeat alone. A worker busy with another campaign and a worker that gets
+       nothing out signal alike.
+    3. The one-minute timer alone (slice 5). It calls a queued campaign stalled.
+- **Decision:**
+  - `GET /api/campaigns/{id}/events` sends the state that `GET .../stats` gives: on
+    connect, then whenever it changed, apart from the server's time. A comment every
+    15 s keeps an idle connection open. The stream ends after the completed state,
+    and the page does not connect again; it also ends after 10 minutes, and the
+    browser connects again and gets the full state.
+  - The state carries, per channel, the messages ahead from other campaigns, the
+    throughput over the last 10 s, the 429 answers this campaign's messages got, and
+    the channel's pause; and the worker's last heartbeat, stale after 15 s.
+  - The status word follows the first match: a stale heartbeat ("Durdu", with a
+    banner), the campaign's own messages going out ("Gönderiliyor"; a channel that
+    waits behind others says so on its line), messages ahead and none going out
+    ("Sırada", in the info tone), none out for a minute ("Bekliyor", with the cause the
+    numbers show). A pause shows on its channel's line only.
+  - The dashboard counts 429 answers, not pauses: a channel's 64 calls in flight can
+    get several 429s for one pause, and only the answers are kept per campaign
+    (`deliveries.rate_limited`); the pause is per channel, for every campaign
+    (`channel_state`).
+- **Why:**
+  - One screen holds the send from approval to the end, and its title tells the
+    marketer it is the dashboard.
+  - A read per second per open page is cheap at the handful of marketers this serves,
+    and it needs nothing beyond the database the send already writes.
+  - The marketer gets the cause of a wait, not only that it waits.
+- **Cost:**
+  - Each open page costs a few queries a second, and the count of messages ahead
+    grows with the queue in front. At hundreds of open pages, or a queue of millions,
+    one reader per campaign would fan out to its pages, and the count would stop at a
+    cap.
+  - The heartbeat says the send loop runs, not that every part of it works; a loop
+    that runs but cannot reach the provider shows as "Bekliyor" with its retries.
+- **Spec:** FR-OBS-01, FR-SND-07, FR-SND-09, A-22, A-23, §4.1 steps 6 and 7.

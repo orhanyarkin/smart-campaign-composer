@@ -54,6 +54,10 @@ func TestAPIProcess_ServesHealthReadinessMetricsAndStatus(t *testing.T) {
 		if path == "/metrics" && !strings.Contains(rec.Body.String(), `route="GET /api/status"`) {
 			t.Errorf("/metrics does not count the earlier /api/status request")
 		}
+		// The api serves the LLM series (FR-OBS-02).
+		if path == "/metrics" && !strings.Contains(rec.Body.String(), "# TYPE scc_llm_attempts_total ") {
+			t.Errorf("/metrics does not serve the LLM series")
+		}
 	}
 	if !strings.Contains(logs.String(), `"service":"api"`) {
 		t.Errorf("access log lines do not name the service: %s", logs.String())

@@ -12,6 +12,7 @@ const SAMPLE_SENTENCE =
 interface SendStats {
   status: string
   channels: {
+    channel: 'sms' | 'email'
     frozen: number
     accepted: number
     failed: number
@@ -19,6 +20,25 @@ interface SendStats {
     skipped_no_consent: number
     unknown: number
   }[]
+}
+
+const fmt = (n: number) => new Intl.NumberFormat('tr-TR').format(n)
+
+/**
+ * The number of one count of a channel in the dashboard's table: the row named label, the
+ * column of the channel (column 0 is SMS, 1 e-mail, when both are approved).
+ */
+function figure(page: Page, column: number, label: string): Locator {
+  return (
+    page
+      .getByRole('table', { name: 'Kanal başına gönderim sayıları' })
+      .locator('tbody tr', {
+        has: page.getByRole('rowheader', { name: label, exact: true }),
+      })
+      // Each column has a number cell and a unit cell.
+      .locator('td.ui-count-number')
+      .nth(column)
+  )
 }
 
 async function expectSampleAudience(page: Page) {
@@ -109,25 +129,36 @@ test('marketer runs sample brief to completed dashboard', async ({ page }) => {
     ),
   ).toBeVisible()
   await page.getByRole('button', { name: 'Onayla', exact: true }).click()
-  // The approval is done; the send is the step now.
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gönderim')
+  // The approval is done; the send's dashboard is the step now (FR-OBS-01).
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gönderim panosu')
   await expect(page.getByText('Onaylandı', { exact: true })).toBeVisible()
   // "Onayla" was at the bottom of the page: the new step shows from its top, its title
-  // focused, so what says it worked is in view (ui-taste).
+  // focused, so what says it worked is in view (ui-taste): the dashboard's first lines,
+  // the send queued or going; the approval record sits below the dashboard.
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
-  await expect(page.getByText('Onaylandı', { exact: true })).toBeInViewport()
+  await expect(page.locator('.send-board-status')).toBeInViewport()
   // The SMS now carries the campaign's own short link.
   await expect(sms).toContainText(/\/r\/[0-9A-Za-z]{8}/)
 
   // Send (slice 5): the worker sends to the mock provider, which fails, answers late and
-  // says 429 now and then; the page follows the send until every message has ended, and
-  // says how many SMS went out, each counted as it was sent.
+  // says 429 now and then; the dashboard follows the send's event stream through nginx
+  // until every message has ended (slice 7), and says how many SMS went out, each
+  // counted as it was sent.
+  await expect(page.getByText('Gönderiliyor', { exact: true })).toBeVisible({ timeout: 90_000 })
   await expect(page.getByText('Tamamlandı', { exact: true })).toBeVisible({ timeout: 90_000 })
+  // The result is announced to screen readers too, within 5 s (NFR-A11Y-01). Waiting for
+  // it first means the hidden live region always holds the same sentences as the visible
+  // lines below, whatever the timing (in CI it sometimes did, locally it had not yet).
+  await expect(page.locator('.visually-hidden[aria-live="polite"]')).toContainText(
+    'SMS: onaylanan 246 kişi',
+    { timeout: 6_000 },
+  )
   // Per channel, one line: the approved people, how many got it (with the SMS that went
-  // out) and how many did not.
-  await expect(page.getByText(/^SMS: onaylanan 246 kişi.* gönderil(di|medi).*\.$/)).toBeVisible()
+  // out) and how many did not. Looked for in the visible state block, not the live region.
+  const state = page.locator('.send-board-state')
+  await expect(state.getByText(/^SMS: onaylanan 246 kişi.* gönderil(di|medi).*\.$/)).toBeVisible()
   await expect(
-    page.getByText(/^E-posta: onaylanan 286 kişi.* gönderil(di|medi).*\.$/),
+    state.getByText(/^E-posta: onaylanan 286 kişi.* gönderil(di|medi).*\.$/),
   ).toBeVisible()
   // Every message ended: the ones that went out and the ones that did not add up to the
   // frozen audience (FR-SND-09).
@@ -138,11 +169,20 @@ test('marketer runs sample brief to completed dashboard', async ({ page }) => {
     expect(c.accepted + c.failed + c.failed_validation + c.skipped_no_consent + c.unknown).toBe(
       c.frozen,
     )
+    // The dashboard's counts per channel are the send's (FR-OBS-01).
+    const col = c.channel === 'sms' ? 0 : 1
+    await expect(figure(page, col, 'Onaylanan')).toHaveText(fmt(c.frozen))
+    await expect(figure(page, col, 'Gönderildi')).toHaveText(fmt(c.accepted))
+    await expect(figure(page, col, 'Gönderilecek')).toHaveText('0')
+    await expect(figure(page, col, 'Gönderilmedi')).toHaveText(
+      fmt(c.failed + c.failed_validation + c.skipped_no_consent),
+    )
+    await expect(figure(page, col, 'Sonucu bilinmiyor')).toHaveText(fmt(c.unknown))
   }
 
   // After a reload the send is what the page opens on, and nothing can be edited.
   await page.reload()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gönderim')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gönderim panosu')
   await expect(page.getByText('Tamamlandı', { exact: true })).toBeVisible()
   await expect(page.getByText('Onaylandı', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Düzenle' })).toHaveCount(0)
@@ -195,7 +235,7 @@ test('brief stays in view beside the content', async ({ page }) => {
 
 // Presses Tab until target has the focus, so the test follows the real tab order.
 async function tabTo(page: Page, target: Locator) {
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 40; i++) {
     try {
       await expect(target).toBeFocused({ timeout: 100 })
       return
@@ -206,9 +246,12 @@ async function tabTo(page: Page, target: Locator) {
   throw new Error('the control was not reachable with Tab')
 }
 
-// The brief, audience and content steps with the keyboard alone (NFR-A11Y-01).
+// Every step with the keyboard alone, from the brief to the completed dashboard and its
+// next action (NFR-A11Y-01).
 // Covers: NFR-A11Y-01
 test('marketer completes sample brief with keyboard only', async ({ page }) => {
+  // The send of 532 messages, as in the happy path above.
+  test.setTimeout(120_000)
   await page.goto('/')
   await tabTo(page, page.getByLabel("Kampanya brief'i"))
   await page.keyboard.type(SAMPLE_BRIEF)
@@ -225,4 +268,17 @@ test('marketer completes sample brief with keyboard only', async ({ page }) => {
   await tabTo(page, page.getByRole('button', { name: 'Mesajları üret' }))
   await page.keyboard.press('Enter')
   await expectSampleContent(page)
+
+  // Approval and the send: the dashboard follows to the end, and its next action is
+  // reached with Tab too.
+  await tabTo(page, page.getByRole('button', { name: 'Onaya geç' }))
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Onay')
+  await tabTo(page, page.getByRole('button', { name: 'Onayla', exact: true }))
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gönderim panosu')
+  await expect(page.getByText('Tamamlandı', { exact: true })).toBeVisible({ timeout: 90_000 })
+  await tabTo(page, page.getByRole('link', { name: 'Yeni kampanya başlat' }))
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Yeni kampanya')
 })

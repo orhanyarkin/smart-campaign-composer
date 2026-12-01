@@ -26,7 +26,7 @@ const icon = computed(() => TONE_ICONS[tone])
 
 <template>
   <span class="ui-status t-sm" :class="`ui-status--${tone}`">
-    <UiIcon v-if="icon" :name="icon" />
+    <span v-if="icon" class="ui-status-icon"><UiIcon :name="icon" /></span>
     <span><slot /></span>
   </span>
 </template>
@@ -40,9 +40,14 @@ const icon = computed(() => TONE_ICONS[tone])
   transition: color var(--dur-base) var(--ease-in-out);
 }
 
-/* The icon is centred on the line and takes no part in the baseline. */
-.ui-status > :deep(.ui-icon) {
-  align-self: center;
+/* The icon is centred on the first line of the words, also when they wrap (the
+   ux-reviewer's U13, 09-dashboard): its box is one line high, sits at the top, and takes
+   no part in the baseline. */
+.ui-status-icon {
+  align-items: center;
+  align-self: flex-start;
+  display: flex;
+  height: calc(var(--font-size-sm) * var(--line-height-body));
 }
 
 .ui-status--info {

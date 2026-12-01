@@ -177,7 +177,7 @@ const title = computed(() => {
   }
   // Once approved the approval is done and the send is next (the reviewer's U8); the
   // page shows the queued campaign under that step.
-  return isApproved(campaign.value) ? 'Gönderim' : STEP_TITLES[step.value]
+  return isApproved(campaign.value) ? 'Gönderim panosu' : STEP_TITLES[step.value]
 })
 
 // What saving an edited brief deletes, said before the button (ui-taste "Writing for

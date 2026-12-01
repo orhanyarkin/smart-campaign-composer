@@ -500,16 +500,34 @@ order the work is done, what each slice closes, and when a slice counts as done.
   built with the send path, and S5 closes this slice's IDs. There is no session
   `09-failures`; the later sessions moved up by one.
 
-### S7 Live dashboard (`09-dashboard`)
+### S7 Live dashboard (`09-dashboard`, branch `s7-dashboard`)
+- **The user's decisions at the start of `09-dashboard`** (2026-12-01):
+  - 1A: the "Gönderim" step is the dashboard, with no page of its own, and its title
+    says so ("Gönderim panosu"), since CASE says the dashboard shows the send (D-26).
+  - 2A: per channel four tiles: sent (with the SMS that went out), waiting (with the
+    retries), not sent (each kind apart below it) and outcome unknown. The throughput
+    and the 429s go on a quieter line below; the slice 5 outcome line per channel stays
+    on top once the send completes.
+  - 3A: the dashboard's screenshot comes from a completed state recorded from a real
+    run, and the README caption says so (A-33).
+  - 4A: the slice closes all five IDs; CASE asks for the metrics and the health
+    endpoints too.
+  - 5: the status page shows the worker's heartbeat (the S5 ux-reviewer's U23).
+  - With the plan: a stalled send is told from one queued behind other campaigns by
+    the heartbeat and the count of messages ahead in the queue (D-26).
 - **Builds:**
   - The SSE events endpoint: a snapshot on connect, then updates within 1 s. It
     replaces the campaign view's polling (S5).
   - Per-channel stats, including retrying, throughput, the 429 count, the pause state
-    (FR-SND-07's dashboard part, moved here in `08-send`) and the SMS that went out.
-  - The worker heartbeat, and a banner when it is stale.
+    (FR-SND-07's dashboard part, moved here in `08-send`), the messages ahead from
+    other campaigns, and the SMS that went out.
+  - The worker heartbeat (migration 0009), a banner when it is stale, and a line on the
+    status page.
   - The full metrics series, with the label test.
-  - The dashboard view, built from the shared tiles, with a throttled live region.
-  - The full e2e test, plus a keyboard-only run.
+  - The "Gönderim" step as the dashboard, built from the shared tiles, with a
+    throttled live region.
+  - The full e2e test, plus a keyboard-only run to the completed dashboard, and the API
+    happy path in the smoke run.
   - Screenshot baselines in the light theme only (A-33), and `make screenshots`.
 - **Closes:** FR-OBS-01, FR-OBS-02, NFR-OPS-04, TOOL-05, NFR-A11Y-01.
 - **Done when:**
