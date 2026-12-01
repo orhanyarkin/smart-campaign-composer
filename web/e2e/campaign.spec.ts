@@ -32,13 +32,12 @@ function figure(page: Page, column: number, label: string): Locator {
   return (
     page
       .getByRole('table', { name: 'Kanal başına gönderim sayıları' })
-      // A row's header is its label, then its note, if any.
       .locator('tbody tr', {
-        has: page.getByRole('rowheader', { name: new RegExp(`^${label}(\\s|$)`) }),
+        has: page.getByRole('rowheader', { name: label, exact: true }),
       })
-      .locator('td')
+      // Each column has a number cell and a unit cell.
+      .locator('td.ui-count-number')
       .nth(column)
-      .locator('.ui-count-number')
   )
 }
 

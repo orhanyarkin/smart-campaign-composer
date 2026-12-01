@@ -5,10 +5,16 @@
 // channel sit side by side"). The caller keeps every row present at zero, so rows do not
 // jump while the numbers change.
 //
+// Every number has a cell of the same width and its unit a cell of its own, so numbers
+// line up whatever their unit ("SMS" or "kişi") and a column does not move when a number
+// grows (the ux-reviewer's N1, `09-dashboard`). The table is as wide as its labels and
+// numbers, not the page, so one subject's numbers stay near their labels (U12).
+//
 // A `quiet` row qualifies the main row above it (the kinds of "not sent"): indented, at
 // regular weight, with no hairline between it and its main row, so the group reads as
-// one. A row's note is a muted line under its label. An empty cell (null) is a count the
-// column does not have, such as the SMS that went out in the email column.
+// one. A row's note is a muted line right under it, across the whole row, so it does not
+// widen the label column. An empty cell (null) is a count the column does not have, such
+// as the SMS that went out in the email column.
 export interface CountColumn {
   key: string
   title: string
@@ -41,35 +47,40 @@ const { caption, columns, rows } = defineProps<{
     <thead>
       <tr>
         <td class="ui-count-corner" />
-        <th v-for="c in columns" :key="c.key" scope="col" class="ui-count-head">
+        <th v-for="c in columns" :key="c.key" scope="col" colspan="2" class="ui-count-head">
           {{ c.title }}
         </th>
       </tr>
     </thead>
     <tbody>
-      <tr v-for="r in rows" :key="r.key" :class="{ 'ui-count-quiet': r.quiet }">
-        <th scope="row" class="ui-count-row-head">
-          <div class="ui-count-name">
-            <span class="ui-count-label">{{ r.label }}</span>
-            <span v-if="r.note" class="t-sm t-muted">{{ r.note }}</span>
-          </div>
-        </th>
-        <td v-for="(cell, i) in r.cells" :key="columns[i]?.key ?? i" class="ui-count-cell">
-          <span v-if="cell !== null" class="ui-count-value">
-            <span class="ui-count-number t-num">{{ cell }}</span>
-            <span class="t-sm t-muted">{{ r.unit }}</span>
-          </span>
-        </td>
-      </tr>
+      <template v-for="r in rows" :key="r.key">
+        <tr
+          class="ui-count-row"
+          :class="{ 'ui-count-quiet': r.quiet, 'ui-count-noted': r.note }"
+          :data-row="r.key"
+        >
+          <th scope="row" class="ui-count-label">{{ r.label }}</th>
+          <template v-for="(cell, i) in r.cells" :key="columns[i]?.key ?? i">
+            <td class="ui-count-number t-num">{{ cell ?? '' }}</td>
+            <td class="ui-count-unit t-sm t-muted">{{ cell === null ? '' : r.unit }}</td>
+          </template>
+        </tr>
+        <tr v-if="r.note" class="ui-count-note" :data-note-of="r.key">
+          <td :colspan="1 + 2 * columns.length">
+            <span class="ui-count-note-text t-sm t-muted">{{ r.note }}</span>
+          </td>
+        </tr>
+      </template>
     </tbody>
   </table>
 </template>
 
 <style scoped>
+/* As wide as its content: a grid parent would stretch it to the column otherwise. */
 .ui-count-table {
   border-collapse: collapse;
-  max-width: var(--measure);
-  width: 100%;
+  justify-self: start;
+  max-width: 100%;
 }
 
 .ui-count-head {
@@ -79,65 +90,80 @@ const { caption, columns, rows } = defineProps<{
   white-space: nowrap;
 }
 
-.ui-count-row-head {
-  font-weight: var(--font-weight-regular);
+.ui-count-label {
+  font-weight: var(--font-weight-medium);
   padding: var(--space-3) 0;
   text-align: left;
   vertical-align: baseline;
-}
-
-.ui-count-name {
-  display: grid;
-  gap: var(--space-1);
-}
-
-.ui-count-label {
-  font-weight: var(--font-weight-medium);
-}
-
-.ui-count-cell {
-  padding: var(--space-3) 0 var(--space-3) var(--space-6);
-  text-align: right;
-  vertical-align: baseline;
-  white-space: nowrap;
-}
-
-/* A number and its unit, apart as in UiFigure. */
-.ui-count-value {
-  align-items: baseline;
-  display: inline-flex;
-  gap: var(--space-2);
 }
 
 .ui-count-number {
   font-size: var(--font-size-figure);
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-tight);
+  min-width: var(--count-width);
+  padding: var(--space-3) 0 var(--space-3) var(--space-6);
+  text-align: right;
+  vertical-align: baseline;
+  white-space: nowrap;
+  width: var(--count-width);
 }
 
-/* A main row starts a group with a hairline; its quiet rows stay inside the group. */
-tbody tr:not(.ui-count-quiet) {
+.ui-count-unit {
+  padding: var(--space-3) 0 var(--space-3) var(--space-2);
+  text-align: left;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+
+/* A main row starts a group with a hairline; its quiet rows and notes stay inside it. */
+.ui-count-row:not(.ui-count-quiet) {
   border-top: var(--border-width) solid var(--border);
 }
 
-tbody tr:last-child {
+tbody > tr:last-child {
   border-bottom: var(--border-width) solid var(--border);
 }
 
-.ui-count-quiet .ui-count-row-head {
-  padding: 0 0 var(--space-3) var(--space-4);
+/* A row with a note keeps its bottom space for the note's line. */
+.ui-count-noted > * {
+  padding-bottom: var(--space-1);
 }
 
 .ui-count-quiet .ui-count-label {
   font-weight: var(--font-weight-regular);
+  padding-left: var(--space-4);
 }
 
-.ui-count-quiet .ui-count-cell {
+.ui-count-quiet > * {
   padding-top: 0;
 }
 
 .ui-count-quiet .ui-count-number {
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-regular);
+}
+
+.ui-count-note > td {
+  padding: 0 0 var(--space-3);
+}
+
+/* The note takes the table's width and wraps inside it; it never widens the table. */
+.ui-count-note-text {
+  display: block;
+  min-width: 100%;
+  width: 0;
+}
+
+.ui-count-quiet + .ui-count-note > td {
+  padding-left: var(--space-4);
+}
+
+/* On a phone the columns sit closer, so two channels fit beside their labels. */
+@media (max-width: 40rem) {
+  .ui-count-head,
+  .ui-count-number {
+    padding-left: var(--space-3);
+  }
 }
 </style>

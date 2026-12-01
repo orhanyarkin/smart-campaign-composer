@@ -107,17 +107,16 @@ function render(channels: ('sms' | 'email')[] = ['sms', 'email']) {
 /** The status word, which is announced as it changes. */
 const statusWord = (w: VueWrapper) => w.get('.send-board-status [aria-live="polite"]').text()
 /** The count table's rows: each label, its note, and its numbers, a column per channel. */
-const rows = (w: VueWrapper) =>
-  w.findAll('.ui-count-table tbody tr').map((r) => {
-    const note = r.find('.ui-count-name .t-sm')
-    return {
-      label: r.get('.ui-count-label').text(),
-      note: note.exists() ? note.text() : '',
-      cells: r
-        .findAll('td')
-        .map((c) => (c.find('.ui-count-number').exists() ? c.get('.ui-count-number').text() : '')),
-    }
-  })
+const rows = (w: VueWrapper) => {
+  const notes = new Map(
+    w.findAll('tr.ui-count-note').map((n) => [n.attributes('data-note-of'), n.text()]),
+  )
+  return w.findAll('tr.ui-count-row').map((r) => ({
+    label: r.get('.ui-count-label').text(),
+    note: notes.get(r.attributes('data-row')) ?? '',
+    cells: r.findAll('td.ui-count-number').map((c) => c.text()),
+  }))
+}
 /** One row of the count table, by its label. */
 const row = (w: VueWrapper, label: string) => rows(w).find((r) => r.label === label)
 /** The table's column heads, the channels in order. */
@@ -477,11 +476,17 @@ it('Dashboard shows a banner when the worker heartbeat is stale', async () => {
   expect(banner.text()).toContain('Gönderim servisinden haber alınamıyor.')
   expect(banner.text()).toContain('Sırada bekleyen mesajlar kaybolmaz')
   // The one thing to do (round 1's U3).
-  expect(banner.text()).toContain('Birkaç dakika içinde düzelmezse teknik ekibe haber verin.')
+  expect(banner.text()).toContain('İki dakika içinde düzelmezse teknik ekibe haber verin.')
   expect(statusWord(wrapper)).toBe('Durdu')
   // How long it has been silent, beside the word, once.
   expect(wrapper.get('.send-board-status').text()).toContain("45 sn'dir")
   expect(wrapper.text()).not.toContain('sinyal')
+  // Past two minutes of silence the banner asks outright (round 2's N3).
+  await vi.advanceTimersByTimeAsync(80_000)
+  expect(wrapper.get('.send-board-status').text()).toContain("2 dk 5 sn'dir")
+  expect(wrapper.get('.ui-banner').text()).toContain(
+    'kendiliğinden güncellenir. Teknik ekibe haber verin.',
+  )
 
   await send(
     stats({
@@ -611,6 +616,33 @@ it('Dashboard shows the throughput, the 429s and a pause per channel', async () 
     'SMS: saniyede 98 kişiye gönderiliyor (son 10 saniye); sağlayıcının hız sınırına 3 kez takıldı.',
   )
   expect(wrapper.text()).not.toContain('kısa bir ara veriliyor')
+
+  // A long pause that holds the send: said once, in the sentence, with how long it still
+  // lasts, without a subject (round 2's N2).
+  await send(
+    stats({
+      status: 'sending',
+      last_sent_at: '2026-12-01T10:57:00+03:00',
+      channels: [
+        channel({
+          channel: 'sms',
+          frozen: 246,
+          queued: 46,
+          accepted: 200,
+          sms_sent: 200,
+          rate_limited: 21,
+          paused_until: '2026-12-01T10:59:44+03:00',
+        }),
+        channel({ channel: 'email', frozen: 286, accepted: 286 }),
+      ],
+    }),
+  )
+  expect(wrapper.find('.ui-status--warning').text()).toBe('Bekliyor')
+  expect(wrapper.text()).toContain(
+    'Sağlayıcı yavaşlama istedi; SMS gönderimi yaklaşık 1 dk 30 sn sonra sürer.',
+  )
+  expect(wrapper.text()).toContain('SMS: sağlayıcının hız sınırına 21 kez takıldı.')
+  expect(wrapper.text()).not.toContain('kısa bir ara')
 })
 
 // Covers: NFR-A11Y-01

@@ -120,6 +120,8 @@ const tried = computed(
 const moving = computed(() => channels.value.some((c) => c.sending > 0 || c.throughput > 0))
 /** The channels that wait behind other campaigns' messages. */
 const behind = computed(() => channels.value.filter((c) => waitingOf(c) > 0 && c.ahead > 0))
+/** The channels that wait while a 429 pause lasts. */
+const pausedWaiting = computed(() => channels.value.filter((c) => waitingOf(c) > 0 && pausedNow(c)))
 
 /** How long a send may go without a message out before the screen calls it stalled. */
 const STALL_SECONDS = 60
@@ -231,8 +233,12 @@ const waitReason = computed(() => {
   if (phase.value !== 'stalled') {
     return ''
   }
-  if (channels.value.some((c) => waitingOf(c) > 0 && pausedNow(c))) {
-    return 'Sağlayıcı yavaşlamamızı istedi; gönderim kısa bir aradan sonra sürer. Sırada bekleyen mesajlar kaybolmaz.'
+  const paused = pausedWaiting.value
+  if (paused.length > 0) {
+    // The pause said once, here, with how long it still lasts (round 2's N2).
+    const names = paused.map((c, i) => channelName(c.channel, i === 0)).join(' ve ')
+    const left = Math.max(...paused.map((c) => Math.ceil(secondsUntil(c.paused_until ?? ''))))
+    return `Sağlayıcı yavaşlama istedi; ${names} gönderimi yaklaşık ${formatElapsed(left)} sonra sürer. Sırada bekleyen mesajlar kaybolmaz.`
   }
   if (sum((c) => c.retrying) > 0) {
     return 'Sağlayıcı mesajları kabul etmiyor; yeniden deneniyor. Sırada bekleyen mesajlar kaybolmaz.'
@@ -248,6 +254,21 @@ const stoppedTitle = computed(() =>
     ? 'Gönderim servisinden haber alınamıyor.'
     : 'Gönderim servisi çalışmıyor.',
 )
+
+/**
+ * How long a silence may last before the banner asks outright for the technical team: a
+ * restart of the database or of the worker ends within it; the worker does not restart
+ * by itself after that (round 2's N3).
+ */
+const ASK_AFTER_SECONDS = 120
+
+/** What the marketer does about a stopped worker, as the silence goes on. */
+const stoppedAction = computed(() => {
+  const at = stats.value?.worker.last_beat_at
+  return at && secondsSince(at) < ASK_AFTER_SECONDS
+    ? 'İki dakika içinde düzelmezse teknik ekibe haber verin.'
+    : 'Teknik ekibe haber verin.'
+})
 
 /**
  * One line per channel: the approved people, how many got it (and the SMS that went
@@ -390,7 +411,10 @@ const channelLines = computed(() => {
   return channels.value.flatMap((c) => {
     const said: string[] = []
     if (live && pausedNow(c)) {
-      said.push('şu an kısa bir ara veriliyor')
+      // A stalled send says its pause once, in the sentence above (round 2's N2).
+      if (phase.value !== 'stalled') {
+        said.push('şu an kısa bir ara veriliyor')
+      }
     } else if (live && c.throughput >= 1) {
       said.push(`saniyede ${n(Math.round(c.throughput))} kişiye gönderiliyor (son 10 saniye)`)
     } else if (live && c.throughput > 0) {
@@ -468,7 +492,7 @@ function pieces(line: string): { text: string; keep: boolean }[] {
     <!-- Loading keeps the shape of what comes: the state's lines, then the table. -->
     <template v-if="stats === null && !unreachable">
       <UiSkeleton label="Gönderim durumu yükleniyor" :lines="3" />
-      <UiSkeleton :lines="7" />
+      <UiSkeleton :lines="12" />
     </template>
 
     <div v-else-if="stats === null" class="send-board-state">
@@ -493,8 +517,7 @@ function pieces(line: string): { text: string; keep: boolean }[] {
       <UiBanner v-if="phase === 'stopped' && !unreachable" tone="warning" :title="stoppedTitle">
         <p>
           Sırada bekleyen mesajlar kaybolmaz; servis yeniden çalışınca gönderim kaldığı yerden sürer
-          ve bu pano kendiliğinden güncellenir. Birkaç dakika içinde düzelmezse teknik ekibe haber
-          verin.
+          ve bu pano kendiliğinden güncellenir. {{ stoppedAction }}
         </p>
       </UiBanner>
 

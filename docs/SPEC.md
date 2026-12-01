@@ -1499,8 +1499,9 @@ attempts.**
     while the state is live.
   - A channel that sent nothing yet says why in the sentence above the table when it
     waits behind other campaigns, never "0 kişiye gönderildi" (U1). A stopped worker's
-    banner says the one thing to do: tell the technical team if it does not recover in
-    a few minutes; the worker does not restart by itself (U3).
+    banner says the one thing to do: tell the technical team if it does not recover
+    within two minutes, and from two minutes of silence on, outright; the worker does
+    not restart by itself (U3, N3).
   - `GET /api/campaigns/{id}/events` sends the full state on connect, then each change
     within 1 s (A-22). It ends after the completed state, and the page does not ask
     again. A reconnect gets the full state again. `GET .../stats` gives the same state
@@ -1522,9 +1523,11 @@ attempts.**
        them), or the channel is paused (the provider asked to slow down).
   - The 429s are said in the marketer's words, as the provider's rate limit ("hız
     sınırı"), never as a status code.
-  - A pause shows on its channel's line only. At the default 1% 429 with Retry-After
-    1 s (A-21) a channel pauses for a moment about once a second, which must not make
-    the status word flicker.
+  - A pause never changes the status word: at the default 1% 429 with Retry-After 1 s
+    (A-21) a channel pauses for a moment about once a second, which must not make it
+    flicker. A momentary pause shows on its channel's line; a pause that holds a
+    stalled send is said once, in the sentence, with how long it still lasts (the
+    ux-reviewer's N2).
   - The status page shows the heartbeat too: whether the send service runs, and when
     it last signalled (the S5 ux-reviewer's U23, the user's decision, 2026-12-01).
 - Tests: `TestDashboardStream_SendsSnapshotOnConnectThenUpdates`,
