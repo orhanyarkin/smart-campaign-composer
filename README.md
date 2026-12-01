@@ -427,7 +427,12 @@ under WSL2 with Docker 29.9.3.
 accepted message delivered exactly once and none of the 28 failed ones delivered;
 `docker compose stop worker` exits 0 after it logs "stopped". The sample campaign (246
 SMS and 286 emails) with the default mock profile completed in about 10 s on an empty
-queue.
+queue. In slice 8, on a clean clone with no `.env`, the four sample campaigns that
+`make e2e` sent one after another ended 7.7 to 10.2 s after their approval, each with
+526 messages accepted and 6 failed, as the mock's default failures make them. There, a
+second worker started with `docker compose run worker` stood by and took the lock when
+the first was stopped; the first, started again, stood by in turn and took the lock
+back once the second stopped.
 
 **The eval** (D-09, `eval/results/ledger.md`): 11 runs, $5.19 computed from usage. The
 Console bill matched the first six, the model choice, at $2.98; the five later runs of
@@ -595,6 +600,7 @@ The commands run from the repository's root. The ports are those of
 | A second worker was started | `docker compose logs worker` shows "another worker holds the send lock; standing by" | Nothing: it takes over when the first stops |
 | "Yapay zekâ hizmeti isteği reddetti" (`llm_rejected`) | `docker compose logs --tail 50 api` | The key, the model or a setting in `.env` is wrong; fix it and run `docker compose up -d api`, which starts the api again with it |
 | "Yapay zekâ hizmetine ulaşılamadı" (`llm_unavailable`) | `make status` shows which LLM is active, and `docker compose logs --tail 50 api` the failed calls | Try again later: the Claude API was unreachable, overloaded or rate-limited after the SDK's own retries |
+| `make trivy` (or `make security`) fails on a HIGH in the web or db image whose fixed version it names | The image's `apk upgrade` layer came from Docker's build cache, made before the fix was published; CI builds without that cache. Seen on 2026-12-01, with an OpenSSL fix out the same day | `docker compose build --no-cache web db`, then run the scan again |
 | Start again with fresh data | | `docker compose down -v`, then `docker compose up`; this deletes the local database |
 
 ## AI tooling

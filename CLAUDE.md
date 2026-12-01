@@ -119,8 +119,8 @@ Everything runs in containers; `make help` lists the targets.
     error envelope, handlers), `internal/store` (pgx pool), `internal/store/migrate`
     (runner and `sql/`), `internal/store/pgtest` (per-test databases).
   - The send path: `internal/queue` (the Postgres queue: batch claim, lease token),
-    `internal/sender` (the worker's loop: rate limiter, render and consent at send,
-    retry and 429 pause), `internal/provider` (the request of one message and its HTTP
+    `internal/sender` (the worker's loop: the send lock that lets one worker send at a
+    time, rate limiter, render and consent at send, retry and 429 pause), `internal/provider` (the request of one message and its HTTP
     adapter), `internal/mockprovider` (the mock provider and its failure profile),
     `internal/sendtest` (approved campaigns for the send tests).
   - `.golangci.yml`: gosec and the forbidigo rules.
