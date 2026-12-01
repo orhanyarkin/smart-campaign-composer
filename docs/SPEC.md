@@ -88,7 +88,7 @@ disagree, fix one of them in the same change.
 | Frequency capping | Suggestion S-04. A new campaign is a new send: people who got an earlier campaign get the new one too, and the screen does not warn (the user's decision, 2026-12-01) |
 | Multi-tenancy, UI localisation | Single tenant, Turkish UI |
 | Data retention and KVKK deletion flows | Not part of the case |
-| Bonuses B-1..B-4 | Start only after the core is done (§10) |
+| Bonuses B-1..B-4 | Start only after the core is done (§10). B-1..B-3 are three of the CASE's four bonuses (its fourth, the CI pipeline, is core: DEL-07); B-4 is the user's own idea |
 | Turkish grammar and fluency of the copy | No rule checks them, and the eval measures only the rules: a case suffix the verb does not take passes every check. The marketer reads every message before approving it, and that is where it is caught (D-09, the user's decision 2026-12-01). An LLM judge for the eval is B-4 |
 
 ### 2.3 Unfinished work
@@ -2561,6 +2561,10 @@ is verified.
 ## 10. Bonus backlog (ordered)
 Gate: the core is done when every §6-§9 ID passes trace-check (or is in README "Not
 done" with a reason) and CI is green on `main`. No bonus starts before that.
+
+B-1 to B-3 are bonuses of the CASE. Its fourth, the CI pipeline, was made core
+(DEL-07) and is done. B-4 is not in the CASE: it is the user's own idea, from reading
+the generated copy (2026-12-01).
 
 1. **B-1 Scheduled send.**
    - Approval takes a `scheduled_at`, entered and shown in `DISPLAY_TZ`. Deliveries get

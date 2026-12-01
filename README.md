@@ -13,7 +13,8 @@ runs in Docker.
 > backend's checks before approval opens. The eval compared the three Claude models on
 > 26 briefs and chose the models in D-09. Once approved, the messages go through the
 > queue to the mock provider, with its failures, and the send step is a live
-> dashboard. "Not done" at the end lists what is still open: the bonuses.
+> dashboard. Of the CASE's bonuses the CI pipeline is done; "Not done" at the end lists
+> the other three, and one idea of the user's own.
 
 - Requirements: [`docs/SPEC.md`](docs/SPEC.md) (the case brief is
   [`docs/CASE.md`](docs/CASE.md)); decisions: [`DECISIONS.md`](DECISIONS.md);
@@ -44,6 +45,37 @@ writes the queue itself, one `deliveries` row per person and channel (D-01, D-06
 D-07). One worker sends at a time, under an advisory lock, at most 100 a second per
 channel, each message with an idempotency key (D-05, D-24); the dashboard is an event
 stream (D-26). Tests run on the mock LLM and the mock provider, with no key (D-10).
+
+## How the case is met
+Each item of `docs/CASE.md`, and what the app does for it (SPEC §14 maps each to its
+requirement IDs):
+
+| CASE item | What the app does |
+|---|---|
+| Vue.js, Go, Claude API | Vue 3 with Vite and TypeScript; one Go module; Claude through the official SDK, with structured output and streaming |
+| 1. The audience is drawn | Claude turns the brief into a rule; the screen shows it as one plain Turkish sentence and counts the people per channel |
+| 2. The messages stream in | The SMS and the email fill the screen field by field, and become usable only once the backend has checked them |
+| 3. A human approves | Preview as the longest name and a nameless recipient get it, edit in place, approve by content hash in one transaction; nothing is sent without it |
+| 4. Sent through a queue to a mock provider | A Postgres queue (`SKIP LOCKED`, leases), one request per message to our own mock provider |
+| 5. Watched live | The send step is a live dashboard over an event stream, which tells a stalled worker from a queue that waits |
+| The rule is validated, never run as SQL | Whitelisted fields and operators, compiled to fixed SQL with bound values; a test fails on SQL handed to the database that is not a constant, outside three named functions |
+| No message without consent | Consent is added by code to the count and to the frozen audience, and read again before every attempt |
+| SMS 160, email subject 80 | Counted in runes after `{{first_name}}` is rendered with the audience's longest name, footer and link included, and again on the frozen audience at approval |
+| `{{first_name}}` | `{{first_name}}` and `{{campaign_url}}`; someone without a name gets the copy without the form of address |
+| Async queue, at most 100 a second per channel | A limiter per channel and one sending worker at a time: 97.5 to 97.8 a second, never more than 100 in a sliding second |
+| The same message never twice; a retry strategy | One idempotency key per person and channel, the payload stored once, retries with backoff and jitter, a 429 that pauses the channel, a confirming call after an unknown outcome |
+| Live status, metrics and health endpoints | The dashboard; `/healthz`, `/readyz` and `/metrics` on the api, the worker and the mock provider |
+| Claude's output is JSON, checked in the backend | Structured output, decoded strictly and validated; the problems go back to Claude for up to 3 attempts, and unchecked output is never used |
+| Tests without a real key, on a mock LLM | Every test and every CI job run on the mock LLM; a demo LLM runs the app without a key |
+| The key from `.env`, a `.env.example` | `ANTHROPIC_API_KEY` from `.env`; `.env.example` lists every setting, and a test checks that both agree |
+| A seed of a few thousand users | 5,000 deterministic users with names, contacts, cities, consents and shopping events |
+| A mock provider with errors, latency and 429 | Random 5xx, slow and dropped answers, its own rate limit with 429, and dedupe by key |
+| `docker compose up`, `make test` | One command each, with no `.env`; CI runs this README's commands on a fresh checkout |
+| `README.md`, `DECISIONS.md`, `ai-sessions/` | This page; 26 decisions with their options and costs; every session, scrubbed |
+| Scope note: say what is not done | [Not done](#not-done) |
+| Bonus: CI pipeline | Done: six GitHub Actions jobs on every pull request |
+| Bonus: scheduled send, A/B variants, content in the user's language | Not started ([Not done](#not-done)) |
+| Beyond the case | The legal footer, one-click unsubscribe and an SMS short link; SMS parts counted with the Turkish table; an eval that chose the models; light and dark themes and keyboard use; every change through a pull request the user merges, with a reviewer agent for each slice and one for each screen change |
 
 ## Setup
 You need Docker (with compose v2), make and git. Running and testing the app needs
@@ -105,9 +137,11 @@ Stop it with Ctrl+C, or from another terminal:
 docker compose down
 ```
 
-The UI is on `127.0.0.1:8080`, the api on `8081`, the worker on `8082` and the mock
-provider on `8090` ([ports and metrics](docs/WALKTHROUGH.md#ports-and-metrics)). The
-database password is a labelled default for local development only, which the app
+The UI is on `127.0.0.1:8080`. Health and metrics, as CASE asks: the api (`8081`), the
+worker (`8082`) and the mock provider (`8090`) each serve `/healthz` (the process is
+up), `/readyz` (503 when a check fails: the database and the migrations, for the api
+and the worker) and `/metrics` (Prometheus; [the series](docs/WALKTHROUGH.md#ports-and-metrics)).
+The database password is a labelled default for local development only, which the app
 refuses in production (D-12, [security](docs/SECURITY.md)).
 
 ### Screens
@@ -332,12 +366,18 @@ carries its link and the date it was checked where it is made;
 
 ## Not done
 Every requirement that is still open, with the reason. `scripts/trace-check` fails
-when an open requirement is missing from this list. The core (SPEC §6-§9) is done; what
-is left are the bonuses, which PLAN §1 starts only after the core gate, and none was
-started.
+when an open requirement is missing from this list. The core (SPEC §6-§9) is done.
 
-- B-1 (bonus, not started): scheduled send
-- B-2 (bonus, not started): content in the user's language
-- B-3 (bonus, not started): A/B variants
-- B-4 (bonus, not started): an LLM judge of the copy's Turkish grammar and fluency for
-  the eval (the user's request, 2026-12-01)
+Of the CASE's four optional bonuses, the CI pipeline is done: it was made part of the
+core (DEL-07), and GitHub Actions runs six jobs on every pull request, `lint`, `test`,
+`security`, `image-scan`, `trace` and `readme-smoke`. The other three were not started,
+since PLAN §1 starts a bonus only after the core gate:
+
+- B-1 (CASE bonus, not started): scheduled send
+- B-2 (CASE bonus, not started): content in the user's language
+- B-3 (CASE bonus, not started): A/B variants
+
+Not from the CASE, but the user's own idea, from reading the generated copy:
+
+- B-4 (not started): an LLM judge of the copy's Turkish grammar and fluency for the
+  eval (the user's request, 2026-12-01)
