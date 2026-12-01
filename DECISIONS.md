@@ -12,7 +12,8 @@ work after slice 2 in `ai-sessions/05c-marketer-ux`, which also changed D-11. D-
 the sample run and budget in D-09 come from slice 3 (`ai-sessions/06-eval`); D-09's
 results and its acceptance come from `ai-sessions/06b-eval`. D-23 comes from the copy
 work before slice 5 (`ai-sessions/07b-marketing-copy`), which also changed D-04, D-08
-and D-19.
+and D-19. D-24 and D-25 come from slice 5 (`ai-sessions/08-send`), which also changed
+D-05.
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -51,6 +52,8 @@ and D-19.
 | D-21 | Every content problem carries a code; the model and the marketer get their own text | accepted |
 | D-22 | The eval runs in real time, not through the Message Batches API | accepted |
 | D-23 | A recipient without a first name gets the copy without the form of address | accepted |
+| D-24 | Claim from the queue in batches, send one message per provider request | accepted |
+| D-25 | The SMS carries a sender ID of its own, not the sender's name | accepted |
 
 ---
 
@@ -331,6 +334,10 @@ and D-19.
   - The stored payload holds the rendered first name in the DB. It never goes to logs.
   - A delivery that uses up its retries stays `failed`; there is no re-queue (S-05).
   - `accepted` means the provider took the message, not that the handset got it (S-06).
+  - Every 429 pauses the whole channel, so the mock's random 429 has to be rare: at the
+    first default of 5% a 429 came about every 0.2 s at full rate and kept each channel
+    paused most of the time (about 9 messages a second). The default is 1% with
+    `Retry-After: 1` (A-21, the user's decision in `08-send`, 2026-12-01).
 - **Spec:** FR-SND-03, FR-SND-06, FR-SND-07, FR-SND-08, FR-MCK-01, FR-MCK-03, FR-MCK-05,
   NFR-REL-02, A-17, A-19, A-21, S-05, S-06.
 
@@ -1727,3 +1734,106 @@ and D-19.
     shows it to the marketer before approval, and no validator rule blocks it.
   - Two renders to count instead of one, on both sides.
 - **Spec:** FR-CNT-03, FR-CNT-05, FR-CNT-13, FR-CNT-14, FR-CNT-17, EVAL-02, §4.5.
+
+## D-24 Claim from the queue in batches, send one message per provider request
+- **Status:** accepted, 2026-12-01. Slice 5 (`ai-sessions/08-send`): the user proposed
+  the batch claim, and accepted my proposal of one message per request.
+- **Context:**
+  - D-01 makes the `deliveries` table the queue and one worker the sender, at 100
+    messages a second per channel. The user proposed claiming from the queue in batches
+    and sending asynchronously, and asked how a batch request to the provider compares
+    with one request per message, for partial failures, retries and idempotency.
+  - The mock answers in 50-300 ms, 2% of answers take 2-3 s against a 2 s timeout, and
+    1% of recipients always get a 400 (A-21). At 100/s that is about 20-40 calls in
+    flight per channel, so the sender cannot call one message at a time.
+  - Constraints already in the spec: the key is per message, and the same key with a
+    different payload gets a 422 (FR-MCK-03); every answer is classified on its own
+    (FR-SND-06); the sender's bucket has burst 1 and the mock's burst 10 (A-20).
+- **Options considered:**
+  - For the queue:
+    1. Claim one row per query. One round trip and one lock per message, 200 claims a
+       second at full rate on both channels.
+    2. Claim a batch of one channel with SKIP LOCKED: about one second of work, never
+       more than the free call slots, none while the channel is paused. **(chosen)**
+  - For the provider:
+    1. One message per request. **(chosen)**
+    2. Many messages per request, as some providers offer: SES `SendBulkEmail` answers
+       with one status per recipient, SendGrid takes up to 1,000 personalizations in one
+       request and answers 202 for the whole of it (§13).
+  - How the two provider options compare here:
+
+    | | One message per request | Many messages per request |
+    |---|---|---|
+    | Partial failure | Each message has its own HTTP status, classified as FR-SND-06 says | The answer must carry a result per message, as SES does; without it, one recipient's permanent 400 fails the whole batch |
+    | Timeout | Only that message's outcome is unknown | A 2 s timeout leaves every message of the batch unknown, and all of them are tried again |
+    | Retry | Each message keeps its own backoff | After the first failure the messages wait for different times, so the batch falls apart and the retry is another batch |
+    | Idempotency | The request's key is the message's key, and FR-MCK-03 works as written | One key per request breaks: the retry carries fewer messages, so it is "the same key with a different payload" (422), and a new key sends the accepted ones twice. The key has to move into the body, one per message |
+    | Rate limit | One request is one message; the limiter and the mock count the same thing | A batch of 50 takes 50 tokens at once, and the mock's burst of 10 answers 429 to any batch above 10 |
+    | 429 | That message waits, and the channel pauses (D-05) | The whole batch waits |
+    | Request cost | 100 requests a second per channel over kept-alive connections, nothing locally | Fewer requests and less HTTP overhead, a real gain at millions a day |
+- **Decision:**
+  - The worker claims a batch of one channel at a time, and each row carries a lease
+    token, so a worker whose lease ran out cannot write over the next holder's result.
+    A row it did not send goes back to `queued` without an attempt.
+  - Each message goes through the channel's rate limiter and is sent in its own request,
+    asynchronously, with at most 64 calls in flight per channel and an HTTP client that
+    keeps as many connections open (A-20).
+  - Consent is read right before each call, not at the claim, so a batch never widens
+    the gap A-18 accepts.
+  - The provider adapter's interface takes one message. A provider with a batch API
+    that reports each message apart can get an adapter that groups messages behind the
+    same interface; the worker does not change.
+- **Why:**
+  - At 100 messages a second the only thing a batch request saves is requests, and it
+    makes the two hardest parts harder: an ambiguous outcome and the idempotency key.
+  - The batch claim saves the part that does cost at this rate, the database round
+    trips and lock traffic of the queue.
+- **Cost:**
+  - Claimed rows wait under a lease until their turn, which is why a claim is kept to
+    about one second of work and is handed back on a pause or a shutdown.
+  - Two writes per message (before the call and after it), about 400 a second on both
+    channels at full rate. Postgres carries that easily here; at a far higher rate the
+    results would be written in batches too.
+  - At millions of messages a day, one request per message costs real HTTP overhead; a
+    batching adapter is then the next step, for a provider that reports each message.
+- **Spec:** FR-SND-01, FR-SND-02, FR-SND-03, FR-SND-04, FR-SND-07, A-18, A-19, A-20, §13
+  "Batch send requests".
+
+## D-25 The SMS carries a sender ID of its own, not the sender's name
+- **Status:** accepted, 2026-12-01. Slice 5 (`ai-sessions/08-send`), the user's
+  decision.
+- **Context:**
+  - The user asked for `SENDER_NAME` to be the sender's identity in the SMS provider
+    request.
+  - An SMS sender is either a number or an alphanumeric sender ID, and an alphanumeric
+    ID is at most 11 characters of ASCII letters, digits and spaces, with at least one
+    letter (§13). `SENDER_NAME` is up to 60 characters with Turkish letters, and its
+    default "Örnek Mağaza" is 12 characters with Ö and ğ.
+  - In Turkey the ID must also be registered: Twilio blocks unregistered sender IDs to
+    Turkish networks from 18 November 2026 (§13).
+  - Evidence from real messages (the user's request): six marketing SMS the user
+    received and collected came from six senders of 5, 6, 7, 7, 10 and 11 characters,
+    every one in capital ASCII letters with no space. A brand whose name has Turkish
+    letters writes them without (I for İ), and one sender uses all 11 characters. The
+    screenshots are not in the repository.
+- **Options considered:**
+  - A setting of its own, `SMS_SENDER_ID`, checked at startup against the alphanumeric
+    rules, with an obvious placeholder default. **(chosen)**
+  - Derive it from `SENDER_NAME`: drop the Turkish letters and cut at 11. "Örnek Mağaza"
+    becomes "Ornek Magaz", cut mid-word, and the marketer cannot predict what the
+    customer sees.
+  - Limit `SENDER_NAME` to 11 ASCII characters. The email signature and the
+    unsubscribe pages would lose their Turkish letters for an SMS rule.
+- **Decision:**
+  - `SMS_SENDER_ID`, default `ORNEKMAGAZA`, in capitals like the senders above. Startup
+    fails unless it is 1-11 characters of ASCII letters, digits and spaces with at least
+    one letter. Lower case passes, since the rules allow it.
+  - `SENDER_NAME` stays the email's display name and signature, and opens the
+    unsubscribe pages; the email is from `SENDER_NAME` at `EMAIL_FROM_ADDRESS` (A-43).
+- **Why:** each channel gets the identity its rules allow, and nothing is cut or
+  converted behind the marketer's back.
+- **Cost:**
+  - Two settings name the sender, and nothing checks that they name the same brand.
+  - Registering the ID with the Turkish operators is the sending provider's work and is
+    not built here (§2.2); the mock accepts any ID that passes the startup check.
+- **Spec:** FR-SND-03, A-39, A-43, §2.2, §13 "SMS sender ID".
