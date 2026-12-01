@@ -23,6 +23,16 @@ x-db-env: &db-env
   POSTGRES_STATEMENT_TIMEOUT: ${POSTGRES_STATEMENT_TIMEOUT:-10s}
   POSTGRES_MAX_CONNS: ${POSTGRES_MAX_CONNS:-10}
 
+# What every message carries and links to: the api and the eval check copy with it, and
+# the worker renders each message with it. Obviously fake defaults (A-39); the code has
+# the same ones.
+x-content-env: &content-env
+  LEGAL_SMS_FOOTER: "${LEGAL_SMS_FOOTER:-RET:ORNEK->0000 MERSIS:0000000000000000}"
+  LEGAL_EMAIL_FOOTER: "${LEGAL_EMAIL_FOOTER:-Örnek Gönderici (örnek veri) · MERSİS 0000000000000000}"
+  SENDER_NAME: "${SENDER_NAME:-Örnek Mağaza}"
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
+  CAMPAIGN_BASE_URL: ${CAMPAIGN_BASE_URL:-https://shop.example.com}
+
 # Every backend service runs the same image and only picks its binary.
 x-backend: &backend
   image: scc-backend:local
@@ -78,7 +88,7 @@ services:
     <<: *backend
     command: ["/app/api"]
     environment:
-      <<: [*base-env, *db-env]
+      <<: [*base-env, *db-env, *content-env]
       API_HTTP_ADDR: ":8081"
       LLM_PROVIDER: ${LLM_PROVIDER:-mock}
       # Empty unless you set it in .env; a key alone does not switch the provider (A-06).
@@ -93,12 +103,6 @@ services:
       LLM_CONTENT_TIMEOUT: ${LLM_CONTENT_TIMEOUT:-120s}
       LLM_STAGE_TIMEOUT: ${LLM_STAGE_TIMEOUT:-180s}
       DISPLAY_TZ: ${DISPLAY_TZ:-Europe/Istanbul}
-      # Obviously fake defaults (A-39); the code has the same ones.
-      LEGAL_SMS_FOOTER: "${LEGAL_SMS_FOOTER:-RET:ORNEK->0000 MERSIS:0000000000000000}"
-      LEGAL_EMAIL_FOOTER: "${LEGAL_EMAIL_FOOTER:-Örnek Gönderici (örnek veri) · MERSİS 0000000000000000}"
-      SENDER_NAME: "${SENDER_NAME:-Örnek Mağaza}"
-      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
-      CAMPAIGN_BASE_URL: ${CAMPAIGN_BASE_URL:-https://shop.example.com}
     ports:
       - "127.0.0.1:8081:8081"
     healthcheck:
@@ -110,12 +114,19 @@ services:
       seed:
         condition: service_completed_successfully
 
+  # The sender (D-01): it claims the approved deliveries and sends them to the provider,
+  # at most SEND_RATE_PER_CHANNEL a second per channel.
   worker:
     <<: *backend
     command: ["/app/worker"]
     environment:
-      <<: [*base-env, *db-env]
+      <<: [*base-env, *db-env, *content-env]
       WORKER_HTTP_ADDR: ":8082"
+      SMS_SENDER_ID: ${SMS_SENDER_ID:-ORNEKMAGAZA}
+      EMAIL_FROM_ADDRESS: ${EMAIL_FROM_ADDRESS:-bilgi@shop.example.com}
+      SEND_RATE_PER_CHANNEL: ${SEND_RATE_PER_CHANNEL:-100}
+      PROVIDER_URL: ${PROVIDER_URL:-http://mock-provider:8090}
+      PROVIDER_TIMEOUT: ${PROVIDER_TIMEOUT:-2s}
     ports:
       - "127.0.0.1:8082:8082"
     healthcheck:
@@ -124,13 +135,30 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      mock-provider:
+        condition: service_healthy
 
+  # Fails, answers late and says 429 now and then, like a real provider (A-21).
   mock-provider:
     <<: *backend
     command: ["/app/mockprovider"]
     environment:
       <<: *base-env
       MOCK_PROVIDER_HTTP_ADDR: ":8090"
+      MOCK_SEED: ${MOCK_SEED:-1}
+      MOCK_RATE_5XX: ${MOCK_RATE_5XX:-0.05}
+      MOCK_RATE_429: ${MOCK_RATE_429:-0.01}
+      MOCK_RETRY_AFTER: ${MOCK_RETRY_AFTER:-1s}
+      MOCK_RATE_DROP: ${MOCK_RATE_DROP:-0.01}
+      MOCK_RATE_400: ${MOCK_RATE_400:-0.01}
+      MOCK_LATENCY_MIN: ${MOCK_LATENCY_MIN:-50ms}
+      MOCK_LATENCY_MAX: ${MOCK_LATENCY_MAX:-300ms}
+      MOCK_RATE_SLOW: ${MOCK_RATE_SLOW:-0.02}
+      MOCK_SLOW_MIN: ${MOCK_SLOW_MIN:-2s}
+      MOCK_SLOW_MAX: ${MOCK_SLOW_MAX:-3s}
+      MOCK_RATE_PER_CHANNEL: ${MOCK_RATE_PER_CHANNEL:-100}
+      MOCK_BURST: ${MOCK_BURST:-10}
+      MOCK_CONTROL_ENABLED: ${MOCK_CONTROL_ENABLED:-false}
     ports:
       - "127.0.0.1:8090:8090"
     healthcheck:
@@ -192,17 +220,12 @@ services:
     profiles: [eval]
     entrypoint: ["/app/eval"]
     environment:
-      <<: *base-env
+      <<: [*base-env, *content-env]
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       LLM_MAX_RETRIES: ${LLM_MAX_RETRIES:-2}
       LLM_AUDIENCE_TIMEOUT: ${LLM_AUDIENCE_TIMEOUT:-60s}
       LLM_CONTENT_TIMEOUT: ${LLM_CONTENT_TIMEOUT:-120s}
       LLM_STAGE_TIMEOUT: ${LLM_STAGE_TIMEOUT:-180s}
-      LEGAL_SMS_FOOTER: "${LEGAL_SMS_FOOTER:-RET:ORNEK->0000 MERSIS:0000000000000000}"
-      LEGAL_EMAIL_FOOTER: "${LEGAL_EMAIL_FOOTER:-Örnek Gönderici (örnek veri) · MERSİS 0000000000000000}"
-      SENDER_NAME: "${SENDER_NAME:-Örnek Mağaza}"
-      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
-      CAMPAIGN_BASE_URL: ${CAMPAIGN_BASE_URL:-https://shop.example.com}
     volumes:
       - ./eval:/eval
 

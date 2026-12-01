@@ -43,6 +43,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/campaigns/{id}/content", a.editContent)
 	mux.HandleFunc("POST /api/campaigns/{id}/approve", a.approve)
 	mux.HandleFunc("GET /api/campaigns/{id}/approval", a.showApproval)
+	mux.HandleFunc("GET /api/campaigns/{id}/stats", a.stats)
 	mux.HandleFunc("GET /api/segment/catalog", a.catalog)
 	// The links in the messages (FR-CNT-15, FR-CNT-16): pages for a recipient, not JSON.
 	mux.HandleFunc("GET /r/{code}", a.shortLink)

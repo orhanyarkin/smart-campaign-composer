@@ -3,11 +3,20 @@
 // on the left and the number on the right, tabular so rows line up. The number is
 // moderate on purpose: the rule sentence above it is what the marketer must read. The
 // caller formats the number (tr-TR). The default slot is a muted note under the name.
-const { label, value, unit } = defineProps<{ label: string; value: string; unit?: string }>()
+//
+// `quiet` is for rows that qualify a result above them, such as the people a message did
+// not reach: the label at regular weight and the number at body size, so they inform
+// without outweighing the result.
+const {
+  label,
+  value,
+  unit,
+  quiet = false,
+} = defineProps<{ label: string; value: string; unit?: string; quiet?: boolean }>()
 </script>
 
 <template>
-  <div class="ui-figure">
+  <div class="ui-figure" :class="{ 'ui-figure--quiet': quiet }">
     <dt class="ui-figure-name">
       <span class="ui-figure-label">{{ label }}</span>
       <span v-if="$slots.default" class="t-sm t-muted"><slot /></span>
@@ -53,5 +62,14 @@ const { label, value, unit } = defineProps<{ label: string; value: string; unit?
   font-size: var(--font-size-figure);
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-tight);
+}
+
+.ui-figure--quiet .ui-figure-label {
+  font-weight: var(--font-weight-regular);
+}
+
+.ui-figure--quiet .ui-figure-number {
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-regular);
 }
 </style>

@@ -1,5 +1,5 @@
-// Command mockprovider is the mock SMS and email provider. In slice 0 it serves only
-// /healthz, /readyz and /metrics on MOCK_PROVIDER_HTTP_ADDR; slice 5 adds the send API.
+// Command mockprovider is the mock SMS and email provider (FR-MCK): the send API of
+// internal/mockprovider, with /healthz, /readyz and /metrics, on MOCK_PROVIDER_HTTP_ADDR.
 // `mockprovider healthcheck` probes /healthz for the Docker healthcheck.
 package main
 
@@ -15,6 +15,7 @@ import (
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/clock"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/config"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/httpapi"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/mockprovider"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/obs"
 )
 
@@ -42,8 +43,11 @@ func run(args []string) int {
 	}
 
 	logger := obs.NewLogger(os.Stdout, cfg.LogLevel, "mock-provider")
-	logger.Info("starting", "app_env", cfg.AppEnv, "addr", cfg.Addr)
-	srv := httpapi.NewServer(cfg.Addr, newHandler(logger, clock.System{}), logger)
+	p := cfg.Profile
+	logger.Info("starting", "app_env", cfg.AppEnv, "addr", cfg.Addr, "seed", p.Seed,
+		"rate_5xx", p.Rate5xx, "rate_429", p.Rate429, "rate_drop", p.RateDrop, "rate_400", p.Rate400,
+		"rate_slow", p.RateSlow, "rate_per_channel", p.RatePerChannel, "control_enabled", p.ControlEnabled)
+	srv := httpapi.NewServer(cfg.Addr, newHandler(logger, mockprovider.New(p, clock.System{}), clock.System{}), logger)
 	if err := httpapi.Serve(ctx, srv); err != nil {
 		logger.Error("server stopped", "error", err)
 		return 1
@@ -52,9 +56,10 @@ func run(args []string) int {
 	return 0
 }
 
-func newHandler(logger *slog.Logger, clk clock.Clock) http.Handler {
+func newHandler(logger *slog.Logger, mock *mockprovider.Server, clk clock.Clock) http.Handler {
 	m := obs.NewMetrics()
 	mux := http.NewServeMux()
 	obs.Register(mux, logger, m)
+	mock.Register(mux)
 	return httpapi.Wrap(mux, logger, m, clk)
 }

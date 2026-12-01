@@ -235,7 +235,7 @@ function goTo(next: typeof step.value) {
 }
 
 // The approval is done and the step is the send now. "Onayla" sat at the bottom of a long
-// page, and what tells that it worked ("Onaylandı", "henüz hiçbir şey gönderilmedi")
+// page, and what tells that it worked (the send's state, "Onaylandı")
 // is at the top: the title takes the focus, which brings the top of the step into view
 // (the ux-reviewer's U1, 07b). No smooth scroll: it is a jump to a new state.
 const heading = useTemplateRef<HTMLHeadingElement>('heading')

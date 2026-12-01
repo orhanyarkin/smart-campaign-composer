@@ -78,13 +78,13 @@ order the work is done, what each slice closes, and when a slice counts as done.
 | — | Screens written for the marketer, after S2 | `05c-marketer-ux` | TOOL-11 |
 | S3 | Eval and model choice | `06-eval` | 3 IDs |
 | S4 | Review, edit, approve | `07-approval` | 12 IDs |
-| S5 | Send, happy path | `08-send` | 12 IDs |
-| S6 | Failures and recovery | `09-failures` | 11 IDs |
-| S7 | Live dashboard | `10-dashboard` | 5 IDs |
-| S8 | Delivery check | `11-delivery` | 3 IDs |
-| B-1 | Scheduled send | `12-bonus-schedule` | B-1 |
-| B-2 | Content in the user's language | `13-bonus-language` | B-2 |
-| B-3 | A/B variants | `14-bonus-ab` | B-3 |
+| S5 | Send, with failures and recovery | `08-send` | 23 IDs |
+| S6 | Failures and recovery: merged into S5 (the user's decision, 2026-12-01) | — | — |
+| S7 | Live dashboard | `09-dashboard` | 5 IDs |
+| S8 | Delivery check | `10-delivery` | 3 IDs |
+| B-1 | Scheduled send | `11-bonus-schedule` | B-1 |
+| B-2 | Content in the user's language | `12-bonus-language` | B-2 |
+| B-3 | A/B variants | `13-bonus-ab` | B-3 |
 
 ### S0 Walking skeleton (`03-skeleton`)
 - **Builds:**
@@ -415,66 +415,97 @@ order the work is done, what each slice closes, and when a slice counts as done.
   `ux-reviewer` (with the spacing rhythm as its explicit focus) and the
   `slice-reviewer` findings are posted on the pull request, and the user merges it.
 
-### S5 Send, happy path (`08-send`)
+### S5 Send, with failures and recovery (`08-send`, branch `s5-send`)
+- **The user's decisions at the start of `08-send`** (2026-12-01):
+  - S6 is merged into S5. Its failure cases (provider errors, 429, timeouts, retry
+    and backoff, crashes, outages) are the same send path, so they are built with it
+    rather than reopened in a later slice. S5 closes the IDs of both. FR-SND-07's "the
+    pause shows on the dashboard" moves to FR-OBS-01 (S7), where the dashboard is.
+  - The worker claims from the queue in batches and sends one message per provider
+    request, asynchronously, with a bounded number of calls in flight per channel
+    (D-24, which weighs batch requests against one request per message).
+  - The SMS carries a sender ID of its own, `SMS_SENDER_ID` (D-25): `SENDER_NAME` is
+    12 characters with Turkish letters, and a sender ID is at most 11 ASCII
+    characters. `SENDER_NAME` stays the email's display name and signature.
+  - The mock's random 429 drops from 5% to 1%, with `Retry-After: 1` (A-21). A 429
+    pauses the whole channel (D-05), and at 5% one came every 0.2 s at full rate, so
+    each channel stood paused most of the time (about 9 messages a second).
+  - While a campaign sends, the campaign view asks for its state every 2 s and shows
+    one line of progress; at the end it shows the outcome per channel and the SMS that
+    went out. S7 replaces the polling with the event stream.
+- **The user's decisions during `08-send`** (2026-12-01, on the reviewers' findings):
+  - The result is one line per channel with the approved people, how many got the
+    message (with the SMS that went out) and how many did not; the approval record below
+    keeps its time and a recount note only (the ux-reviewer's U2).
+  - A send that waits a minute with nothing going out shows "Bekliyor" (U18); there is
+    no warning on screen that a new campaign reaches the same people again (no frequency
+    cap, S-04; SPEC §2.2 and README say so).
+  - When the last attempt leaves the outcome unknown, one confirming call with the same
+    key follows; if that too gets no answer the delivery ends in a state of its own,
+    `unknown`, never `failed` (D-05, the slice-reviewer's findings 1 and 4).
 - **Builds:**
-  - The worker process.
-  - The queue behind the `Queue` interface: claim with SKIP LOCKED, lease, reclaim,
-    `next_attempt_at`.
-  - The per-channel rate limiter.
+  - The worker process: one dispatcher per channel, graceful shutdown, and no claims
+    while the database is down.
+  - The queue behind the `Queue` interface: claims in batches with SKIP LOCKED, about
+    one second of work per channel and none for a paused channel; lease, reclaim,
+    release without an attempt, `next_attempt_at`.
+  - The per-channel rate limiter, and a bounded number of provider calls in flight
+    per channel.
   - Per attempt:
-    - consent is checked again inside the claim transaction;
-    - the message is render-checked;
-    - the payload is stored at the first attempt;
-    - the idempotency key is sent through the provider adapter;
+    - consent is read again right before the provider call;
+    - at the first attempt the message is rendered for its recipient and checked, and
+      the payload is stored with its SMS parts;
+    - the idempotency key and the stored payload go through the provider adapter;
     - the provider call has the A-19 timeout, proven against a server that never
       answers (`TestProvider_CallToStalledServerTimesOut`, NFR-REL-01).
+  - Retry: classification, backoff and both caps, and the confirming call after an
+    unknown outcome. A 429 pauses the whole channel.
+  - Recovery from accept-then-drop, and from a crash through lease expiry.
   - Mock provider:
+    - the send API with the idempotency key;
     - its own per-channel token bucket, answering 429 above it;
     - dedupe by key, with 422 for a different payload;
-    - the delivery count endpoint.
+    - the delivery count endpoint;
+    - the seeded failure profile, and scripted responses behind a flag.
   - The campaign moves from `sending` to `completed`, and the campaign view shows the
-    final counts.
+    progress and the final counts.
   - The exact SMS count (the user's decision, 2026-12-01, `07b-marketing-copy`): each
-    SMS is counted in parts as it is rendered for its recipient and sent, and the
-    campaign view and the dashboard show how many SMS actually went out. Before the
-    send the screens give an estimate on the longest name only ("yaklaşık 492 SMS",
-    FR-CNT-10), since a shorter name with Turkish letters can take one more part.
-- **Closes:** FR-SND-01, FR-SND-02, FR-SND-05, FR-SND-09, FR-MCK-02, FR-MCK-03,
-  FR-MCK-05, FR-APR-02, FR-APR-04, FR-CNT-15, NFR-CON-02, NFR-REL-01.
-- **Starts:** FR-SND-03 (key and payload), FR-SND-04 (consent at send), FR-SND-06 (the
-  provider call timeout and its test; the rest of the retry policy comes in S6).
+    SMS is counted in parts on the text that is sent, when it is rendered for its
+    recipient, and the count is stored on its delivery. The SMS that went out are the
+    parts of the accepted ones; the campaign view shows them, and the dashboard (S7)
+    too. Before the send the screens give an estimate on the longest name only
+    ("yaklaşık 492 SMS", FR-CNT-10), since a shorter name with Turkish letters can take
+    one more part.
+  - The chaos test, and the log PII test across api, worker and mock provider.
+- **Closes:** FR-SND-01, FR-SND-02, FR-SND-03, FR-SND-04, FR-SND-05, FR-SND-06,
+  FR-SND-07, FR-SND-08, FR-SND-09, FR-MCK-01, FR-MCK-02, FR-MCK-03, FR-MCK-04,
+  FR-MCK-05, FR-APR-02, FR-APR-04, FR-CNT-15, NFR-CON-02, NFR-REL-01, NFR-REL-02,
+  NFR-REL-03, NFR-REL-05, NFR-SEC-03.
 - **Done when:**
   - With failures off, 1,000 messages per channel give zero rate-limit 429s and at
     least 90/s per channel, with at most 100 in any sliding second.
-  - The campaign completes, and the counts equal the frozen total.
-  - An unsubscribe during the send skips the user's remaining email deliveries.
-  - The e2e test reaches "completed".
-- **Retires:** the rate limit and claim concurrency.
-
-### S6 Failures and recovery (`09-failures`)
-- **Builds:**
-  - The mock's seeded failure profile and its control endpoint (behind a flag).
-  - Retry: classification, backoff and both caps.
-  - A 429 pauses the whole channel.
-  - Recovery from accept-then-drop, and from a crash through lease expiry.
-  - Graceful shutdown, and behaviour during DB and provider outages.
-  - The chaos test, and the log PII test across api, worker and mock provider.
-- **Closes:** FR-SND-03, FR-SND-04, FR-SND-06, FR-SND-07, FR-SND-08, FR-MCK-01,
-  FR-MCK-04, NFR-REL-02, NFR-REL-03, NFR-REL-05, NFR-SEC-03.
-- **Done when:**
   - The chaos test passes: 20% 5xx, 10% 429, 5% drop and 2% 400, with a worker restart.
     Every delivery ends terminal, each key is delivered at most once, and the counts
     add up.
   - Killing the worker in compose during a send still ends with no duplicates.
+  - An unsubscribe during the send skips the user's remaining email deliveries.
   - No seed name, email or phone appears in any log.
-- **Retires:** duplicate sends under failure, the highest technical risk on the send
-  path.
+  - The e2e test reaches "completed" with the default failure profile on, and the
+    terminal counts add up to the frozen total.
+- **Retires:** the rate limit, claim concurrency, and duplicate sends under failure, the
+  highest technical risk on the send path.
 
-### S7 Live dashboard (`10-dashboard`)
+### S6 Failures and recovery: merged into S5
+- The user's decision at the start of `08-send` (2026-12-01): the failure cases are
+  built with the send path, and S5 closes this slice's IDs. There is no session
+  `09-failures`; the later sessions moved up by one.
+
+### S7 Live dashboard (`09-dashboard`)
 - **Builds:**
-  - The SSE events endpoint: a snapshot on connect, then updates within 1 s.
-  - Per-channel stats, including retrying, throughput, the 429 count and the pause
-    state.
+  - The SSE events endpoint: a snapshot on connect, then updates within 1 s. It
+    replaces the campaign view's polling (S5).
+  - Per-channel stats, including retrying, throughput, the 429 count, the pause state
+    (FR-SND-07's dashboard part, moved here in `08-send`) and the SMS that went out.
   - The worker heartbeat, and a banner when it is stale.
   - The full metrics series, with the label test.
   - The dashboard view, built from the shared tiles, with a throttled live region.
@@ -492,7 +523,7 @@ order the work is done, what each slice closes, and when a slice counts as done.
 - **Retires:** a CASE flow step with lower technical risk, so it comes after the risky
   send work.
 
-### S8 Delivery check (`11-delivery`)
+### S8 Delivery check (`10-delivery`)
 - **Builds:**
   - The full README:
     - setup from a clean clone and a short architecture summary;
@@ -510,8 +541,8 @@ order the work is done, what each slice closes, and when a slice counts as done.
   `readme-smoke` from a clean clone.
 
 ### Bonuses (after the core gate only)
-- B-1 scheduled send (`12-bonus-schedule`), B-2 content in the user's language
-  (`13-bonus-language`), B-3 A/B variants (`14-bonus-ab`).
+- B-1 scheduled send (`11-bonus-schedule`), B-2 content in the user's language
+  (`12-bonus-language`), B-3 A/B variants (`13-bonus-ab`).
 - Each is its own slice, with the same definition of done.
 - A bonus that is not done stays in README "Not done".
 

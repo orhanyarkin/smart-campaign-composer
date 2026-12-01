@@ -12,8 +12,9 @@
 // - a longer name entered the audience and a message no longer fits: the message's edit
 //   opens in the messages step, saying why (the user's decision 3A);
 // - nobody in the selected channels: the rows show the new zero, and "Onayla" waits.
-// Once approved, the step shows the frozen counts, the time and the approved messages
-// with their real links; nothing is counted live again.
+// Once approved, the step is the send: how far it has come (SendProgress), then the
+// frozen counts, the time and the approved messages with their real links; the
+// audience is never counted live again.
 import { computed, shallowRef, watch } from 'vue'
 import {
   ApiError,
@@ -36,6 +37,7 @@ import { LIMITS, smsCost } from '../composables/useLimits'
 import ApprovalSummary from './ApprovalSummary.vue'
 import ContentMessages from './ContentMessages.vue'
 import ContentOrigin from './ContentOrigin.vue'
+import SendProgress from './SendProgress.vue'
 import UiBanner from './ui/UiBanner.vue'
 import UiButton from './ui/UiButton.vue'
 import UiSection from './ui/UiSection.vue'
@@ -294,22 +296,22 @@ const approvedChannels = computed(() => approval.value?.channels ?? [])
       </UiSection>
     </template>
 
-    <!-- Approved: what went into the queue, as it was frozen. -->
+    <!-- Approved: the step is the send now. How far it has come leads (FR-SND-09), then
+         what went into the queue, as it was frozen. -->
     <template v-else-if="approval">
-      <!-- The approval and what it means now are one part of the step. -->
-      <div class="approval-done">
-        <ApprovalSummary
-          mode="approved"
-          :channels="approval.channels"
-          :counts="approval.frozen_counts"
-          :previous="approval.preview_counts"
-          :counted-at="approval.approved_at"
-          :zone="approval.zone"
-        />
-        <p class="t-body approval-note">
-          Mesajlar gönderim için sırada; henüz hiçbir şey gönderilmedi.
-        </p>
-      </div>
+      <SendProgress
+        :campaign-id="campaign.id"
+        :frozen="approval.frozen_counts"
+        :channels="approval.channels"
+      />
+      <ApprovalSummary
+        mode="approved"
+        :channels="approval.channels"
+        :counts="approval.frozen_counts"
+        :previous="approval.preview_counts"
+        :counted-at="approval.approved_at"
+        :zone="approval.zone"
+      />
       <UiSection title="Onaylanan mesajlar">
         <template v-if="texts && view" #meta>
           <ContentOrigin :edited="campaign.content_edited" />
@@ -321,6 +323,7 @@ const approvedChannels = computed(() => approval.value?.channels ?? [])
           mode="checked"
           :level="3"
           links-final
+          approved
           :channels="approvedChannels"
         />
       </UiSection>
@@ -385,11 +388,6 @@ const approvedChannels = computed(() => approval.value?.channels ?? [])
 .approval-panel {
   display: grid;
   gap: var(--space-12);
-}
-
-.approval-done {
-  display: grid;
-  gap: var(--space-3);
 }
 
 .approval-messages-skeleton {

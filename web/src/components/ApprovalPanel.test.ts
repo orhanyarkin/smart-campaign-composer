@@ -322,7 +322,9 @@ it('ApprovalSummary asks again on audience_changed and shows both counts', async
   await button(wrapper, 'Yeni sayılarla onayla').trigger('click')
   expect(wrapper.emitted('approveAgain')).toHaveLength(1)
 
-  // Once approved, the frozen counts keep the count seen before where they differ.
+  // Once approved, the record keeps its time and, for a channel counted again, both
+  // counts; the frozen counts themselves are in the send's lines (SendProgress, the
+  // user's decision on the ux-reviewer's U2, 2026-12-01).
   await wrapper.setProps({
     mode: 'approved',
     channels: ['sms', 'email'],
@@ -333,6 +335,9 @@ it('ApprovalSummary asks again on audience_changed and shows both counts', async
     changed: false,
   })
   expect(wrapper.text()).toContain('Onaylandı')
-  expect(wrapper.text()).toContain('Gördüğünüz: 312 kişi; onay anında yeniden sayıldı.')
+  expect(wrapper.text()).toContain(
+    'SMS: gördüğünüz 312 kişi; onay anında 309 kişi olarak yeniden sayıldı.',
+  )
+  expect(wrapper.text()).not.toContain('E-posta:')
   expect(wrapper.text()).toContain('30 Kasım 2026 14:07')
 })

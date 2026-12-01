@@ -178,7 +178,7 @@ action only), `UiDetails` ("Ayrıntılar": secondary information, closed by defa
 `ThemeToggle`, `UiSkeleton` (a placeholder in the shape of what loads, see "Waiting"),
 `UiSegmented` (toggle buttons with `aria-pressed` for one choice of what is shown, such
 as the recipient a message is rendered for) and `UiCheckbox` (a checkbox row with a
-figure on the right, such as a channel and its count). Views compose them and do not restyle them; a new need becomes a
+figure on the right, such as a channel and its count). `UiFigure quiet` is a row that qualifies a result above it. Views compose them and do not restyle them; a new need becomes a
 component here first.
 
 ## Motion (Vue)
@@ -400,6 +400,29 @@ ux-reviewer's U9).
   (the legal footer). A draft that will not be used says so in words beside its box
   ("Bu taslak kullanılmayacak."), and the legend that explains the marks is hidden
   while there is no usable copy.
+- **A process has one shape in every state** (slice 5, the ux-reviewer's U3): a status
+  word, a time, a sentence ("Sırada", "Gönderiliyor", "Tamamlandı", "Durum
+  alınamıyor"). The time moves only when the process does ("onaydan bu yana 12 sn",
+  "son gönderim 3 sn önce", the completion time), never a clock of when the page last
+  asked, so a stall shows. When the state cannot be read, the screen says so in the info
+  tone, keeps the last numbers with their age, and says whether the process goes on. When
+  nothing has moved for a minute while work waits, the word says it in the warning tone
+  ("Bekliyor"), with whether the waiting work is lost (U18). Waits are counted on the
+  server's clock; "az önce" stands for the first seconds, never "0 sn" (U17, U20).
+- **A result leads; its exceptions follow, quieter** (slice 5, the ux-reviewer's U2 and
+  the user's decision): the result at `.t-lead`, one line per channel with its base,
+  what happened and what did not ("SMS: onaylanan 246 kişiden 240 kişiye 251 SMS
+  gönderildi, 6 kişiye gönderilmedi."), so each count is printed once; then one sentence
+  that says whether anything more happens to the exceptions ("bu kişilere yeniden
+  gönderilmez"); then each kind in `UiFigure quiet` rows with its reason. Information,
+  never red, and never heavier than the result. A result where most did not happen keeps
+  its word in the warning tone (U11).
+- **A count stays with its word** (slice 5, U12): a number and the word it counts
+  ("246 kişiye", "251 SMS") never break across lines, and neither does "e-posta" at its
+  hyphen.
+- **A finished flow ends with its next action** (slice 5, the ux-reviewer's U10): under
+  the result of a completed send, one link, "Yeni kampanya başlat", opens a new brief:
+  an action's label, without a period (U16). The last step stays the current one while its page is open.
 
 ## Screenshot checklist
 Score pass or fail, with the fix for every fail. Do not ship with a fail.

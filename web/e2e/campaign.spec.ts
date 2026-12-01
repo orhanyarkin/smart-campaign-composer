@@ -8,6 +8,19 @@ const SAMPLE_BRIEF =
 const SAMPLE_SENTENCE =
   "İstanbul'daki, son 30 günde en az 1 kez sepetine ürün ekleyen ve son 30 günde alışveriş yapmayan kullanıcılar."
 
+// GET /api/campaigns/{id}/stats, as far as these tests read it (FR-SND-09).
+interface SendStats {
+  status: string
+  channels: {
+    frozen: number
+    accepted: number
+    failed: number
+    failed_validation: number
+    skipped_no_consent: number
+    unknown: number
+  }[]
+}
+
 async function expectSampleAudience(page: Page) {
   await expect(page.locator('.t-lead')).toHaveText(SAMPLE_SENTENCE)
   const figure = (name: string) => page.locator('.ui-figure', { hasText: name })
@@ -21,10 +34,15 @@ async function expectSampleAudience(page: Page) {
   await expect(attempt).toBeHidden()
 }
 
-// The happy path, extended slice by slice (PLAN §2 item 5). Slice 4 ends at the approved
-// campaign; sending and the completed dashboard follow in later slices.
+// The happy path, extended slice by slice (PLAN §2 item 5). Slice 5 ends at the completed
+// send; the dashboard follows in slice 7.
 // Covers: NFR-OPS-04
 test('marketer runs sample brief to completed dashboard', async ({ page }) => {
+  // The send of 532 messages with the mock's failures, delays and 429s takes about 10 s
+  // on an empty queue (measured 2026-12-01). On a stack used before, the queue may still
+  // hold other campaigns' messages, which go first, so the test allows more than the
+  // default 30 s.
+  test.setTimeout(120_000)
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Yeni kampanya')
   await expect(page.getByRole('navigation', { name: 'Kampanya adımları' })).toContainText('Brief')
@@ -94,7 +112,6 @@ test('marketer runs sample brief to completed dashboard', async ({ page }) => {
   // The approval is done; the send is the step now.
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gönderim')
   await expect(page.getByText('Onaylandı', { exact: true })).toBeVisible()
-  await expect(page.getByText('hiçbir şey gönderilmedi', { exact: false })).toBeVisible()
   // "Onayla" was at the bottom of the page: the new step shows from its top, its title
   // focused, so what says it worked is in view (ui-taste).
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
@@ -102,9 +119,31 @@ test('marketer runs sample brief to completed dashboard', async ({ page }) => {
   // The SMS now carries the campaign's own short link.
   await expect(sms).toContainText(/\/r\/[0-9A-Za-z]{8}/)
 
-  // After a reload the approval is what the page opens on, and nothing can be edited.
+  // Send (slice 5): the worker sends to the mock provider, which fails, answers late and
+  // says 429 now and then; the page follows the send until every message has ended, and
+  // says how many SMS went out, each counted as it was sent.
+  await expect(page.getByText('Tamamlandı', { exact: true })).toBeVisible({ timeout: 90_000 })
+  // Per channel, one line: the approved people, how many got it (with the SMS that went
+  // out) and how many did not.
+  await expect(page.getByText(/^SMS: onaylanan 246 kişi.* gönderil(di|medi).*\.$/)).toBeVisible()
+  await expect(
+    page.getByText(/^E-posta: onaylanan 286 kişi.* gönderil(di|medi).*\.$/),
+  ).toBeVisible()
+  // Every message ended: the ones that went out and the ones that did not add up to the
+  // frozen audience (FR-SND-09).
+  const id = new URL(page.url()).pathname.split('/').pop()
+  const stats = (await (await page.request.get(`/api/campaigns/${id}/stats`)).json()) as SendStats
+  expect(stats.status).toBe('completed')
+  for (const c of stats.channels) {
+    expect(c.accepted + c.failed + c.failed_validation + c.skipped_no_consent + c.unknown).toBe(
+      c.frozen,
+    )
+  }
+
+  // After a reload the send is what the page opens on, and nothing can be edited.
   await page.reload()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gönderim')
+  await expect(page.getByText('Tamamlandı', { exact: true })).toBeVisible()
   await expect(page.getByText('Onaylandı', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Düzenle' })).toHaveCount(0)
   // The counts are in one place: the reference column keeps only the rule.

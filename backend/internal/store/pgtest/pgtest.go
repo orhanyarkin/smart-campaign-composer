@@ -212,3 +212,40 @@ func newDatabase(t testing.TB, tmpl string) (*pgxpool.Pool, config.Postgres) {
 	})
 	return pool, settings
 }
+
+// Outage takes the test database away, as a database outage would (NFR-REL-05): it
+// refuses new connections and ends the open ones. The returned func brings it back, and
+// runs at the test's end in any case.
+func Outage(t testing.TB, settings config.Postgres) (restore func()) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	admin := settings
+	admin.Database = "postgres"
+	adminPool, err := openAdmin(ctx, admin)
+	if err != nil {
+		t.Fatalf("pgtest: %v", err)
+	}
+	// The name is one this package made; it is quoted with pgx.Identifier.Sanitize,
+	// called directly in the SQL argument (NFR-SEC-06, D-13).
+	if _, err := adminPool.Exec(ctx, "ALTER DATABASE "+pgx.Identifier{settings.Database}.Sanitize()+" WITH ALLOW_CONNECTIONS false"); err != nil {
+		adminPool.Close()
+		t.Fatalf("pgtest: refusing connections to %s: %v", settings.Database, err)
+	}
+	if _, err := adminPool.Exec(ctx, "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1", settings.Database); err != nil {
+		t.Errorf("pgtest: ending the connections to %s: %v", settings.Database, err)
+	}
+	var once sync.Once
+	restore = func() {
+		once.Do(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if _, err := adminPool.Exec(ctx, "ALTER DATABASE "+pgx.Identifier{settings.Database}.Sanitize()+" WITH ALLOW_CONNECTIONS true"); err != nil {
+				t.Errorf("pgtest: allowing connections to %s again: %v", settings.Database, err)
+			}
+			adminPool.Close()
+		})
+	}
+	t.Cleanup(restore)
+	return restore
+}

@@ -99,8 +99,35 @@ If it grew, nothing is approved and the screen shows both counts and asks again;
 shrank, it passes and both counts stay on screen; if a longer name made a message too
 long, the message's edit opens and says by how much. After approval the brief, the
 audience and the messages cannot change (the API answers 409, and a database trigger
-refuses it too), and the screens show the frozen counts. Nothing is sent yet: the
-worker that sends comes in slice 5.
+refuses it too), and the screens show the frozen counts.
+
+The worker then sends. It claims the frozen deliveries from the Postgres queue in
+batches, one channel at a time, and sends each message in a request of its own to the
+mock provider, at most 100 a second per channel (D-01, D-24). Every attempt reads the
+recipient's consent again right before the call; the first one renders the message for
+its recipient, checks its length and stores it, and every retry sends that same body
+with the same idempotency key, so a lost answer or a worker killed mid-send never
+delivers a message twice (D-05). Like a real provider, the mock fails, answers late and
+says 429 now and then (`MOCK_*` in `.env.example`, A-21): a 5xx, a timeout or a lost
+answer is tried again after a growing, random wait (up to 5 attempts), a 429 pauses the
+whole channel for its Retry-After (up to 20 times), and a refused address fails at once.
+When the last attempt ends without an answer, the message may have gone, so one
+confirming call with the same key follows: the provider answers with its original
+result if it took the message. If that call gets no answer either, the delivery ends
+"sonucu bilinmiyor", never "failed" (D-05). This relies on the mock honouring the key;
+most real SMS providers take none, and their adapter would ask for the message's status
+by its id instead.
+Each SMS is counted in parts on the text that goes out. The SMS carries the sender ID
+`SMS_SENDER_ID` (at most 11 ASCII letters, digits and spaces), not `SENDER_NAME`, which
+signs the email (D-25). The "Gönderim" step follows the send, asking every 2 s: one line
+of progress while it sends, with how long since a message last went out, so a stall
+shows; then one line per channel ("SMS: onaylanan 246 kişiden 240 kişiye 251 SMS
+gönderildi, 6 kişiye gönderilmedi."), and each way a message did not go out, with its
+reason. When messages wait and none has gone out for a minute, the status reads
+"Bekliyor" in the warning tone. "Gönderildi" means the provider accepted the message; no
+delivery report says it reached the phone (§2.2 of the spec). There is no frequency cap
+yet (S-04): a new campaign is a new send, so people who got an earlier campaign get the
+new one too. The live dashboard comes in slice 7.
 
 **Demo mode.** With no API key the app uses a demo LLM. It reads the brief with keyword
 rules over a small Turkish vocabulary: city names, "son N gün/hafta/ay", sepet,
@@ -304,8 +331,8 @@ neither its `gosu` nor the local password reaches production.
 header or text from the brief or the LLM can change where it goes. The email unsubscribe
 link `/api/unsubscribe/{token}` shows a page that asks, and only its POST unsubscribes,
 so a mail scanner that opens the link changes nothing. The same POST takes the one-click
-request of RFC 8058, and every email will name the link in the `List-Unsubscribe` and
-`List-Unsubscribe-Post` headers (the provider payload carries them from slice 5), which
+request of RFC 8058, and every email names the link in the `List-Unsubscribe` and
+`List-Unsubscribe-Post` headers (the provider payload carries them, FR-SND-03), which
 Gmail asks of senders of 5,000 or more messages
 a day and Yahoo of bulk senders (https://www.rfc-editor.org/rfc/rfc8058,
 https://support.google.com/a/answer/81126,
@@ -349,29 +376,6 @@ Every requirement that is still open, with the slice planned to close it
 (`docs/PLAN.md`). `scripts/trace-check` fails when an open requirement is missing from
 this list, and each slice removes its own IDs when it closes them.
 
-- FR-APR-02 (planned: S5)
-- FR-APR-04 (planned: S5)
-- FR-CNT-15 (planned: S5)
-- FR-MCK-02 (planned: S5)
-- FR-MCK-03 (planned: S5)
-- FR-MCK-05 (planned: S5)
-- FR-SND-01 (planned: S5)
-- FR-SND-02 (planned: S5)
-- FR-SND-05 (planned: S5)
-- FR-SND-09 (planned: S5)
-- NFR-CON-02 (planned: S5)
-- NFR-REL-01 (planned: S5)
-- FR-MCK-01 (planned: S6)
-- FR-MCK-04 (planned: S6)
-- FR-SND-03 (planned: S6)
-- FR-SND-04 (planned: S6)
-- FR-SND-06 (planned: S6)
-- FR-SND-07 (planned: S6)
-- FR-SND-08 (planned: S6)
-- NFR-REL-02 (planned: S6)
-- NFR-REL-03 (planned: S6)
-- NFR-REL-05 (planned: S6)
-- NFR-SEC-03 (planned: S6)
 - FR-OBS-01 (planned: S7)
 - FR-OBS-02 (planned: S7)
 - NFR-A11Y-01 (planned: S7)

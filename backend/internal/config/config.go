@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"maps"
 	"net"
+	"net/mail"
 	"net/url"
 	"slices"
 	"strconv"
@@ -24,6 +25,7 @@ import (
 	_ "time/tzdata"
 
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/content"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/mockprovider"
 )
 
 // Env says where the process runs.
@@ -77,7 +79,27 @@ type Config struct {
 	DisplayZone *time.Location
 
 	Content Content
+	Send    Send
 }
+
+// Send holds what the worker needs to send (FR-SND, A-19, A-20, A-43, A-44).
+type Send struct {
+	// SMSSenderID is the alphanumeric sender ID every SMS names (D-25).
+	SMSSenderID string
+	// EmailFromAddress is the address every email is from, with SenderName as its
+	// display name (A-43).
+	EmailFromAddress string
+	// RatePerChannel caps the messages a second of each channel (CASE, FR-SND-02).
+	RatePerChannel int
+	// ProviderURL is the provider's base URL, and ProviderTimeout bounds every call
+	// (A-19, NFR-REL-01).
+	ProviderURL     string
+	ProviderTimeout time.Duration
+}
+
+// DefaultSMSSenderID is an obvious placeholder, in capitals like the sender IDs of real
+// marketing SMS (A-43, D-25).
+const DefaultSMSSenderID = "ORNEKMAGAZA"
 
 // Content holds what the backend adds to every message and the links it builds
 // (FR-CNT-05, FR-CNT-14, FR-CNT-16, A-13, A-39, A-40).
@@ -244,6 +266,14 @@ func Load(lookup Lookup) (Config, error) {
 			PublicBaseURL:   r.baseURL("PUBLIC_BASE_URL", "http://localhost:8080"),
 			CampaignBaseURL: r.baseURL("CAMPAIGN_BASE_URL", "https://shop.example.com"),
 		},
+		Send: Send{
+			SMSSenderID:      r.senderID("SMS_SENDER_ID", DefaultSMSSenderID),
+			EmailFromAddress: r.emailAddress("EMAIL_FROM_ADDRESS", "bilgi@shop.example.com"),
+			// CASE caps each channel at 100 messages a second.
+			RatePerChannel:  r.intIn("SEND_RATE_PER_CHANNEL", 100, 1, 100),
+			ProviderURL:     r.baseURL("PROVIDER_URL", "http://mock-provider:8090"),
+			ProviderTimeout: r.durationIn("PROVIDER_TIMEOUT", 2*time.Second, 100*time.Millisecond, time.Minute),
+		},
 	}
 	r.checkSMSRoom(cfg.Content)
 
@@ -271,6 +301,9 @@ type MockProvider struct {
 	AppEnv   Env
 	LogLevel slog.Level
 	Addr     string
+	// Profile is its behaviour: the failures, delays and 429s it answers with now and
+	// then, and its own rate limit (FR-MCK-01, FR-MCK-02, A-21).
+	Profile mockprovider.Profile
 }
 
 // LoadMockProvider reads and validates the mock provider's configuration.
@@ -280,6 +313,29 @@ func LoadMockProvider(lookup Lookup) (MockProvider, error) {
 		AppEnv:   Env(r.oneOf("APP_ENV", "", string(EnvLocal), string(EnvTest), string(EnvProduction))),
 		LogLevel: r.logLevel("LOG_LEVEL", slog.LevelInfo),
 		Addr:     r.addr("MOCK_PROVIDER_HTTP_ADDR", ":8090"),
+		// The defaults of A-21: failures, delays and 429s now and then.
+		Profile: mockprovider.Profile{
+			Seed:           int64(r.intIn("MOCK_SEED", 1, 0, 1<<31-1)),
+			Rate5xx:        r.share("MOCK_RATE_5XX", 0.05),
+			Rate429:        r.share("MOCK_RATE_429", 0.01),
+			RetryAfter:     r.durationIn("MOCK_RETRY_AFTER", time.Second, 0, time.Minute),
+			RateDrop:       r.share("MOCK_RATE_DROP", 0.01),
+			Rate400:        r.share("MOCK_RATE_400", 0.01),
+			LatencyMin:     r.durationIn("MOCK_LATENCY_MIN", 50*time.Millisecond, 0, time.Minute),
+			LatencyMax:     r.durationIn("MOCK_LATENCY_MAX", 300*time.Millisecond, 0, time.Minute),
+			RateSlow:       r.share("MOCK_RATE_SLOW", 0.02),
+			SlowMin:        r.durationIn("MOCK_SLOW_MIN", 2*time.Second, 0, time.Minute),
+			SlowMax:        r.durationIn("MOCK_SLOW_MAX", 3*time.Second, 0, time.Minute),
+			RatePerChannel: r.intIn("MOCK_RATE_PER_CHANNEL", 100, 1, 10000),
+			Burst:          r.intIn("MOCK_BURST", 10, 1, 10000),
+			ControlEnabled: r.boolean("MOCK_CONTROL_ENABLED", false),
+		},
+	}
+	if err := cfg.Profile.Check(); err != nil {
+		r.fail("the MOCK_* settings: %v", err)
+	}
+	if cfg.AppEnv == EnvProduction && cfg.Profile.ControlEnabled {
+		r.fail("MOCK_CONTROL_ENABLED is refused when APP_ENV=production")
 	}
 	if err := errors.Join(r.errs...); err != nil {
 		return MockProvider{}, fmt.Errorf("invalid configuration: %w", err)
@@ -349,6 +405,10 @@ func (c Config) LogValue() slog.Value {
 		slog.Duration("llm_stage_timeout", c.LLM.StageTimeout),
 		slog.String("public_base_url", c.Content.PublicBaseURL),
 		slog.String("campaign_base_url", c.Content.CampaignBaseURL),
+		slog.String("sms_sender_id", c.Send.SMSSenderID),
+		slog.Int("send_rate_per_channel", c.Send.RatePerChannel),
+		slog.String("provider_url", c.Send.ProviderURL),
+		slog.Duration("provider_timeout", c.Send.ProviderTimeout),
 	)
 }
 
@@ -363,6 +423,67 @@ func (r *reader) line(key, def string, maxRunes int) string {
 		r.fail("%s must be one line without control characters or braces", key)
 	}
 	return v
+}
+
+// senderID reads an alphanumeric SMS sender ID (D-25, A-43): 1 to 11 ASCII letters,
+// digits and spaces, with at least one letter.
+func (r *reader) senderID(key, def string) string {
+	v := r.str(key, def)
+	letter := false
+	ok := len(v) <= 11
+	for _, c := range v {
+		switch {
+		case c >= 'A' && c <= 'Z', c >= 'a' && c <= 'z':
+			letter = true
+		case c >= '0' && c <= '9', c == ' ':
+		default:
+			ok = false
+		}
+	}
+	if !ok || !letter {
+		r.fail("%s=%q must be 1 to 11 ASCII letters, digits and spaces with at least one letter, the rules of an alphanumeric SMS sender ID", key, v)
+		return def
+	}
+	return v
+}
+
+// emailAddress reads one plain email address, with no display name.
+func (r *reader) emailAddress(key, def string) string {
+	v := r.str(key, def)
+	a, err := mail.ParseAddress(v)
+	if err != nil || a.Name != "" || a.Address != v {
+		r.fail("%s=%q must be one plain email address, such as bilgi@shop.example.com", key, v)
+		return def
+	}
+	return v
+}
+
+// share reads a rate from 0 to 1.
+func (r *reader) share(key string, def float64) float64 {
+	v, ok := r.get(key)
+	if !ok {
+		return def
+	}
+	f, err := strconv.ParseFloat(v, 64)
+	if err != nil || f < 0 || f > 1 {
+		r.fail("%s=%q must be a number from 0 to 1", key, v)
+		return def
+	}
+	return f
+}
+
+// boolean reads true or false.
+func (r *reader) boolean(key string, def bool) bool {
+	v, ok := r.get(key)
+	if !ok {
+		return def
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		r.fail("%s=%q must be true or false", key, v)
+		return def
+	}
+	return b
 }
 
 // baseURL reads an http(s) URL with a host and nothing else: no user info, path, query
