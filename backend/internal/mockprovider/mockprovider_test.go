@@ -320,3 +320,27 @@ func TestMockProvider_DropAcceptsThenClosesWithoutAnswer(t *testing.T) {
 		t.Fatalf("deliveries = %d, want 1", n)
 	}
 }
+
+// Covers: FR-SND-03, FR-SND-06
+// A dropped answer on a connection that served a request before reaches the sender as an
+// unknown outcome: the HTTP client does not send the request again on its own, even
+// though it carries an Idempotency-Key, so every resend is the sender's, counted,
+// backed off and rate-limited (the slice-reviewer's finding 3, 08-send).
+func TestProvider_DroppedAnswerOnAWarmConnectionIsNotResentByTheClient(t *testing.T) {
+	p := noLimit(mockprovider.Off)
+	m := newMock(t, p)
+	srv := httptest.NewServer(m.mux)
+	defer srv.Close()
+	client := provider.NewHTTP(srv.URL, 2*time.Second, 2, m.clk)
+	if a := client.Send(t.Context(), "sms", "warm", []byte(smsBody("+905550000001", "Merhaba"))); a.Status != http.StatusAccepted {
+		t.Fatalf("warming request: %+v", a)
+	}
+	m.s.Script(mockprovider.Scripted{Drop: true})
+	a := client.Send(t.Context(), "sms", "dropped", []byte(smsBody("+905550000002", "Merhaba")))
+	if a.Err == nil {
+		t.Fatalf("the dropped answer came back as %+v; the client resent the request by itself", a)
+	}
+	if n := m.s.Requests("dropped"); n != 1 {
+		t.Fatalf("the provider got %d requests for the dropped key, want 1", n)
+	}
+}

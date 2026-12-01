@@ -71,8 +71,6 @@ type Scripted struct {
 type Server struct {
 	profile Profile
 	clock   clock.Clock
-	// sleep waits d or until ctx ends; tests may replace it.
-	sleep func(ctx context.Context, d time.Duration)
 
 	mu      sync.Mutex
 	buckets map[string]*bucket
@@ -98,7 +96,6 @@ func New(p Profile, clk clock.Clock) *Server {
 	return &Server{
 		profile:  p,
 		clock:    clk,
-		sleep:    sleepCtx,
 		buckets:  map[string]*bucket{},
 		keys:     map[string]*record{},
 		requests: map[string]int{},
@@ -182,7 +179,7 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request, channel string) {
 		// The original result, and no second delivery (FR-MCK-03).
 		id := rec.id
 		s.mu.Unlock()
-		s.sleep(r.Context(), s.latency(key, -1))
+		sleepCtx(r.Context(), s.latency(key, -1))
 		writeAccepted(w, id)
 		return
 	}
@@ -194,7 +191,7 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request, channel string) {
 	id := rec.id
 	s.mu.Unlock()
 
-	s.sleep(r.Context(), o.delay)
+	sleepCtx(r.Context(), o.delay)
 	switch {
 	case o.drop:
 		// Accepted, but the answer never comes: the connection closes (FR-SND-03).
@@ -434,18 +431,18 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// ErrInvalidProfile is a profile whose rates do not add up.
-var ErrInvalidProfile = errors.New("invalid mock profile")
-
 // Check reports a profile that cannot work.
 func (p Profile) Check() error {
 	switch {
 	case p.Rate5xx+p.Rate429+p.RateDrop > 1:
-		return errors.Join(ErrInvalidProfile, errors.New("the 5xx, 429 and drop rates add up to more than 1"))
+		return errors.New("the 5xx, 429 and drop rates add up to more than 1")
 	case p.RatePerChannel < 1 || p.Burst < 1:
-		return errors.Join(ErrInvalidProfile, errors.New("the rate and the burst must be at least 1"))
+		return errors.New("the rate and the burst must be at least 1")
 	case p.LatencyMax < p.LatencyMin || p.SlowMax < p.SlowMin:
-		return errors.Join(ErrInvalidProfile, errors.New("a maximum delay is below its minimum"))
+		return errors.New("a maximum delay is below its minimum")
+	case p.RetryAfter%time.Second != 0:
+		// Retry-After carries whole seconds; 1.5 s would go out as 1.
+		return errors.New("the Retry-After must be whole seconds")
 	}
 	return nil
 }

@@ -10,6 +10,7 @@ package sender
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -39,58 +40,38 @@ type Sender struct {
 	// Rate is the messages a second of each channel (FR-SND-02).
 	Rate   int
 	Policy Policy
-	// InFlight bounds the provider calls in flight per channel (A-20).
-	InFlight int
 	// Poll is the wait before claiming again from a queue that had nothing due.
 	Poll time.Duration
-	// Grace bounds the wait for the calls in flight at shutdown (NFR-REL-03).
-	Grace time.Duration
-	// OnDispatch, if set, is told of every message the limiter let go, with its time:
-	// the dispatch log of FR-SND-02.
+	// OnDispatch, if set, is told of every message the limiter let go, with the time it
+	// booked: the dispatch log of FR-SND-02.
 	OnDispatch func(channel string, at time.Time)
 
-	once     sync.Once
 	limiters map[string]*Limiter
 }
 
-// The defaults of the worker (A-19, A-20).
+// The worker's settings (A-19, A-20).
 const (
-	DefaultInFlight = 64
-	DefaultPoll     = 200 * time.Millisecond
-	DefaultGrace    = 10 * time.Second
+	// InFlight bounds the provider calls in flight per channel.
+	InFlight    = 64
+	DefaultPoll = 200 * time.Millisecond
+	// Grace bounds the wait for the calls in flight at shutdown (NFR-REL-03).
+	Grace = 10 * time.Second
 	// claimRetry is the wait after a claim failed, such as while the database is down
 	// (NFR-REL-05).
 	claimRetry = time.Second
 )
 
-// Limiter returns the channel's limiter.
-func (s *Sender) Limiter(channel string) *Limiter {
-	s.once.Do(s.setup)
-	return s.limiters[channel]
-}
-
-// setup fills the defaults and makes one limiter per channel.
-func (s *Sender) setup() {
-	if s.InFlight <= 0 {
-		s.InFlight = DefaultInFlight
-	}
+// Run sends until ctx ends, then stops claiming, hands back what it claimed but did not
+// send, and waits up to Grace for the calls in flight to finish and be recorded
+// (NFR-REL-03). Whatever is still leased after that is reclaimed when the lease runs out.
+func (s *Sender) Run(ctx context.Context) {
 	if s.Poll <= 0 {
 		s.Poll = DefaultPoll
-	}
-	if s.Grace <= 0 {
-		s.Grace = DefaultGrace
 	}
 	s.limiters = map[string]*Limiter{}
 	for _, ch := range Channels {
 		s.limiters[ch] = NewLimiter(s.Rate)
 	}
-}
-
-// Run sends until ctx ends, then stops claiming, hands back what it claimed but did not
-// send, and waits up to Grace for the calls in flight to finish and be recorded
-// (NFR-REL-03). Whatever is still leased after that is reclaimed when the lease runs out.
-func (s *Sender) Run(ctx context.Context) {
-	s.once.Do(s.setup)
 	var (
 		inFlight    sync.WaitGroup
 		dispatchers sync.WaitGroup
@@ -103,7 +84,7 @@ func (s *Sender) Run(ctx context.Context) {
 
 	done := make(chan struct{})
 	go func() { inFlight.Wait(); close(done) }()
-	t := time.NewTimer(s.Grace)
+	t := time.NewTimer(Grace)
 	defer t.Stop()
 	select {
 	case <-done:
@@ -119,14 +100,14 @@ func (s *Sender) Run(ctx context.Context) {
 // dispatch is the loop of one channel.
 func (s *Sender) dispatch(ctx context.Context, ch string, inFlight *sync.WaitGroup) {
 	lim := s.limiters[ch]
-	slots := make(chan struct{}, s.InFlight)
+	slots := make(chan struct{}, InFlight)
 	var claimed []queue.Job
 	defer func() { s.release(ctx, claimed) }()
 	for ctx.Err() == nil {
 		now := s.Clock.Now()
 		if until := lim.PausedUntil(); until.After(now) {
 			// A 429 paused the channel (FR-SND-07): nothing is claimed, and what was
-			// claimed goes back without an attempt.
+			// claimed goes back; it was never sent, so no attempt was counted.
 			s.release(ctx, claimed)
 			claimed = nil
 			sleep(ctx, until.Sub(now))
@@ -139,7 +120,9 @@ func (s *Sender) dispatch(ctx context.Context, ch string, inFlight *sync.WaitGro
 				sleep(ctx, s.Poll/4)
 				continue
 			}
-			jobs, err := s.Queue.Claim(ctx, ch, n)
+			// A stop during the claim must not leave rows the database already leased
+			// behind: the claim runs to its end (the statement timeout bounds it).
+			jobs, err := s.Queue.Claim(context.WithoutCancel(ctx), ch, n)
 			if err != nil {
 				if ctx.Err() == nil {
 					s.Logger.WarnContext(ctx, "claiming deliveries failed; trying again", "channel", ch, "error", err)
@@ -153,14 +136,25 @@ func (s *Sender) dispatch(ctx context.Context, ch string, inFlight *sync.WaitGro
 			}
 			claimed = jobs
 		}
+		// The call slot first, so the time the limiter books is the time the message
+		// goes, not a time it then waited past for a slot.
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+			continue
+		}
 		at := lim.Reserve(s.Clock.Now())
 		sleep(ctx, at.Sub(s.Clock.Now()))
 		if ctx.Err() != nil || lim.PausedUntil().After(s.Clock.Now()) {
+			<-slots
 			continue
 		}
+		// The message goes now, at the time the limiter booked (within the timer's
+		// precision): the slot was taken first, so nothing waits between the two. The
+		// dispatch log holds that time; the mock's own bucket checks the real arrivals
+		// independently (FR-SND-02, FR-MCK-02).
 		job := claimed[0]
 		claimed = claimed[1:]
-		slots <- struct{}{}
 		if s.OnDispatch != nil {
 			s.OnDispatch(ch, at)
 		}
@@ -192,15 +186,16 @@ func (s *Sender) sweep(ctx context.Context) {
 	}
 }
 
-// process makes one attempt of one claimed delivery.
+// process makes one attempt of one claimed delivery. A panic here must not take the
+// worker down: it is logged, and the delivery's lease runs out with its attempt counted
+// (A-19).
 func (s *Sender) process(ctx context.Context, ch string, job queue.Job) {
-	log := s.Logger.With("delivery_id", job.ID, "campaign_id", job.CampaignID, "channel", ch, "attempt", job.Attempts)
-	tries := job.Attempts - job.RateLimited
-	if tries > s.Policy.MaxAttempts {
-		// Its leases ran out more often than it may be tried (A-19): no poison loop.
-		s.end(ctx, log, job, queue.StatusFailed, "gave up: the delivery's lease ran out on its last attempts")
-		return
-	}
+	log := s.Logger.With("delivery_id", job.ID, "campaign_id", job.CampaignID, "channel", ch)
+	defer func() {
+		if v := recover(); v != nil {
+			log.ErrorContext(ctx, "the attempt panicked; its lease will run out", "panic", fmt.Sprint(v))
+		}
+	}()
 	p, err := s.prepare(ctx, job)
 	switch {
 	case errors.Is(err, queue.ErrLeaseLost):
@@ -213,10 +208,15 @@ func (s *Sender) process(ctx context.Context, ch string, job queue.Job) {
 	case p.done:
 		return
 	}
+	log = log.With("attempt", p.tries)
 
 	a := s.Provider.Send(ctx, ch, job.Key, p.payload)
 	now := s.Clock.Now()
-	switch Classify(a) {
+	class := Classify(a)
+	// An outcome that is unknown stays unknown until an answer settles it: a 2xx or a 4xx
+	// does, a 5xx or a 429 does not (the message of the earlier attempt may have gone).
+	unknown := p.wasUnknown || class == Unknown
+	switch class {
 	case Accepted:
 		s.write(ctx, log, s.Queue.Accept(ctx, job, a.MessageID))
 	case Permanent:
@@ -224,24 +224,38 @@ func (s *Sender) process(ctx context.Context, ch string, job queue.Job) {
 	case RateLimited:
 		wait := a.RetryAfter
 		if wait <= 0 {
-			wait = s.Policy.Backoff(job.RateLimited + 1)
+			wait = s.Policy.Backoff(p.rateLimited + 1)
 		}
 		until := now.Add(wait)
 		s.limiters[ch].Pause(until)
 		s.recordPause(ctx, ch, until)
 		log.InfoContext(ctx, "the provider answered 429; the channel pauses", "until", until)
-		if job.RateLimited+1 >= s.Policy.MaxRateLimited {
-			s.end(ctx, log, job, queue.StatusFailed, Reason(a)+", the last of the 429s it may get")
+		if p.rateLimited+1 >= s.Policy.MaxRateLimited {
+			s.end(ctx, log, job, s.lastStatus(unknown), Reason(a)+", the last of the 429s it may get")
 			return
 		}
-		s.write(ctx, log, s.Queue.Retry(ctx, job, until, Reason(a), true))
-	case Retryable:
-		if tries >= s.Policy.MaxAttempts {
-			s.end(ctx, log, job, queue.StatusFailed, Reason(a))
-			return
+		s.write(ctx, log, s.Queue.Retry(ctx, job, until, Reason(a), true, unknown))
+	case Retryable, Unknown:
+		switch {
+		case p.tries < s.Policy.MaxAttempts:
+			s.write(ctx, log, s.Queue.Retry(ctx, job, now.Add(s.Policy.Backoff(p.tries)), Reason(a), false, unknown))
+		case p.tries == s.Policy.MaxAttempts && unknown:
+			// The last attempt left the outcome unknown: one confirming call with the same
+			// key and payload settles it (D-05, FR-SND-06).
+			s.write(ctx, log, s.Queue.Retry(ctx, job, now.Add(s.Policy.Backoff(p.tries)), Reason(a), false, true))
+		default:
+			s.end(ctx, log, job, s.lastStatus(unknown), Reason(a))
 		}
-		s.write(ctx, log, s.Queue.Retry(ctx, job, now.Add(s.Policy.Backoff(tries)), Reason(a), false))
 	}
+}
+
+// lastStatus is how a delivery ends when its attempts ran out: failed when every answer
+// said the message did not go out, unknown when one may have (FR-SND-06).
+func (s *Sender) lastStatus(unknown bool) string {
+	if unknown {
+		return queue.StatusUnknown
+	}
+	return queue.StatusFailed
 }
 
 func (s *Sender) end(ctx context.Context, log *slog.Logger, job queue.Job, status, reason string) {

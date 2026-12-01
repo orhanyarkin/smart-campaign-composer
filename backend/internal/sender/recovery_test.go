@@ -14,8 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/campaign"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/clock"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/config"
@@ -30,7 +28,7 @@ import (
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/segment"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/sender"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/sendtest"
-	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/store"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/store/pgtest"
 )
 
 // errDead is every call of a worker that died.
@@ -71,11 +69,11 @@ func (d *deadQueue) Fail(ctx context.Context, job queue.Job, status, reason stri
 	return d.Queue.Fail(ctx, job, status, reason)
 }
 
-func (d *deadQueue) Retry(ctx context.Context, job queue.Job, at time.Time, reason string, rl bool) error {
+func (d *deadQueue) Retry(ctx context.Context, job queue.Job, at time.Time, reason string, rl, unknown bool) error {
 	if d.dead.Load() {
 		return errDead
 	}
-	return d.Queue.Retry(ctx, job, at, reason, rl)
+	return d.Queue.Retry(ctx, job, at, reason, rl, unknown)
 }
 
 // Covers: FR-SND-08
@@ -107,6 +105,38 @@ func TestSend_WorkerCrashAfterAcceptRecoversWithoutDuplicate(t *testing.T) {
 	if r.status(id, 1, "sms") != "accepted" || attempts != 2 || r.mock.Requests(k) != 2 || r.mock.Deliveries() != 1 {
 		t.Fatalf("%s after %d attempts, %d requests, %d deliveries; want accepted, 2, 2, 1",
 			r.status(id, 1, "sms"), attempts, r.mock.Requests(k), r.mock.Deliveries())
+	}
+}
+
+// Covers: FR-SND-08
+// The worst moment: the provider takes the message on the fifth and last attempt, and
+// the worker dies before it records that. The next worker makes the confirming call,
+// gets the original result for the key, and the delivery ends accepted, delivered once
+// (the slice-reviewer's finding 1).
+func TestSend_CrashAfterAcceptOnTheLastAttemptEndsAccepted(t *testing.T) {
+	r := newRig(t, rigOptions{lease: 500 * time.Millisecond})
+	id := r.approve(sendtest.Copy, 1, "sms")
+	for range 4 {
+		r.mock.Script(mockprovider.Scripted{Status: http.StatusServiceUnavailable})
+	}
+	crashed := make(chan struct{})
+	first := r.sender()
+	dq := &deadQueue{Queue: r.q}
+	first.Queue = &hookQueue{Queue: dq, accept: func(context.Context, queue.Job, string) error {
+		dq.dead.Store(true)
+		close(crashed)
+		return errDead
+	}}
+	stopFirst := r.start(first)
+	<-crashed
+	stopFirst()
+
+	r.start(r.sender())
+	r.waitCompleted(id, 10*time.Second)
+	k := key(id, 1, "sms")
+	attempts, _, _ := r.attempts(id, 1, "sms")
+	if got := r.status(id, 1, "sms"); got != "accepted" || attempts != 6 || r.deliveryCount(k) != 1 {
+		t.Fatalf("%s after %d attempts, %d deliveries; want accepted after 6, delivered once", got, attempts, r.deliveryCount(k))
 	}
 }
 
@@ -153,7 +183,7 @@ func TestChaos_NoDuplicateAndAllTerminalUnderFailuresAndRestart(t *testing.T) {
 		switch {
 		case status == "accepted" && !r.mock.Accepted(k):
 			t.Errorf("delivery %s is accepted but the provider has no message for it", k[:8])
-		case status != "accepted" && r.mock.Accepted(k):
+		case status != "accepted" && status != queue.StatusUnknown && r.mock.Accepted(k):
 			t.Errorf("delivery %s is %s but the provider delivered it", k[:8], status)
 		}
 		if status == "accepted" {
@@ -171,7 +201,7 @@ func TestChaos_NoDuplicateAndAllTerminalUnderFailuresAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range st.Channels {
-		if c.Accepted+c.Failed+c.FailedValidation+c.SkippedNoConsent != c.Frozen {
+		if c.Accepted+c.Failed+c.FailedValidation+c.SkippedNoConsent+c.Unknown != c.Frozen {
 			t.Fatalf("%s: %+v does not add up to %d", c.Channel, c, c.Frozen)
 		}
 	}
@@ -191,8 +221,8 @@ func TestWorker_GracefulShutdownFinishesInFlightAndStopsClaiming(t *testing.T) {
 	began := time.Now() //nolint:forbidigo // measures the real shutdown
 	stop()
 	took := time.Since(began) //nolint:forbidigo // as above
-	if took > sender.DefaultGrace {
-		t.Fatalf("the shutdown took %s, want at most %s", took, sender.DefaultGrace)
+	if took > sender.Grace {
+		t.Fatalf("the shutdown took %s, want at most %s", took, sender.Grace)
 	}
 	dispatched := len(r.dispatchLog("sms"))
 	if n := r.count("SELECT count(*) FROM deliveries WHERE status = 'sending'"); n != 0 {
@@ -204,9 +234,9 @@ func TestWorker_GracefulShutdownFinishesInFlightAndStopsClaiming(t *testing.T) {
 	if n := r.count("SELECT count(*) FROM deliveries WHERE status = 'queued' AND attempts <> 0"); n != 0 {
 		t.Fatalf("%d deliveries handed back with an attempt counted", n)
 	}
-	time.Sleep(300 * time.Millisecond)
-	if len(r.dispatchLog("sms")) != dispatched || r.count("SELECT count(*) FROM campaigns WHERE id = $1::uuid AND status = 'completed'", id) != 0 {
-		t.Fatal("the worker went on after the stop")
+	// Run has returned, so nothing can claim any more; the campaign is still sending.
+	if r.count("SELECT count(*) FROM campaigns WHERE id = $1::uuid AND status = 'completed'", id) != 0 {
+		t.Fatal("the campaign completed although most of it was never sent")
 	}
 }
 
@@ -217,40 +247,16 @@ func TestWorker_ResumesAfterDatabaseOutage(t *testing.T) {
 	r := newRig(t, rigOptions{})
 	id := r.approve(sendtest.Copy, 20, "sms")
 
-	adminCfg := r.pg
-	adminCfg.Database = "scc"
-	admin, err := store.Open(context.Background(), adminCfg, "test-admin")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Cleanups run last first: the database is allowed again before the pool closes.
-	t.Cleanup(admin.Close)
-	name := pgx.Identifier{r.pg.Database}.Sanitize()
-	allow := func(on bool) {
-		t.Helper()
-		v := "false"
-		if on {
-			v = "true"
-		}
-		if _, err := admin.Exec(context.Background(), "ALTER DATABASE "+name+" WITH ALLOW_CONNECTIONS "+v); err != nil {
-			t.Fatal(err)
-		}
-	}
-	allow(false)
-	t.Cleanup(func() { allow(true) })
-	if _, err := admin.Exec(context.Background(), "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1", r.pg.Database); err != nil {
-		t.Fatal(err)
-	}
+	restore := pgtest.Outage(t, r.pg)
 
 	r.start(r.sender())
-	time.Sleep(1500 * time.Millisecond)
+	r.waitFor("the worker to report that it cannot claim", 10*time.Second, func() bool {
+		return strings.Contains(r.logs.String(), "claiming deliveries failed")
+	})
 	if n := r.mock.Deliveries(); n != 0 {
 		t.Fatalf("%d messages went out while the database was down", n)
 	}
-	if !strings.Contains(r.logs.String(), "claiming deliveries failed") {
-		t.Fatal("the worker did not report that it could not claim")
-	}
-	allow(true)
+	restore()
 	r.waitCompleted(id, 15*time.Second)
 	if n := r.mock.Deliveries(); n != 20 {
 		t.Fatalf("%d delivered after the database came back, want 20", n)

@@ -71,7 +71,7 @@ func run(args []string) int {
 	s := &sender.Sender{
 		DB:       pool,
 		Queue:    &queue.Postgres{DB: pool, Clock: clk, Lease: queue.DefaultLease},
-		Provider: provider.NewHTTP(cfg.Send.ProviderURL, cfg.Send.ProviderTimeout, sender.DefaultInFlight, clk),
+		Provider: provider.NewHTTP(cfg.Send.ProviderURL, cfg.Send.ProviderTimeout, len(sender.Channels)*sender.InFlight, clk),
 		Clock:    clk,
 		Logger:   logger,
 		Settings: cfg.Content.Settings(),

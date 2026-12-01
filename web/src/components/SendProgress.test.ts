@@ -18,6 +18,7 @@ function channel(
     failed: 0,
     failed_validation: 0,
     skipped_no_consent: 0,
+    unknown: 0,
     ...c,
   }
 }
@@ -208,7 +209,7 @@ it('SendProgress warns when most of a channel did not go out', async () => {
       completed_at: '2026-12-01T11:00:03+03:00',
       channels: [
         channel({ channel: 'sms', frozen: 246, accepted: 12, failed: 234, sms_sent: 12 }),
-        channel({ channel: 'email', frozen: 286, accepted: 0, failed: 286 }),
+        channel({ channel: 'email', frozen: 286, accepted: 0, failed: 280, unknown: 6 }),
       ],
     }),
   )
@@ -218,8 +219,15 @@ it('SendProgress warns when most of a channel did not go out', async () => {
   expect(wrapper.find('.ui-status--danger').exists()).toBe(false)
   expect(wrapper.findAll('.t-lead').map((l) => l.text())).toEqual([
     'SMS: onaylanan 246 kişiden 12 kişiye 12 SMS gönderildi, 234 kişiye gönderilmedi.',
-    'E-posta: onaylanan 286 kişinin hiçbirine gönderilmedi.',
+    'E-posta: onaylanan 286 kişiden 280 kişiye gönderilmedi, 6 kişinin sonucu bilinmiyor.',
   ])
+  // An outcome that stayed unknown may have gone out: its own row, never "gönderilemedi"
+  // (FR-SND-06, the user's decision, 2026-12-01).
+  const unknownRow = wrapper
+    .findAll('.ui-figure')
+    .find((r) => r.text().includes('E-posta sonucu bilinmiyor'))
+  expect(unknownRow?.text()).toContain('mesaj gitmiş olabilir')
+  expect(wrapper.text()).toContain('Gönderilmeyen ya da sonucu bilinmeyen kişiler')
 })
 
 // Covers: FR-SND-09

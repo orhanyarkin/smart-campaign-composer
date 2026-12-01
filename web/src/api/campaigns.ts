@@ -108,6 +108,8 @@ export interface ChannelStats {
   failed: number
   failed_validation: number
   skipped_no_consent: number
+  /** Ended without an answer that settled whether it went out (FR-SND-06). */
+  unknown: number
   /** SMS only: the parts of the accepted SMS, each counted on the text sent. */
   sms_sent?: number
 }

@@ -112,12 +112,13 @@ func TestQueue_ConcurrentWorkersNeverHoldSameDelivery(t *testing.T) {
 }
 
 // Covers: FR-SND-01
-// A lease that ran out is taken back by the next claim, which counts another attempt.
+// A lease that ran out is taken back by the next claim, with a new token. The claim
+// counts no attempt: the sender counts one when its call is about to start (A-19).
 func TestQueue_ExpiredLeaseIsReclaimed(t *testing.T) {
 	q, _, clk, _ := setup(t, 1, "sms")
 	first := claim(t, q, "sms", 10)
-	if len(first) != 1 || first[0].Attempts != 1 {
-		t.Fatalf("first claim = %+v, want one job at attempt 1", first)
+	if len(first) != 1 || first[0].Attempts != 0 {
+		t.Fatalf("first claim = %+v, want one job with no attempt yet", first)
 	}
 	if again := claim(t, q, "sms", 10); len(again) != 0 {
 		t.Fatalf("a held lease was claimed again: %+v", again)
@@ -127,8 +128,8 @@ func TestQueue_ExpiredLeaseIsReclaimed(t *testing.T) {
 	if len(second) != 1 || second[0].ID != first[0].ID {
 		t.Fatalf("after the lease ran out the claim got %+v, want delivery %d", second, first[0].ID)
 	}
-	if second[0].Lease == first[0].Lease || second[0].Attempts != 2 {
-		t.Fatalf("reclaim = %+v, want a new token and attempt 2", second[0])
+	if second[0].Lease == first[0].Lease {
+		t.Fatalf("reclaim = %+v, want a new token", second[0])
 	}
 }
 
@@ -136,7 +137,7 @@ func TestQueue_ExpiredLeaseIsReclaimed(t *testing.T) {
 func TestQueue_DoesNotClaimBeforeNextAttemptAt(t *testing.T) {
 	q, _, clk, _ := setup(t, 1, "sms")
 	jobs := claim(t, q, "sms", 10)
-	if err := q.Retry(t.Context(), jobs[0], clk.Now().Add(10*time.Second), "busy", false); err != nil {
+	if err := q.Retry(t.Context(), jobs[0], clk.Now().Add(10*time.Second), "busy", false, false); err != nil {
 		t.Fatal(err)
 	}
 	clk.Advance(10*time.Second - time.Millisecond)
@@ -144,8 +145,8 @@ func TestQueue_DoesNotClaimBeforeNextAttemptAt(t *testing.T) {
 		t.Fatalf("claimed before next_attempt_at: %+v", early)
 	}
 	clk.Advance(time.Millisecond)
-	if due := claim(t, q, "sms", 10); len(due) != 1 || due[0].Attempts != 2 {
-		t.Fatalf("at next_attempt_at the claim got %+v, want the delivery at attempt 2", due)
+	if due := claim(t, q, "sms", 10); len(due) != 1 || due[0].ID != jobs[0].ID {
+		t.Fatalf("at next_attempt_at the claim got %+v, want the delivery", due)
 	}
 }
 
@@ -191,7 +192,7 @@ func TestQueue_ReclaimedDeliveryRefusesTheOldLease(t *testing.T) {
 	if err := q.Fail(t.Context(), old, queue.StatusFailed, "late"); !errors.Is(err, queue.ErrLeaseLost) {
 		t.Fatalf("Fail with the old lease = %v, want ErrLeaseLost", err)
 	}
-	if err := q.Retry(t.Context(), old, clk.Now(), "late", false); !errors.Is(err, queue.ErrLeaseLost) {
+	if err := q.Retry(t.Context(), old, clk.Now(), "late", false, false); !errors.Is(err, queue.ErrLeaseLost) {
 		t.Fatalf("Retry with the old lease = %v, want ErrLeaseLost", err)
 	}
 	if err := q.Release(t.Context(), []queue.Job{old}); err != nil {
@@ -207,7 +208,7 @@ func TestQueue_ReclaimedDeliveryRefusesTheOldLease(t *testing.T) {
 
 // Covers: FR-SND-01
 // A row handed back unsent (a pause, a shutdown) is queued again as before the claim,
-// without an attempt (A-19).
+// with no attempt counted (A-19).
 func TestQueue_ReleaseReturnsUnsentDeliveriesWithoutAnAttempt(t *testing.T) {
 	q, pool, _, _ := setup(t, 3, "sms")
 	jobs := claim(t, q, "sms", 10)
@@ -221,7 +222,7 @@ func TestQueue_ReleaseReturnsUnsentDeliveriesWithoutAnAttempt(t *testing.T) {
 		t.Fatalf("%d of 3 released deliveries are queued with no attempt", n)
 	}
 	again := claim(t, q, "sms", 10)
-	if len(again) != 3 || again[0].Attempts != 1 {
-		t.Fatalf("claim after release = %+v, want 3 jobs at attempt 1", again)
+	if len(again) != 3 || again[0].Attempts != 0 {
+		t.Fatalf("claim after release = %+v, want 3 jobs with no attempt", again)
 	}
 }

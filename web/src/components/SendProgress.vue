@@ -209,13 +209,20 @@ const outcome = computed(() =>
     const name = channelName(c.channel, true)
     const what = c.channel === 'sms' ? ` ${n(c.sms_sent ?? 0)} SMS` : ''
     const missed = notSentOf(c)
-    if (c.accepted === 0) {
-      return `${name}: onaylanan ${n(c.frozen)} kişinin hiçbirine gönderilmedi.`
-    }
-    if (missed === 0) {
+    if (missed === 0 && c.unknown === 0) {
       return `${name}: onaylanan ${n(c.frozen)} kişinin hepsine${what} gönderildi.`
     }
-    return `${name}: onaylanan ${n(c.frozen)} kişiden ${n(c.accepted)} kişiye${what} gönderildi, ${n(missed)} kişiye gönderilmedi.`
+    if (c.accepted === 0 && c.unknown === 0) {
+      return `${name}: onaylanan ${n(c.frozen)} kişinin hiçbirine gönderilmedi.`
+    }
+    // Messages whose outcome stayed unknown may have gone out: said apart, never as not
+    // sent (the user's decision, 2026-12-01).
+    const clauses = [
+      ...(c.accepted > 0 ? [`${n(c.accepted)} kişiye${what} gönderildi`] : []),
+      ...(missed > 0 ? [`${n(missed)} kişiye gönderilmedi`] : []),
+      ...(c.unknown > 0 ? [`${n(c.unknown)} kişinin sonucu bilinmiyor`] : []),
+    ]
+    return `${name}: onaylanan ${n(c.frozen)} kişiden ${clauses.join(', ')}.`
   }),
 )
 
@@ -255,6 +262,12 @@ const notSent = computed(() => {
         label: `${name} izni geri çekildi`,
         note: 'Onaydan sonra bu kanaldan mesaj almak istemediğini bildirdi; gönderilmedi.',
       },
+      {
+        kind: 'unknown',
+        value: c.unknown,
+        label: `${name} sonucu bilinmiyor`,
+        note: 'Sağlayıcı son denemelere yanıt vermedi; mesaj gitmiş olabilir.',
+      },
     ]
     for (const k of kinds) {
       if (k.value > 0) {
@@ -264,6 +277,13 @@ const notSent = computed(() => {
   }
   return rows
 })
+
+/** The heading of the rows below the result. */
+const restHeading = computed(() =>
+  channels.value.some((c) => c.unknown > 0)
+    ? 'Gönderilmeyen ya da sonucu bilinmeyen kişiler ve nedenleri aşağıda; bu kişilere yeniden gönderilmez.'
+    : 'Gönderilmeyen kişiler ve nedenleri aşağıda; bu kişilere yeniden gönderilmez.',
+)
 
 const accepted =
   '“Gönderildi”, sağlayıcının mesajı kabul ettiği anlamına gelir; alıcıya ulaşıp ulaşmadığı ayrıca bildirilmiyor.'
@@ -419,7 +439,7 @@ function pieces(line: string): { text: string; keep: boolean }[] {
 
       <div v-if="state === 'completed' && notSent.length > 0" class="send-progress-rest">
         <p class="t-body send-progress-line">
-          Gönderilmeyen kişiler ve nedenleri aşağıda; bu kişilere yeniden gönderilmez.
+          {{ restHeading }}
         </p>
         <dl class="send-progress-rows">
           <UiFigure

@@ -19,10 +19,15 @@ const (
 	Accepted Class = iota
 	// Permanent: the provider refused it, and asking again will not change that.
 	Permanent
-	// Retryable: the outcome is unknown or the provider failed; the same key may go again.
+	// Retryable: the provider failed, or could not be reached; the message did not go,
+	// and the same key may go again.
 	Retryable
 	// RateLimited: the provider is under load; the whole channel waits (FR-SND-07).
 	RateLimited
+	// Unknown: no answer came after the request left (a timeout, a dropped connection);
+	// the provider may have taken the message, so the same key goes again to find out
+	// (D-05).
+	Unknown
 )
 
 func (c Class) String() string {
@@ -35,18 +40,23 @@ func (c Class) String() string {
 		return "retryable"
 	case RateLimited:
 		return "rate_limited"
+	case Unknown:
+		return "unknown"
 	}
 	return "class(" + strconv.Itoa(int(c)) + ")"
 }
 
-// Classify reads one answer: 2xx is accepted; 429 rate-limited; 408, 5xx, a timeout and
-// a network error retryable, since the message may or may not have gone and the key
+// Classify reads one answer: 2xx is accepted; 429 rate-limited; 408, 5xx and a provider
+// that could not be reached retryable; no answer after the request left (a timeout, a
+// dropped connection) unknown, since the message may or may not have gone and the key
 // makes another try safe; any other status permanent, a redirect included, since the
 // adapter follows none.
 func Classify(a provider.Answer) Class {
 	switch {
-	case a.Err != nil:
+	case a.Err != nil && provider.NotSent(a.Err):
 		return Retryable
+	case a.Err != nil:
+		return Unknown
 	case a.Status >= 200 && a.Status < 300:
 		return Accepted
 	case a.Status == http.StatusTooManyRequests:
@@ -61,10 +71,12 @@ func Classify(a provider.Answer) Class {
 // logs. It names no recipient.
 func Reason(a provider.Answer) string {
 	switch {
+	case a.Err != nil && provider.NotSent(a.Err):
+		return "the provider could not be reached"
 	case a.Err != nil && provider.IsTimeout(a.Err):
 		return "the provider call timed out"
 	case a.Err != nil:
-		return "the provider could not be reached or closed the connection"
+		return "the connection closed before the provider answered"
 	case a.Status == http.StatusTooManyRequests && a.Reason != "":
 		return "the provider answered 429 (" + a.Reason + ")"
 	}
@@ -78,7 +90,8 @@ type Policy struct {
 	// MaxAttempts bounds the attempts that were not 429s; MaxRateLimited the 429s.
 	MaxAttempts    int
 	MaxRateLimited int
-	// Jitter returns a duration in [0, max]; nil uses a seeded generator of its own.
+	// Jitter returns a duration in [0, max]. It is required: DefaultPolicy and
+	// NewJitter give a seeded one (NFR-TST-03).
 	Jitter func(max time.Duration) time.Duration
 }
 

@@ -122,7 +122,6 @@ services:
     environment:
       <<: [*base-env, *db-env, *content-env]
       WORKER_HTTP_ADDR: ":8082"
-      DISPLAY_TZ: ${DISPLAY_TZ:-Europe/Istanbul}
       SMS_SENDER_ID: ${SMS_SENDER_ID:-ORNEKMAGAZA}
       EMAIL_FROM_ADDRESS: ${EMAIL_FROM_ADDRESS:-bilgi@shop.example.com}
       SEND_RATE_PER_CHANNEL: ${SEND_RATE_PER_CHANNEL:-100}

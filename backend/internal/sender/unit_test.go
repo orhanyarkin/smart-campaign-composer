@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -92,8 +93,11 @@ func TestRetry_ClassifiesProviderResponses(t *testing.T) {
 		{provider.Answer{Status: 429}, sender.RateLimited},
 		{provider.Answer{Status: 500}, sender.Retryable},
 		{provider.Answer{Status: 503}, sender.Retryable},
-		{provider.Answer{Err: context.DeadlineExceeded}, sender.Retryable},
-		{provider.Answer{Err: errors.New("connection reset by peer")}, sender.Retryable},
+		// The request left and no answer came: the outcome is unknown.
+		{provider.Answer{Err: context.DeadlineExceeded}, sender.Unknown},
+		{provider.Answer{Err: errors.New("connection reset by peer")}, sender.Unknown},
+		// The connection was never made: the message did not go.
+		{provider.Answer{Err: &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}}, sender.Retryable},
 	} {
 		if got := sender.Classify(c.a); got != c.want {
 			t.Errorf("Classify(%+v) = %s, want %s", c.a, got, c.want)

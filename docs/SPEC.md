@@ -175,9 +175,11 @@ gives the reason. trace-check enforces this, as described in §1.
 - After `approved`, editing the brief or the content -> 409.
 
 ### 4.3 Delivery states
-`queued -> sending (leased) -> accepted | failed | failed_validation | skipped_no_consent`.
+`queued -> sending (leased) -> accepted | failed | failed_validation | skipped_no_consent | unknown`.
 A retryable error puts the delivery back to `queued` with `next_attempt_at`; the UI shows
-it as "retrying".
+it as "retrying". `unknown` ends a delivery whose outcome no answer settled, even after
+the confirming call: it may have gone out, so it is never counted as `failed`
+(FR-SND-06, the user's decision, 2026-12-01).
 
 ### 4.4 Worked example: "did not purchase"
 Rule: `city in [İstanbul]` AND `cart_add at_least 1 within 30d` AND
@@ -1157,8 +1159,9 @@ attempts.**
   - Every claim carries a lease token. A row that was reclaimed refuses a write with the
     old token, so a worker whose lease ran out cannot record a result over the new
     holder's.
-  - A claimed row the worker did not send (the channel paused, the worker is stopping)
-    goes back to `queued` without counting an attempt.
+  - A claim counts no attempt: the sender counts one in a write of its own right before
+    the call (A-19). A claimed row the worker did not send (the channel paused, the
+    worker is stopping) goes back to `queued` with no attempt counted.
 - Tests: `TestQueue_ConcurrentWorkersNeverHoldSameDelivery`,
   `TestQueue_ExpiredLeaseIsReclaimed`, `TestQueue_DoesNotClaimBeforeNextAttemptAt`,
   `TestQueue_ClaimTakesAtMostTheBatchOfOneChannel`,
@@ -1192,6 +1195,9 @@ attempts.**
     `List-Unsubscribe` and `List-Unsubscribe-Post` (FR-CNT-15).
   - One request carries one message (D-24): the key is the message's own, so a retry of
     one message never changes what another request carried.
+  - The HTTP client never sends a request again on its own (net/http would, for a POST
+    with an `Idempotency-Key` on a reused connection): every resend is the sender's,
+    counted, backed off and rate-limited (the slice-reviewer's finding 3).
   - The sender's identity (A-43): an SMS payload names `SMS_SENDER_ID` as its sender
     (D-25); an email payload is from `SENDER_NAME` at `EMAIL_FROM_ADDRESS`.
 - Tests: `TestIdempotencyKey_StableForSameCampaignUserChannel`,
@@ -1201,7 +1207,8 @@ attempts.**
   `TestProviderPayload_EmailIsFromTheSenderNameAndAddress`,
   `TestConfig_AcceptsAnAlphanumericSMSSenderID`,
   `TestConfig_RejectsSMSSenderIDOutsideTheAlphanumericRules`,
-  `TestConfig_RejectsEmailFromAddressThatIsNotOnePlainAddress`
+  `TestConfig_RejectsEmailFromAddressThatIsNotOnePlainAddress`,
+  `TestProvider_DroppedAnswerOnAWarmConnectionIsNotResentByTheClient`
 - Code: `internal/sender/payload.go`, `internal/sender/store.go` (the stored payload),
   `internal/provider/provider.go`, `internal/mockprovider` (the dedupe), `internal/config`
 
@@ -1232,13 +1239,24 @@ attempts.**
 **FR-SND-06 Retry policy.**
 - Accept:
   - Classification: 2xx -> `accepted`. Any 4xx other than 408 and 429 -> `failed`
-    (permanent). 408, 5xx, timeout and network errors -> retry. 429 -> rate-limited
-    retry.
+    (permanent). 408, 5xx and a provider that could not be reached (the connection was
+    never made) -> retry. A timeout or a connection that closed after the request left
+    -> retry with the outcome unknown: the provider may have taken the message. 429 ->
+    rate-limited retry.
   - Every provider call has the A-19 timeout: a call to a server that accepts the
     connection and never answers ends as a timeout error, which is then retried. This
     test comes in slice 5 with the provider adapter (NFR-REL-01).
   - Backoff: exponential, 1 s doubling to a 30 s cap, full jitter.
   - Retryable errors get at most 5 attempts, then `failed` with the last reason.
+  - An unknown outcome stays unknown until an answer settles it (a 2xx or a 4xx; a 5xx
+    or a 429 does not). When the last of the 5 leaves it unknown, one confirming call
+    with the same key and payload follows: a provider that took the message answers
+    with its original result, and the delivery ends `accepted`. If that call too ends
+    without an answer, the delivery ends `unknown`, never `failed` (D-05, the
+    slice-reviewer's findings 1 and 4, the user's decision, 2026-12-01).
+  - An attempt is counted when its call is about to start, in a write of its own (A-19),
+    so a worker that keeps dying on one delivery runs its attempts out: past the
+    confirming call the delivery ends `unknown` or `failed` without another call.
   - 429 has its own cap of 20 and does not use the 5.
   - The worker never sleeps on a delivery: the job returns with `next_attempt_at`.
 - Tests: `TestRetry_ClassifiesProviderResponses`,
@@ -1246,7 +1264,9 @@ attempts.**
   `TestRetry_BackoffIsExponentialWithFullJitterCapped`,
   `TestRetry_FailsAfterFiveAttemptsWithLastReason`,
   `TestRetry_429UsesSeparateCap`, `TestWorker_ProcessesOtherWorkWhileDeliveryWaits`,
-  `TestProvider_ReportsStatusRetryAfterAndMessageID`
+  `TestProvider_ReportsStatusRetryAfterAndMessageID`,
+  `TestRetry_UnknownOutcomeOnTheLastAttemptGetsOneConfirmingCall`,
+  `TestRetry_OutcomeStillUnknownAfterTheConfirmingCallEndsUnknown`
 - Code: `internal/sender/retry.go`, `internal/sender/sender.go` (`process`),
   `internal/provider/provider.go` (the call timeout)
 
@@ -1265,8 +1285,10 @@ attempts.**
 **FR-SND-08 Crash recovery without duplicates.**
 - Accept: if the worker is killed after the provider accepts but before the DB write,
   the delivery is reclaimed after lease expiry, it ends `accepted`, and the mock's count
-  for its key is 1.
-- Tests: `TestSend_WorkerCrashAfterAcceptRecoversWithoutDuplicate` (integration)
+  for its key is 1. This holds on the last allowed attempt too: the next worker makes
+  the confirming call (FR-SND-06).
+- Tests: `TestSend_WorkerCrashAfterAcceptRecoversWithoutDuplicate`,
+  `TestSend_CrashAfterAcceptOnTheLastAttemptEndsAccepted` (integration)
 - Code: `internal/queue/queue.go` (the lease token), `internal/sender/sender.go`
 
 **FR-SND-09 Campaign completion.**
@@ -1275,7 +1297,7 @@ attempts.**
     `completed`, even when the last two finish at the same moment.
   - The terminal counts add up to the frozen total.
   - `GET /api/campaigns/{id}/stats` gives, per channel, the frozen total, the count in
-    each delivery state, and for SMS the parts of the accepted messages (FR-SND-05); and
+    each delivery state (`unknown` included, shown apart: "sonucu bilinmiyor"), and for SMS the parts of the accepted messages (FR-SND-05); and
     the times the screen states the send with: when it was approved, when a message was
     last accepted, and when it completed.
   - The "Gönderim" step (the user's decision, 2026-12-01): while the campaign sends it
@@ -1445,7 +1467,7 @@ attempts.**
 **FR-OBS-01 Live dashboard.**
 - Accept:
   - Per channel it shows: frozen total, `queued`, retrying, `sending`, `accepted`,
-    `failed`, `failed_validation`, `skipped_no_consent` (each separate), throughput over
+    `failed`, `failed_validation`, `skipped_no_consent`, `unknown` (each separate), throughput over
     the last 10 s, the 429 count, the pause state (FR-SND-07's dashboard part, moved
     here in `08-send`), and for SMS how many went out (FR-SND-05).
   - SSE pushes updates within 1 s, and a reconnect gets a full snapshot.
@@ -1574,7 +1596,8 @@ attempts.**
 - Accept: under a high failure profile (20% 5xx, 10% 429, 5% accept-then-drop, 2% 400)
   with a worker restart mid-campaign:
   - every delivery reaches a terminal state;
-  - each key is delivered at most once (exactly once for `accepted`);
+  - each key is delivered at most once (exactly once for `accepted`), and a delivery
+    that ended in any other state than `accepted` or `unknown` was not delivered;
   - the counts add up.
 - Tests: `TestChaos_NoDuplicateAndAllTerminalUnderFailuresAndRestart` (integration)
 - Code: `internal/sender`, `internal/queue`, `internal/mockprovider`
@@ -1654,6 +1677,12 @@ attempts.**
   - Logs are slog JSON with ids.
   - A full flow captures api, worker and mock-provider logs, and no seed email, phone
     or name appears in them.
+  - The stored provider request (`deliveries.payload`) holds the recipient's address
+    and name: it goes only to the provider, never to a log, an error or an API answer.
+  - On the send path (the security guidance repeats it): every attempt reads consent
+    again right before its call and sends the payload stored at the first attempt with
+    the delivery's key (FR-SND-03, FR-SND-04); the mock's `/control/script` stays off
+    unless `MOCK_CONTROL_ENABLED=true`, which production refuses (FR-MCK-04).
 - Tests: `TestLogs_FullCampaignFlowLeaksNoPII` (integration)
 - Code: `internal/obs`, `internal/sender` (ids only), `internal/mockprovider` (the access line
   only)
@@ -2486,9 +2515,12 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
   provider call, after the rate limiter has let the message go; a batch claim (D-24)
   does not widen the gap. The few-millisecond gap between the check and the call is
   accepted.
-- **A-19 Timeouts:** provider HTTP timeout 2 s, lease 30 s. A lease expiry counts as an
-  attempt, which stops poison loops. A claimed row the worker hands back unsent (a
-  pause, a shutdown) is not an attempt.
+- **A-19 Timeouts:** provider HTTP timeout 2 s, lease 30 s. An attempt is counted when its
+  call is about to start, in a write committed before the render and the call, so a
+  lease that runs out after that has its attempt counted, which stops poison loops. A
+  claimed row the worker hands back unsent (a pause, a shutdown) or never reached is
+  not an attempt (the slice-reviewer's finding 5: counting at the claim charged a whole
+  batch).
 - **A-20 Limiters:**
   - Sender: a token bucket at `SEND_RATE_PER_CHANNEL` (100/s, at most 100), burst 1,
     measured on dispatch timestamps.
@@ -2576,7 +2608,8 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
     (0-10 with unsupported criteria), `age` 18-100, `unsupported_criteria` at most 10
     items of 1-200 runes.
   - Lengths: brief 2000 and email body 2000.
-  - Retry: 3 LLM attempts, and 5 provider attempts plus 20 rate-limit retries.
+  - Retry: 3 LLM attempts, and 5 provider attempts plus 20 rate-limit retries, and one
+    confirming call when the 5th left the outcome unknown (FR-SND-06).
 - **A-39 Footer example values:**
   - SMS: `RET:ORNEK->0000 MERSIS:0000000000000000` (39 runes).
     - It is the shortest form I found that keeps both parts the regulation requires

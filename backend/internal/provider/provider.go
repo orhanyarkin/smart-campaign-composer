@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -141,6 +142,12 @@ func (h *HTTP) Send(ctx context.Context, channel, key string, payload []byte) An
 	if err != nil {
 		return Answer{Err: err}
 	}
+	// net/http resends a POST that carries an Idempotency-Key on its own when a reused
+	// connection closes before the answer (Request.isReplayable). That resend would skip
+	// the sender's count, backoff and rate limit, so the request is made not replayable:
+	// every resend is the sender's (the slice-reviewer's finding 3, 08-send). The cost is
+	// a counted attempt when an idle connection had gone stale.
+	req.GetBody = nil
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set(HeaderIdempotencyKey, key)
 	resp, err := h.Client.Do(req)
@@ -185,6 +192,14 @@ func retryAfter(v string, now time.Time) time.Duration {
 		return t.Sub(now)
 	}
 	return 0
+}
+
+// NotSent reports whether err happened before the request could reach the provider: the
+// connection was never made (refused, unreachable, no such host). Any other error leaves
+// the outcome unknown: the provider may have taken the message (FR-SND-06).
+func NotSent(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial"
 }
 
 // IsTimeout reports whether err is a timeout of the call.

@@ -74,6 +74,7 @@ func TestConfig_MockProfileHasTheA21DefaultsAndRejectsRatesOverOne(t *testing.T)
 		{"MOCK_RATE_429", "1.5"},
 		{"MOCK_LATENCY_MIN", "2s", "MOCK_LATENCY_MAX", "1s"},
 		{"APP_ENV", "production", "MOCK_CONTROL_ENABLED", "true"},
+		{"MOCK_RETRY_AFTER", "1500ms"},
 	} {
 		if _, err := LoadMockProvider(envMap(with(minimalEnv(), kv...))); err == nil {
 			t.Errorf("%v: no startup error", kv)

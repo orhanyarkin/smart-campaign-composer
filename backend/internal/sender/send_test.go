@@ -3,6 +3,7 @@ package sender_test
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -191,6 +192,7 @@ func TestSend_NoRateLimit429sAndAtLeast90PerSecondWithoutFailures(t *testing.T) 
 			t.Fatalf("%s accepted %d, want 1000", ch, res.accepted[ch])
 		}
 		took := res.lastAccept[ch].Sub(res.dispatch[ch][0]).Seconds()
+		t.Logf("%s: 1000 accepted in %.2fs, %.1f a second; the mock's rate-limit 429s: %d", ch, took, 1000/took, res.rateLimited)
 		if rate := 1000 / took; rate < 90 {
 			t.Fatalf("%s: 1000 in %.1fs, %.1f a second; want at least 90", ch, took, rate)
 		}
@@ -218,7 +220,7 @@ func TestIdempotencyKey_StableForSameCampaignUserChannel(t *testing.T) {
 	if err != nil || len(first) != 1 {
 		t.Fatal(first, err)
 	}
-	if err := r.q.Retry(t.Context(), first[0], time.Now().Add(-time.Second), "test", false); err != nil { //nolint:forbidigo // due at once
+	if err := r.q.Retry(t.Context(), first[0], r.clk.Now().Add(-time.Second), "test", false, false); err != nil {
 		t.Fatal(err)
 	}
 	again, err := r.q.Claim(t.Context(), "sms", 1)
@@ -264,10 +266,31 @@ func TestSend_AcceptThenDropDoesNotDeliverTwice(t *testing.T) {
 	r.waitCompleted(id, 10*time.Second)
 	k := key(id, 1, "sms")
 	attempts, _, _ := r.attempts(id, 1, "sms")
-	if r.status(id, 1, "sms") != "accepted" || attempts != 2 || r.mock.Requests(k) != 2 || r.mock.Deliveries() != 1 {
-		t.Fatalf("status %s after %d attempts, %d requests, %d deliveries; want accepted, 2, 2, 1",
-			r.status(id, 1, "sms"), attempts, r.mock.Requests(k), r.mock.Deliveries())
+	if r.status(id, 1, "sms") != "accepted" || attempts != 2 || r.mock.Requests(k) != 2 {
+		t.Fatalf("status %s after %d attempts and %d requests; want accepted after 2", r.status(id, 1, "sms"), attempts, r.mock.Requests(k))
 	}
+	// The provider's own count of deliveries for the key (FR-MCK-05).
+	if n := r.deliveryCount(k); n != 1 {
+		t.Fatalf("the provider delivered the key %d times, want 1", n)
+	}
+}
+
+// deliveryCount asks the mock provider, over its API, how many times the key was
+// delivered (FR-MCK-05).
+func (r *rig) deliveryCount(k string) int {
+	r.t.Helper()
+	resp, err := http.Get(r.srv.URL + provider.PathDeliveries + k) //nolint:noctx // a test's one request
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var got struct {
+		Deliveries int `json:"deliveries"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		r.t.Fatal(err)
+	}
+	return got.Deliveries
 }
 
 // Covers: FR-SND-04
@@ -442,6 +465,48 @@ func TestRetry_429UsesSeparateCap(t *testing.T) {
 }
 
 // Covers: FR-SND-06
+// The fifth attempt ends without an answer although the provider took the message: one
+// confirming call with the same key and payload gets the original result, and the
+// delivery ends accepted, not failed (D-05, the slice-reviewer's finding 4).
+func TestRetry_UnknownOutcomeOnTheLastAttemptGetsOneConfirmingCall(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	id := r.approve(sendtest.Copy, 1, "sms")
+	for range 4 {
+		r.mock.Script(mockprovider.Scripted{Status: http.StatusServiceUnavailable})
+	}
+	r.mock.Script(mockprovider.Scripted{Drop: true})
+	r.start(r.sender())
+	r.waitCompleted(id, 10*time.Second)
+	k := key(id, 1, "sms")
+	attempts, _, _ := r.attempts(id, 1, "sms")
+	if got := r.status(id, 1, "sms"); got != "accepted" || attempts != 6 || r.deliveryCount(k) != 1 {
+		t.Fatalf("%s after %d attempts, %d deliveries; want accepted after 6, delivered once", got, attempts, r.deliveryCount(k))
+	}
+}
+
+// Covers: FR-SND-06
+// When the confirming call too ends without an answer, the delivery ends unknown, not
+// failed: it may have gone out (the user's decision, 2026-12-01).
+func TestRetry_OutcomeStillUnknownAfterTheConfirmingCallEndsUnknown(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	id := r.approve(sendtest.Copy, 1, "sms")
+	s := r.sender()
+	s.Provider = providerFunc(func(context.Context, string, string, []byte) provider.Answer {
+		return provider.Answer{Err: io.ErrUnexpectedEOF}
+	})
+	r.start(s)
+	r.waitCompleted(id, 10*time.Second)
+	attempts, _, reason := r.attempts(id, 1, "sms")
+	if got := r.status(id, 1, "sms"); got != queue.StatusUnknown || attempts != 6 {
+		t.Fatalf("%s after %d attempts (%q); want unknown after 5 attempts and the confirming call", got, attempts, reason)
+	}
+	st, err := campaign.Stats(t.Context(), r.pool, id, time.UTC, r.clk.Now())
+	if err != nil || st.Channels[0].Unknown != 1 || st.Channels[0].Failed != 0 {
+		t.Fatalf("stats = %+v, %v; want the delivery counted as unknown", st, err)
+	}
+}
+
+// Covers: FR-SND-06
 // A delivery that waits for its retry holds nothing up: the rest are sent meanwhile.
 func TestWorker_ProcessesOtherWorkWhileDeliveryWaits(t *testing.T) {
 	r := newRig(t, rigOptions{})
@@ -475,12 +540,51 @@ func TestSend_429PausesWholeChannelForRetryAfter(t *testing.T) {
 	r := newRig(t, rigOptions{})
 	id := r.approve(sendtest.Copy, 30, "sms")
 	s := r.sender()
-	s.Provider = answerFirst(s.Provider, "sms", provider.Answer{Status: http.StatusTooManyRequests, RetryAfter: time.Second})
+	s.Provider = answerFirst(s.Provider, "sms", provider.Answer{Status: http.StatusTooManyRequests, RetryAfter: 2 * time.Second})
+	// Every claim, with its time and size.
+	type claimed struct {
+		at time.Time
+		n  int
+	}
+	var (
+		mu     sync.Mutex
+		claims []claimed
+	)
+	s.Queue = &hookQueue{Queue: r.q, afterClaim: func(jobs []queue.Job) {
+		mu.Lock()
+		defer mu.Unlock()
+		claims = append(claims, claimed{r.clk.Now(), len(jobs)})
+	}}
 	r.start(s)
+
+	// During the pause: nothing in flight, and every claimed SMS that was not sent is
+	// back in the queue with no attempt counted (FR-SND-01, FR-SND-07).
+	r.waitFor("the pause to be recorded", 5*time.Second, func() bool {
+		return r.count("SELECT count(*) FROM channel_state WHERE channel = 'sms'") == 1
+	})
+	r.waitFor("the calls in flight to end", time.Second, func() bool {
+		return r.count("SELECT count(*) FROM deliveries WHERE status = 'sending'") == 0
+	})
+	waiting := r.count("SELECT count(*) FROM deliveries WHERE status = 'queued' AND attempts = 0")
+	sent := r.count("SELECT count(*) FROM deliveries WHERE status = 'accepted'")
+	if waiting+sent+1 != 30 || waiting == 0 {
+		t.Fatalf("during the pause %d wait with no attempt and %d went before it; with the 429 they must make 30", waiting, sent)
+	}
+
 	r.waitCompleted(id, 10*time.Second)
 	from, to := longestGap(r.dispatchLog("sms"))
-	if gap := to.Sub(from); gap < 950*time.Millisecond {
-		t.Fatalf("the longest pause between SMS dispatches was %s, want the second of Retry-After", gap)
+	if gap := to.Sub(from); gap < 1950*time.Millisecond {
+		t.Fatalf("the longest pause between SMS dispatches was %s, want the 2 s of Retry-After", gap)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, c := range claims {
+		if c.at.After(from.Add(100*time.Millisecond)) && c.at.Before(to.Add(-100*time.Millisecond)) {
+			t.Fatalf("a claim of %d at %s fell inside the pause from %s to %s", c.n, c.at, from, to)
+		}
+		if c.n > min(s.Rate, sender.InFlight) {
+			t.Fatalf("a claim took %d, more than a second of work or the free call slots", c.n)
+		}
 	}
 	if n := r.count("SELECT count(*) FROM channel_state WHERE channel = 'sms' AND paused_until IS NOT NULL"); n != 1 {
 		t.Fatal("the pause was not recorded for the dashboard")
@@ -557,7 +661,7 @@ func TestCampaign_FinalCountsSumToFrozenAudience(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range st.Channels {
-		ended := c.Accepted + c.Failed + c.FailedValidation + c.SkippedNoConsent
+		ended := c.Accepted + c.Failed + c.FailedValidation + c.SkippedNoConsent + c.Unknown
 		if ended != c.Frozen || c.Frozen != 100 || c.Queued+c.Retrying+c.Sending != 0 {
 			t.Fatalf("%s: %+v; the ends add up to %d, want the frozen 100 and nothing left", c.Channel, c, ended)
 		}
@@ -622,8 +726,9 @@ func TestSend_UserMatchingAfterApprovalIsNotAdded(t *testing.T) {
 }
 
 // Covers: FR-APR-04
-// A delivery cannot exist without its approval, and the worker sends only approved
-// campaigns.
+// A delivery cannot exist without its approval: the reference to the approval, checked at
+// commit, refuses it, so the worker never sees one. The claim also joins the approval,
+// as FR-APR-04 asks; this test proves the reference, which holds even without the join.
 func TestWorker_IgnoresDeliveriesWithoutApproval(t *testing.T) {
 	r := newRig(t, rigOptions{})
 	approved := r.approve(sendtest.Copy, 5, "sms")

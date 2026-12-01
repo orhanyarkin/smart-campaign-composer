@@ -101,7 +101,7 @@ func (r *rig) sender() *sender.Sender {
 	return &sender.Sender{
 		DB:       r.pool,
 		Queue:    r.q,
-		Provider: provider.NewHTTP(r.srv.URL, 2*time.Second, sender.DefaultInFlight, r.clk),
+		Provider: provider.NewHTTP(r.srv.URL, 2*time.Second, len(sender.Channels)*sender.InFlight, r.clk),
 		Clock:    r.clk,
 		Logger:   slog.New(slog.NewJSONHandler(r.logs, &slog.HandlerOptions{Level: slog.LevelDebug})).With("service", "worker"),
 		Settings: sendtest.Settings,

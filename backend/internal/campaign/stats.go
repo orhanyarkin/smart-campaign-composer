@@ -44,6 +44,8 @@ type ChannelStats struct {
 	Failed           int `json:"failed"`
 	FailedValidation int `json:"failed_validation"`
 	SkippedNoConsent int `json:"skipped_no_consent"`
+	// Unknown ended without an answer that settled whether it went out (FR-SND-06).
+	Unknown int `json:"unknown"`
 	// SMSSent is how many SMS went out: the parts of the accepted SMS, each counted on
 	// the text that was sent (FR-SND-05). Only the SMS channel has it.
 	SMSSent *int `json:"sms_sent,omitempty"`
@@ -61,6 +63,7 @@ const (
 	count(*) FILTER (WHERE status = 'failed'),
 	count(*) FILTER (WHERE status = 'failed_validation'),
 	count(*) FILTER (WHERE status = 'skipped_no_consent'),
+	count(*) FILTER (WHERE status = 'unknown'),
 	coalesce(sum(sms_parts) FILTER (WHERE status = 'accepted'), 0)
 FROM deliveries WHERE campaign_id = $1::uuid GROUP BY channel`
 )
@@ -127,7 +130,7 @@ func Stats(ctx context.Context, db *pgxpool.Pool, id string, zone *time.Location
 			c    ChannelStats
 			sent int
 		)
-		if err := rows.Scan(&ch, &c.Queued, &c.Retrying, &c.Sending, &c.Accepted, &c.Failed, &c.FailedValidation, &c.SkippedNoConsent, &sent); err != nil {
+		if err := rows.Scan(&ch, &c.Queued, &c.Retrying, &c.Sending, &c.Accepted, &c.Failed, &c.FailedValidation, &c.SkippedNoConsent, &c.Unknown, &sent); err != nil {
 			return SendStats{}, err
 		}
 		s, ok := byChannel[ch]

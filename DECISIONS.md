@@ -323,6 +323,15 @@ D-05.
       to a 30 s cap and full jitter, at most 5 attempts.
     - 429 has its own cap of 20 and pauses the whole channel for Retry-After.
     - The worker never sleeps on a delivery; the row returns with `next_attempt_at`.
+  - The confirming call (`ai-sessions/08-send`, 2026-12-01, the user's decision on the
+    slice-reviewer's findings 1 and 4): a timeout or a connection that closes after the
+    request left leaves the outcome unknown, and only a 2xx or a 4xx settles it. When
+    the 5th attempt leaves it unknown (or the worker died before it recorded the
+    answer), one more call with the same key and payload follows. A provider that took
+    the message answers with its original result, so the delivery ends `accepted`
+    instead of `failed`. If that call too ends without an answer, the delivery ends
+    `unknown`, a state of its own the screen shows apart ("sonucu bilinmiyor"), never
+    `failed`: it may have gone out.
 - **Why:**
   - The key makes an ambiguous outcome or a crash safe to retry.
   - A frozen payload means one key never carries two bodies.
@@ -331,6 +340,12 @@ D-05.
 - **Cost:**
   - Exactly-once holds only for a provider that honours the key. Most real providers
     would need option 2 or 3 in their adapter, which is not built here.
+  - The confirming call works because the mock honours the key: asked again, it answers
+    with the original result. Most real SMS providers take no idempotency key (§13,
+    researched in the spec interview), so with one of them the confirming step would
+    instead ask for the message's status by its id (the provider's message id, or our
+    own reference such as Vonage's `client_ref` or Netgsm's `referenceId`) before
+    deciding: option 3 above, in the adapter (the user's note, 2026-12-01).
   - The stored payload holds the rendered first name in the DB. It never goes to logs.
   - A delivery that uses up its retries stays `failed`; there is no re-queue (S-05).
   - `accepted` means the provider took the message, not that the handset got it (S-06).
@@ -1791,8 +1806,9 @@ D-05.
 - **Cost:**
   - Claimed rows wait under a lease until their turn, which is why a claim is kept to
     about one second of work and is handed back on a pause or a shutdown.
-  - Two writes per message (before the call and after it), about 400 a second on both
-    channels at full rate. Postgres carries that easily here; at a far higher rate the
+  - Two or three writes per message: the attempt is counted before the render and the
+    call, the payload is stored at the first attempt, and the answer after the call;
+    about 400 to 600 a second on both channels at full rate. Postgres carries that easily here; at a far higher rate the
     results would be written in batches too.
   - At millions of messages a day, one request per message costs real HTTP overhead; a
     batching adapter is then the next step, for a provider that reports each message.

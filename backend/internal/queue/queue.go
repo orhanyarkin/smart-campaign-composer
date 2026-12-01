@@ -22,6 +22,9 @@ const (
 	StatusFailed           = "failed"
 	StatusFailedValidation = "failed_validation"
 	StatusSkippedNoConsent = "skipped_no_consent"
+	// StatusUnknown ends a delivery whose outcome stayed unknown after the confirming
+	// call: it may have gone out, so it is not "failed" (FR-SND-06).
+	StatusUnknown = "unknown"
 )
 
 // ErrLeaseLost is a write for a claim whose lease ran out and was taken by another
@@ -38,7 +41,8 @@ type Job struct {
 	Key string
 	// Lease is the claim's token; every later write names it.
 	Lease string
-	// Attempts counts this claim; RateLimited the 429s before it (FR-SND-06).
+	// Attempts and RateLimited are the counts before this claim. The sender counts an
+	// attempt when its call is about to start, not at the claim (A-19).
 	Attempts    int
 	RateLimited int
 }
@@ -49,15 +53,16 @@ type Queue interface {
 	// Claim leases at most max due deliveries of channel, and moves their campaigns
 	// from approved to sending (FR-SND-09).
 	Claim(ctx context.Context, channel string, max int) ([]Job, error)
-	// Release hands claimed jobs back unsent, without counting the attempt (A-19).
+	// Release hands claimed jobs back unsent; no attempt was counted for them (A-19).
 	Release(ctx context.Context, jobs []Job) error
 	// Accept records the provider's acceptance.
 	Accept(ctx context.Context, job Job, providerID string) error
-	// Fail ends the delivery in a terminal state other than accepted.
+	// Fail ends the delivery in a terminal state other than accepted: failed,
+	// failed_validation, skipped_no_consent or unknown.
 	Fail(ctx context.Context, job Job, status, reason string) error
 	// Retry puts the delivery back for another attempt at at. rateLimited counts the
-	// attempt as a 429 (FR-SND-06).
-	Retry(ctx context.Context, job Job, at time.Time, reason string, rateLimited bool) error
+	// attempt as a 429; unknown says the attempt ended without an answer (FR-SND-06).
+	Retry(ctx context.Context, job Job, at time.Time, reason string, rateLimited, unknown bool) error
 }
 
 // DefaultLease is how long a claim holds its rows (A-19).
@@ -87,7 +92,7 @@ const claimSQL = `WITH picked AS (
 	FOR UPDATE OF d SKIP LOCKED
 ), claimed AS (
 	UPDATE deliveries d SET status = 'sending', lease_token = gen_random_uuid(), lease_until = $4,
-		attempts = d.attempts + 1, updated_at = $2
+		updated_at = $2
 	FROM picked WHERE d.id = picked.id
 	RETURNING d.id, d.campaign_id, d.user_id, d.channel, d.idempotency_key, d.lease_token, d.attempts, d.rate_limited, d.next_attempt_at
 ), started AS (
@@ -122,10 +127,10 @@ func (q *Postgres) Claim(ctx context.Context, channel string, max int) ([]Job, e
 	return jobs, nil
 }
 
-// releaseSQL puts claimed rows back as they were before the claim: queued, with the
-// attempt the claim counted taken back.
+// releaseSQL puts claimed rows back as they were before the claim: queued, unleased.
+// They were never sent, so no attempt was counted (A-19).
 const releaseSQL = `UPDATE deliveries d SET status = 'queued', lease_token = NULL, lease_until = NULL,
-	attempts = d.attempts - 1, updated_at = $3
+	updated_at = $3
 FROM unnest($1::bigint[], $2::text[]) AS r (id, token)
 WHERE d.id = r.id AND d.lease_token = r.token::uuid`
 
@@ -145,7 +150,7 @@ func (q *Postgres) Release(ctx context.Context, jobs []Job) error {
 }
 
 const acceptSQL = `UPDATE deliveries SET status = 'accepted', accepted_at = $3, provider_message_id = $4,
-	lease_token = NULL, lease_until = NULL, last_error = NULL, updated_at = $3
+	lease_token = NULL, lease_until = NULL, last_error = NULL, outcome_unknown = false, updated_at = $3
 WHERE id = $1 AND lease_token = $2::uuid`
 
 // Accept implements Queue.
@@ -154,13 +159,14 @@ func (q *Postgres) Accept(ctx context.Context, job Job, providerID string) error
 	return leased("accepting", job.ID, tag, err)
 }
 
-const failSQL = `UPDATE deliveries SET status = $3, last_error = $4, lease_token = NULL, lease_until = NULL, updated_at = $5
+const failSQL = `UPDATE deliveries SET status = $3, last_error = $4, lease_token = NULL, lease_until = NULL,
+	outcome_unknown = ($3 = 'unknown'), updated_at = $5
 WHERE id = $1 AND lease_token = $2::uuid`
 
 // Fail implements Queue.
 func (q *Postgres) Fail(ctx context.Context, job Job, status, reason string) error {
 	switch status {
-	case StatusFailed, StatusFailedValidation, StatusSkippedNoConsent:
+	case StatusFailed, StatusFailedValidation, StatusSkippedNoConsent, StatusUnknown:
 	default:
 		return fmt.Errorf("failing delivery %d: %q is not a failure state", job.ID, status)
 	}
@@ -169,16 +175,16 @@ func (q *Postgres) Fail(ctx context.Context, job Job, status, reason string) err
 }
 
 const retrySQL = `UPDATE deliveries SET status = 'queued', next_attempt_at = $3, last_error = $4,
-	rate_limited = rate_limited + $5, lease_token = NULL, lease_until = NULL, updated_at = $6
+	rate_limited = rate_limited + $5, outcome_unknown = $7, lease_token = NULL, lease_until = NULL, updated_at = $6
 WHERE id = $1 AND lease_token = $2::uuid`
 
 // Retry implements Queue.
-func (q *Postgres) Retry(ctx context.Context, job Job, at time.Time, reason string, rateLimited bool) error {
+func (q *Postgres) Retry(ctx context.Context, job Job, at time.Time, reason string, rateLimited, unknown bool) error {
 	n := 0
 	if rateLimited {
 		n = 1
 	}
-	tag, err := q.DB.Exec(ctx, retrySQL, job.ID, job.Lease, at, reason, n, q.Clock.Now())
+	tag, err := q.DB.Exec(ctx, retrySQL, job.ID, job.Lease, at, reason, n, q.Clock.Now(), unknown)
 	return leased("retrying", job.ID, tag, err)
 }
 

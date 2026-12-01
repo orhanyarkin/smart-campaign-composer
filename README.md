@@ -111,6 +111,12 @@ delivers a message twice (D-05). Like a real provider, the mock fails, answers l
 says 429 now and then (`MOCK_*` in `.env.example`, A-21): a 5xx, a timeout or a lost
 answer is tried again after a growing, random wait (up to 5 attempts), a 429 pauses the
 whole channel for its Retry-After (up to 20 times), and a refused address fails at once.
+When the last attempt ends without an answer, the message may have gone, so one
+confirming call with the same key follows: the provider answers with its original
+result if it took the message. If that call gets no answer either, the delivery ends
+"sonucu bilinmiyor", never "failed" (D-05). This relies on the mock honouring the key;
+most real SMS providers take none, and their adapter would ask for the message's status
+by its id instead.
 Each SMS is counted in parts on the text that goes out. The SMS carries the sender ID
 `SMS_SENDER_ID` (at most 11 ASCII letters, digits and spaces), not `SENDER_NAME`, which
 signs the email (D-25). The "Gönderim" step follows the send, asking every 2 s: one line
