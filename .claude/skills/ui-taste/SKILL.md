@@ -406,14 +406,20 @@ ux-reviewer's U9).
   "son gönderim 3 sn önce", the completion time), never a clock of when the page last
   asked, so a stall shows. When the state cannot be read, the screen says so in the info
   tone, keeps the last numbers with their age, and says whether the process goes on.
-- **A result leads; its exceptions follow, quieter** (slice 5, the ux-reviewer's U2): the
-  result sentence at `.t-lead`; then one sentence that sums the exceptions per channel
-  and says whether anything more happens to them ("SMS 6 kişiye gönderilmedi; bu
-  kişilere yeniden gönderilmez."); then each kind in `UiFigure quiet` rows with its
-  reason. Information, never red, and never heavier than the result.
+- **A result leads; its exceptions follow, quieter** (slice 5, the ux-reviewer's U2 and
+  the user's decision): the result at `.t-lead`, one line per channel with its base,
+  what happened and what did not ("SMS: onaylanan 246 kişiden 240 kişiye 251 SMS
+  gönderildi, 6 kişiye gönderilmedi."), so each count is printed once; then one sentence
+  that says whether anything more happens to the exceptions ("bu kişilere yeniden
+  gönderilmez"); then each kind in `UiFigure quiet` rows with its reason. Information,
+  never red, and never heavier than the result. A result where most did not happen keeps
+  its word in the warning tone (U11).
+- **A count stays with its word** (slice 5, U12): a number and the word it counts
+  ("246 kişiye", "251 SMS") never break across lines, and neither does "e-posta" at its
+  hyphen.
 - **A finished flow ends with its next action** (slice 5, the ux-reviewer's U10): under
-  the result of a completed send, one line, "Yeni bir kampanya başlatın.", links to a new
-  brief. The last step stays the current one while its page is open.
+  the result of a completed send, one link, "Yeni kampanya başlat", opens a new brief:
+  an action's label, without a period (U16). The last step stays the current one while its page is open.
 
 ## Screenshot checklist
 Score pass or fail, with the fix for every fail. Do not ship with a fail.

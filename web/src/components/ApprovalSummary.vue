@@ -5,14 +5,14 @@
 //   and when the counts were made. After the approval counted again (a 409 or 422), each
 //   changed row keeps the count the marketer saw beside the new one, the time line says
 //   so, and when the audience grew the marketer is asked again;
-// - approved: the frozen counts of the approved channels, with the count seen before
-//   where they differ (it can narrow: someone left the rule or revoked consent).
+// - approved: the time of the approval, and for a channel whose count the approval made
+//   again, both counts (it can narrow: someone left the rule or revoked consent). The
+//   frozen counts themselves are in the send's lines above it (SendProgress).
 import { computed } from 'vue'
 import { CHANNELS, type Channel, type ChannelCounts } from '../api/campaigns'
 import UiBanner from './ui/UiBanner.vue'
 import UiButton from './ui/UiButton.vue'
 import UiCheckbox from './ui/UiCheckbox.vue'
-import UiFigure from './ui/UiFigure.vue'
 import UiStatus from './ui/UiStatus.vue'
 
 const {
@@ -53,13 +53,25 @@ const number = new Intl.NumberFormat('tr-TR')
 
 function seenBefore(ch: Channel): string {
   const before = previous?.[ch]
-  if (before === undefined || before === counts[ch]) {
-    return ''
-  }
-  return mode === 'approved'
-    ? `Gördüğünüz: ${number.format(before)} kişi; onay anında yeniden sayıldı.`
+  return before === undefined || before === counts[ch]
+    ? ''
     : `Gördüğünüz: ${number.format(before)} kişi.`
 }
+
+// Approved, the counts are the send's, beside what went out (SendProgress; the user's
+// decision on the ux-reviewer's U2, 2026-12-01). The record keeps its time, and both
+// counts of a channel the approval counted again (FR-APR-05).
+const recountedLines = computed(() =>
+  channels.flatMap((ch) => {
+    const before = previous?.[ch]
+    const now = counts[ch]
+    return before === undefined || now === undefined || before === now
+      ? []
+      : [
+          `${NAMES[ch]}: gördüğünüz ${number.format(before)} kişi; onay anında ${number.format(now)} kişi olarak yeniden sayıldı.`,
+        ]
+  }),
+)
 
 const rows = computed(() =>
   (mode === 'select' ? CHANNELS : channels).map((ch) => ({
@@ -139,11 +151,13 @@ const approvedAt = computed(() =>
         <UiStatus tone="success">Onaylandı</UiStatus>
         <span class="t-sm t-muted t-num">{{ approvedAt }}</span>
       </div>
-      <dl class="approval-summary-figures">
-        <UiFigure v-for="r in rows" :key="r.ch" :label="r.name" :value="r.value" unit="kişi">
-          <template v-if="r.note" #default>{{ r.note }}</template>
-        </UiFigure>
-      </dl>
+      <p
+        v-for="line in recountedLines"
+        :key="line"
+        class="t-sm t-muted t-num approval-summary-time"
+      >
+        {{ line }}
+      </p>
     </template>
   </div>
 </template>

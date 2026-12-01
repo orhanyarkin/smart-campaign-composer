@@ -57,7 +57,7 @@ function serve(...answers: (SendStats | number)[]) {
 
 function render() {
   mounted = mount(SendProgress, {
-    props: { campaignId: 'c1' },
+    props: { campaignId: 'c1', frozen: { sms: 246, email: 286 }, channels: ['sms', 'email'] },
     global: { stubs: { RouterLink: RouterLinkStub } },
   })
   return mounted
@@ -110,19 +110,21 @@ it('SendProgress shows one line of progress while the campaign sends', async () 
   // Before the worker reaches it: a status, how long it has waited, and that nothing went.
   expect(wrapper.text()).toContain('Sırada')
   expect(wrapper.text()).toContain('onaydan bu yana 12 sn')
-  expect(wrapper.text()).toContain('Mesajlar gönderim için sırada; henüz hiçbir şey gönderilmedi.')
+  expect(wrapper.text()).toContain(
+    'SMS 246 kişiye, e-posta 286 kişiye gönderilmek üzere sırada; henüz hiçbir şey gönderilmedi.',
+  )
 
   await vi.advanceTimersByTimeAsync(2000)
   await flushPromises()
   expect(fetchMock).toHaveBeenCalledTimes(2)
   // One line, per channel, in people; the time is the last message's, so a stall shows.
   expect(wrapper.text()).toContain('Gönderiliyor')
-  expect(wrapper.text()).toContain('son gönderim 1 sn önce')
+  expect(wrapper.text()).toContain('son gönderim az önce')
   expect(wrapper.text()).toContain(
     'SMS 246 kişiden 200 kişiye, e-posta 286 kişiden 112 kişiye gönderildi.',
   )
   // Two sentences of one muted line, with the space between them.
-  expect(wrapper.text()).toContain('ayrıca bildirilmiyor. 4 mesaj yeniden denenecek.')
+  expect(wrapper.text()).toContain('ayrıca bildirilmiyor. SMS 4 kişiye yeniden denenecek.')
   expect(wrapper.text()).toContain('“Gönderildi”, sağlayıcının mesajı kabul ettiği anlamına gelir')
   expect(wrapper.find('dl').exists()).toBe(false)
   // The status word is announced; the count, which changes every 2 s, is not.
@@ -157,14 +159,18 @@ it('SendProgress shows the outcome per channel and the SMS that went out', async
   const wrapper = render()
   await flushPromises()
   const text = wrapper.text()
-  expect(text).toContain('Tamamlandı')
+  expect(wrapper.get('[aria-live="polite"]').text()).toBe('Tamamlandı')
+  expect(wrapper.find('.ui-status--success').exists()).toBe(true)
   expect(text).toContain('1 Aralık 2026 11:00')
-  // How many SMS went out, counted per message as sent, beside the people, and why the
-  // SMS are more than the people.
-  expect(wrapper.get('.t-lead').text()).toBe('240 kişiye 251 SMS ve 286 kişiye e-posta gönderildi.')
+  // Per channel, one line: the approved people, how many got it (and the SMS that went
+  // out, counted per message as sent), how many did not (the user's decision on U2).
+  expect(wrapper.findAll('.t-lead').map((l) => l.text())).toEqual([
+    'SMS: onaylanan 246 kişiden 240 kişiye 251 SMS gönderildi, 6 kişiye gönderilmedi.',
+    'E-posta: onaylanan 286 kişinin hepsine gönderildi.',
+  ])
   expect(text).toContain('Bazı alıcıların adıyla mesaj birden fazla SMS olarak gitti.')
-  // What did not go out: its sum per channel, then each way apart, with its reason.
-  expect(text).toContain('SMS 6 kişiye gönderilmedi; bu kişilere yeniden gönderilmez.')
+  // What did not go out: each way apart, quieter, with its reason.
+  expect(text).toContain('Gönderilmeyenler, nedenleriyle; bu kişilere yeniden gönderilmez.')
   const rows = wrapper.findAll('.ui-figure').map((r) => r.text())
   expect(rows).toHaveLength(3)
   expect(rows[0]).toContain('SMS gönderilemedi')
@@ -174,13 +180,41 @@ it('SendProgress shows the outcome per channel and the SMS that went out', async
   expect(rows[2]).toContain('SMS izni geri çekildi')
   expect(text).not.toContain('E-posta gönderilemedi')
   expect(wrapper.findAll('.ui-figure--quiet')).toHaveLength(3)
+  // A count stays on one line with its word, and "e-posta" whole (U12).
+  expect(wrapper.findAll('.send-progress-keep').map((k) => k.text())).toContain('251 SMS')
   // "Gönderildi" says what is known, no more; and the flow ends with its next action.
   expect(text).toContain('alıcıya ulaşıp ulaşmadığı ayrıca bildirilmiyor.')
-  expect(wrapper.getComponent(RouterLinkStub).props('to')).toBe('/')
+  const next = wrapper.getComponent(RouterLinkStub)
+  expect(next.props('to')).toBe('/')
+  expect(next.text()).toBe('Yeni kampanya başlat')
 
   // A completed send is not asked for again.
   await vi.advanceTimersByTimeAsync(10_000)
   expect(fetchMock).toHaveBeenCalledTimes(1)
+})
+
+// Covers: FR-SND-09
+// A send that ended with most of a channel not sent is not shown as a plain success
+// (the ux-reviewer's U11): the same word, in the warning tone, not red.
+it('SendProgress warns when most of a channel did not go out', async () => {
+  serve(
+    stats({
+      status: 'completed',
+      completed_at: '2026-12-01T11:00:03+03:00',
+      channels: [
+        channel({ channel: 'sms', frozen: 246, accepted: 12, failed: 234, sms_sent: 12 }),
+        channel({ channel: 'email', frozen: 286, accepted: 0, failed: 286 }),
+      ],
+    }),
+  )
+  const wrapper = render()
+  await flushPromises()
+  expect(wrapper.find('.ui-status--warning').text()).toBe('Tamamlandı')
+  expect(wrapper.find('.ui-status--danger').exists()).toBe(false)
+  expect(wrapper.findAll('.t-lead').map((l) => l.text())).toEqual([
+    'SMS: onaylanan 246 kişiden 12 kişiye 12 SMS gönderildi, 234 kişiye gönderilmedi.',
+    'E-posta: onaylanan 286 kişinin hiçbirine gönderilmedi.',
+  ])
 })
 
 // Covers: FR-SND-09
@@ -199,11 +233,12 @@ it('SendProgress says the send goes on when its state cannot be fetched', async 
   await flushPromises()
   expect(wrapper.text()).toContain('SMS 246 kişiden 200 kişiye gönderildi.')
 
-  await vi.advanceTimersByTimeAsync(2000)
+  await vi.advanceTimersByTimeAsync(8000)
   await flushPromises()
-  // The last numbers stay, with how old they are; the status says it is unknown, not lost.
+  // What it means for the send comes first; the last numbers stay, marked as last known,
+  // with how old they are (U4, U13).
   expect(wrapper.get('[aria-live="polite"]').text()).toBe('Durum alınamıyor')
-  expect(wrapper.text()).toContain('son bilgi 2 sn önce')
-  expect(wrapper.text()).toContain('SMS 246 kişiden 200 kişiye gönderildi.')
+  expect(wrapper.text()).toContain('son bilgi 8 sn önce')
   expect(wrapper.text()).toContain('Gönderim bundan etkilenmez; durum gelince burada görünür.')
+  expect(wrapper.text()).toContain('Son bilgiye göre SMS 246 kişiden 200 kişiye gönderilmişti.')
 })

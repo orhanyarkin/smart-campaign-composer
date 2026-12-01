@@ -160,8 +160,10 @@ gives the reason. trace-check enforces this, as described in §1.
    links, and that nothing has been sent yet.
 6. **Send:** the worker moves the campaign to `sending`, then `completed`. While it
    sends, the "Gönderim" step asks for the campaign's state every 2 s and shows one
-   line of progress; at the end it shows the outcome per channel and how many SMS went
-   out, counted per message as sent (FR-SND-09; the user's decision, 2026-12-01). The
+   line of progress; at the end it shows, per channel in one line, the approved people,
+   how many got the message (with the SMS that went out, counted per message as sent)
+   and how many did not, then each way a message did not go out (FR-SND-09; the user's
+   decisions, 2026-12-01). The approval's time and the approved messages stay below. The
    dashboard (S7) replaces the polling with the event stream.
 7. **Dashboard:** live status tiles per channel.
 
@@ -1280,6 +1282,14 @@ attempts.**
     asks every 2 s and shows one line of progress; when it is completed it shows the
     outcome per channel, each failure kind apart, and how many SMS went out. The
     dashboard (S7) replaces the polling.
+  - The outcome of a channel is one line with the approved people, how many got the
+    message (for SMS with the SMS that went out) and how many did not: "SMS: onaylanan
+    246 kişiden 240 kişiye 251 SMS gönderildi, 6 kişiye gönderilmedi." The approval
+    record below it keeps only its time, and both counts of a channel the approval
+    counted again (FR-APR-05), so the frozen counts are printed once (the user's
+    decision on the ux-reviewer's U2, 2026-12-01). A send where, in a channel, more did
+    not get the message than got it says "Tamamlandı" in the warning tone, not as a
+    plain success (U11).
   - Every state has a status word, a time and a sentence, and the time moves only when
     the send does (how long it has waited since approval, since a message last went out,
     or when it completed), so a stalled send shows; when the state cannot be fetched,
@@ -1290,7 +1300,8 @@ attempts.**
   `TestCampaignStats_SMSSentIsThePartsOfAcceptedMessages` (integration), vitest
   `SendProgress shows one line of progress while the campaign sends`, vitest
   `SendProgress shows the outcome per channel and the SMS that went out`, vitest
-  `SendProgress says the send goes on when its state cannot be fetched`
+  `SendProgress says the send goes on when its state cannot be fetched`, vitest
+  `SendProgress warns when most of a channel did not go out`
 - Code: `internal/sender/store.go` (`completeSQL`), `internal/queue/queue.go` (the first claim),
   `internal/campaign/stats.go`, `web/src/components/SendProgress.vue`
 

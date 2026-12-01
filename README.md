@@ -114,9 +114,10 @@ whole channel for its Retry-After (up to 20 times), and a refused address fails 
 Each SMS is counted in parts on the text that goes out. The SMS carries the sender ID
 `SMS_SENDER_ID` (at most 11 ASCII letters, digits and spaces), not `SENDER_NAME`, which
 signs the email (D-25). The "Gönderim" step follows the send, asking every 2 s: one line
-of progress while it sends, then how many people got the messages and how many SMS went
-out ("240 kişiye 251 SMS ve 284 kişiye e-posta gönderildi."), and each way a message did
-not go out, with its reason. "Gönderildi" means the provider accepted the message; no
+of progress while it sends, with how long since a message last went out, so a stall
+shows; then one line per channel ("SMS: onaylanan 246 kişiden 240 kişiye 251 SMS
+gönderildi, 6 kişiye gönderilmedi."), and each way a message did not go out, with its
+reason. "Gönderildi" means the provider accepted the message; no
 delivery report says it reached the phone (§2.2 of the spec). The live dashboard comes in
 slice 7.
 

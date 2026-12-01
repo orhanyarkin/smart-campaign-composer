@@ -122,8 +122,17 @@ test('marketer runs sample brief to completed dashboard', async ({ page }) => {
   // says 429 now and then; the page follows the send until every message has ended, and
   // says how many SMS went out, each counted as it was sent.
   await expect(page.getByText('Tamamlandı', { exact: true })).toBeVisible({ timeout: 90_000 })
+  // Per channel, one line: the approved people, how many got it (with the SMS that went
+  // out) and how many did not.
   await expect(
-    page.getByText(/^[\d.]+ kişiye [\d.]+ SMS ve [\d.]+ kişiye e-posta gönderildi\.$/),
+    page.getByText(
+      /^SMS: onaylanan 246 kişi(den [\d.]+ kişiye [\d.]+ SMS gönderildi, [\d.]+ kişiye gönderilmedi|nin hepsine [\d.]+ SMS gönderildi)\.$/,
+    ),
+  ).toBeVisible()
+  await expect(
+    page.getByText(
+      /^E-posta: onaylanan 286 kişi(den [\d.]+ kişiye gönderildi, [\d.]+ kişiye gönderilmedi|nin hepsine gönderildi)\.$/,
+    ),
   ).toBeVisible()
   // Every message ended: the ones that went out and the ones that did not add up to the
   // frozen audience (FR-SND-09).

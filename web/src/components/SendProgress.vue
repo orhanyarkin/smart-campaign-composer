@@ -1,24 +1,40 @@
 <script setup lang="ts">
 // The send of an approved campaign (SPEC §4.1 step 6, FR-SND-09; the user's decision 4A,
 // 2026-12-01). While the campaign sends it asks for its stats every 2 s and shows one line
-// of progress; once completed it says how many people got the messages and how many SMS
-// went out, each SMS counted on the text that was sent (FR-SND-05), and lists apart, and
-// quieter, each way a message did not go out. The dashboard (slice 7) streams the same
-// numbers instead of asking.
+// of progress; once completed it says, per channel in one line, how many people were
+// approved, how many got the message (and how many SMS went out, each counted on the text
+// that was sent, FR-SND-05), and how many did not (the user's decision on the
+// ux-reviewer's U2); then, quieter, each way a message did not go out. The dashboard
+// (slice 7) streams the same numbers instead of asking.
 //
-// Every state has the same shape (the ux-reviewer's U3, 08-send): a status word, a time,
-// a sentence. The time moves only when the send does, so a send that stalls shows it:
-// how long it has waited since approval, how long since a message last went out, or when
-// it completed. Only the status word is announced (aria-live): the counts change every
-// 2 s, which a screen reader must not read out each time (NFR-A11Y-01).
+// Every state has the same shape (the ux-reviewer's U3): a status word, a time, a
+// sentence. The time moves only when the send does, so a send that stalls shows it: how
+// long it has waited since approval, how long since a message last went out, or when it
+// completed. Only the status word is announced (aria-live): the counts change every 2 s,
+// which a screen reader must not read out each time (NFR-A11Y-01).
 import { computed, onBeforeUnmount, shallowRef } from 'vue'
-import { getStats, type ChannelStats, type SendStats } from '../api/campaigns'
+import {
+  getStats,
+  type Channel,
+  type ChannelCounts,
+  type ChannelStats,
+  type SendStats,
+} from '../api/campaigns'
 import { formatElapsed } from '../composables/useElapsed'
 import UiFigure from './ui/UiFigure.vue'
 import UiSkeleton from './ui/UiSkeleton.vue'
 import UiStatus from './ui/UiStatus.vue'
 
-const { campaignId } = defineProps<{ campaignId: string }>()
+const {
+  campaignId,
+  frozen,
+  channels: approved,
+} = defineProps<{
+  campaignId: string
+  /** The approval's frozen counts and channels: the send's totals before any stats came. */
+  frozen: ChannelCounts
+  channels: readonly Channel[]
+}>()
 const emit = defineEmits<{
   /** The send's state, each time it changes. */
   status: [status: SendStats['status']]
@@ -30,8 +46,9 @@ const POLL_MS = 2000
 const number = new Intl.NumberFormat('tr-TR')
 const stats = shallowRef<SendStats | null>(null)
 const unreachable = shallowRef(false)
-// When the stats last came, for "son bilgi ... önce" while they cannot be fetched.
+// When the stats last came, and since when they cannot be fetched.
 const fetchedAt = shallowRef(0)
+const failingSince = shallowRef(0)
 
 // The clock the waits are counted with, once a second while the send is not done.
 const now = shallowRef(Date.now())
@@ -57,6 +74,9 @@ async function poll() {
     if (stopped || (e instanceof DOMException && e.name === 'AbortError')) {
       return
     }
+    if (!unreachable.value) {
+      failingSince.value = Date.now()
+    }
     unreachable.value = true
   }
   if (stats.value?.status === 'completed') {
@@ -75,16 +95,29 @@ onBeforeUnmount(() => {
   controller?.abort()
 })
 
-/** How long ago a moment was, in words: "12 sn", "3 dk 5 sn". */
-function since(at: string | number): string {
+/** Whole seconds since a moment. */
+function secondsSince(at: string | number): number {
   const t = typeof at === 'number' ? at : Date.parse(at)
-  return formatElapsed(Math.max(0, Math.floor((now.value - t) / 1000)))
+  return Math.max(0, Math.floor((now.value - t) / 1000))
 }
 
-const NAMES: Record<ChannelStats['channel'], string> = { sms: 'SMS', email: 'e-posta' }
+/** "az önce" for the first seconds, then "12 sn önce" (the ux-reviewer's U17). */
+function ago(at: string | number): string {
+  const s = secondsSince(at)
+  return s < 5 ? 'az önce' : `${formatElapsed(s)} önce`
+}
+
+/** "SMS", and "e-posta" inside a sentence, "E-posta" at its start. */
+function channelName(ch: Channel, first: boolean): string {
+  return ch === 'sms' ? 'SMS' : first ? 'E-posta' : 'e-posta'
+}
+
+/** A count and its word, kept on one line by the template ("246 kişiye"). */
+const n = (v: number) => number.format(v)
 
 const channels = computed(() => stats.value?.channels ?? [])
-const sum = (pick: (c: ChannelStats) => number) => channels.value.reduce((n, c) => n + pick(c), 0)
+const sum = (pick: (c: ChannelStats) => number) => channels.value.reduce((t, c) => t + pick(c), 0)
+const notSentOf = (c: ChannelStats) => c.failed + c.failed_validation + c.skipped_no_consent
 
 type State = 'queued' | 'sending' | 'completed'
 const state = computed<State>(() => {
@@ -102,11 +135,13 @@ const state = computed<State>(() => {
 /** The time beside the status word, which moves only when the send does. */
 const time = computed(() => {
   const s = stats.value
+  if (unreachable.value) {
+    return s
+      ? `son bilgi ${ago(fetchedAt.value)}`
+      : `${formatElapsed(secondsSince(failingSince.value))} süredir`
+  }
   if (!s) {
     return ''
-  }
-  if (unreachable.value) {
-    return `son bilgi ${since(fetchedAt.value)} önce`
   }
   if (state.value === 'completed') {
     return s.completed_at
@@ -118,57 +153,63 @@ const time = computed(() => {
       : ''
   }
   if (state.value === 'sending' && s.last_sent_at) {
-    return `son gönderim ${since(s.last_sent_at)} önce`
+    return `son gönderim ${ago(s.last_sent_at)}`
   }
-  return `onaydan bu yana ${since(s.approved_at)}`
+  return secondsSince(s.approved_at) < 5
+    ? 'az önce onaylandı'
+    : `onaydan bu yana ${formatElapsed(secondsSince(s.approved_at))}`
 })
+
+/** The approved people per channel, from the approval: "SMS 246 kişiye, e-posta 286 kişiye". */
+const approvedPeople = computed(() =>
+  approved.map((ch, i) => `${channelName(ch, i === 0)} ${n(frozen[ch] ?? 0)} kişiye`).join(', '),
+)
 
 /** One line, per channel, in people (the unit every count on the step has). */
 const progress = computed(() => {
-  const parts = channels.value.map((c, i) => {
-    const name = c.channel === 'sms' ? 'SMS' : i === 0 ? 'E-posta' : 'e-posta'
-    return `${name} ${number.format(c.frozen)} kişiden ${number.format(c.accepted)} kişiye`
-  })
-  return `${parts.join(', ')} gönderildi.`
-})
-
-const retrying = computed(() => sum((c) => c.retrying))
-
-/** "240 kişiye 251 SMS ve 283 kişiye e-posta gönderildi." */
-const outcome = computed(() => {
-  const parts = channels.value.map((c) =>
-    c.channel === 'sms'
-      ? `${number.format(c.accepted)} kişiye ${number.format(c.sms_sent ?? 0)} SMS`
-      : `${number.format(c.accepted)} kişiye e-posta`,
+  const parts = channels.value.map(
+    (c, i) => `${channelName(c.channel, i === 0)} ${n(c.frozen)} kişiden ${n(c.accepted)} kişiye`,
   )
-  return `${parts.join(' ve ')} gönderildi.`
+  return `${parts.join(', ')} gönderildi`
 })
+
+/**
+ * One line per channel: the approved people, how many got it (and the SMS that went
+ * out), how many did not (the user's decision on the ux-reviewer's U2, 2026-12-01):
+ * "SMS: onaylanan 246 kişiden 240 kişiye 251 SMS gönderildi, 6 kişiye gönderilmedi."
+ */
+const outcome = computed(() =>
+  channels.value.map((c) => {
+    const name = channelName(c.channel, true)
+    const what = c.channel === 'sms' ? ` ${n(c.sms_sent ?? 0)} SMS` : ''
+    const missed = notSentOf(c)
+    if (c.accepted === 0) {
+      return `${name}: onaylanan ${n(c.frozen)} kişinin hiçbirine gönderilmedi.`
+    }
+    if (missed === 0) {
+      return `${name}: onaylanan ${n(c.frozen)} kişinin hepsine${what} gönderildi.`
+    }
+    return `${name}: onaylanan ${n(c.frozen)} kişiden ${n(c.accepted)} kişiye${what} gönderildi, ${n(missed)} kişiye gönderilmedi.`
+  }),
+)
+
+/**
+ * More did not get the message than got it, in some channel: the send is complete but
+ * mostly failed, so its status takes the warning tone (the ux-reviewer's U11). Not red:
+ * there is nothing the marketer can fix on this screen.
+ */
+const mostlyFailed = computed(() => channels.value.some((c) => notSentOf(c) > c.accepted))
 
 /** Some recipients' names made the SMS more than one message (FR-CNT-10). */
 const moreSMS = computed(() =>
   channels.value.some((c) => c.channel === 'sms' && (c.sms_sent ?? 0) > c.accepted),
 )
 
-const notSentOf = (c: ChannelStats) => c.failed + c.failed_validation + c.skipped_no_consent
-
-/** "SMS 6 kişiye, e-posta 3 kişiye gönderilmedi; ..." */
-const notSentSentence = computed(() => {
-  const parts = channels.value
-    .filter((c) => notSentOf(c) > 0)
-    .map((c, i) => {
-      const name = NAMES[c.channel]
-      return `${i === 0 ? name.charAt(0).toLocaleUpperCase('tr') + name.slice(1) : name} ${number.format(notSentOf(c))} kişiye`
-    })
-  return parts.length > 0
-    ? `${parts.join(', ')} gönderilmedi; bu kişilere yeniden gönderilmez.`
-    : ''
-})
-
 /** Each way a message ended without going out, per channel, when it happened. */
 const notSent = computed(() => {
   const rows: { key: string; label: string; value: number; note: string }[] = []
   for (const c of channels.value) {
-    const name = c.channel === 'sms' ? 'SMS' : 'E-posta'
+    const name = channelName(c.channel, true)
     const kinds = [
       {
         kind: 'failed',
@@ -201,18 +242,47 @@ const notSent = computed(() => {
 const accepted =
   '“Gönderildi”, sağlayıcının mesajı kabul ettiği anlamına gelir; alıcıya ulaşıp ulaşmadığı ayrıca bildirilmiyor.'
 
-// The muted line under a sentence that says "gönderildi": what the word means, then
-// what qualifies the numbers above it (the ux-reviewer's U6).
-const sendingNote = computed(() =>
-  retrying.value > 0
-    ? `${accepted} ${number.format(retrying.value)} mesaj yeniden denenecek.`
-    : accepted,
+/**
+ * While it sends, what did not go out yet and what waits for a retry, per channel, in
+ * people (the ux-reviewer's U14): "SMS 2 kişiye gönderilmedi, 4 kişiye yeniden
+ * denenecek."
+ */
+const sendingNote = computed(() => {
+  const parts = channels.value.flatMap((c, i) => {
+    const said = [
+      ...(notSentOf(c) > 0 ? [`${n(notSentOf(c))} kişiye gönderilmedi`] : []),
+      ...(c.retrying > 0 ? [`${n(c.retrying)} kişiye yeniden denenecek`] : []),
+    ]
+    return said.length > 0 ? [`${channelName(c.channel, i === 0)} ${said.join(', ')}`] : []
+  })
+  if (parts.length === 0) {
+    return accepted
+  }
+  const line = parts.join('; ')
+  return `${accepted} ${line.charAt(0).toLocaleUpperCase('tr')}${line.slice(1)}.`
+})
+
+/** The progress as last known, while the state cannot be read (the ux-reviewer's U13). */
+const lastKnown = computed(
+  () => `Son bilgiye göre ${progress.value.replace(/gönderildi$/, 'gönderilmişti')}.`,
 )
+
 const completedNote = computed(() =>
   moreSMS.value
     ? `${accepted} Bazı alıcıların adıyla mesaj birden fazla SMS olarak gitti.`
     : accepted,
 )
+
+/**
+ * A sentence in pieces, so that a count stays on one line with its word and "e-posta"
+ * is never broken at its hyphen (the ux-reviewer's U12).
+ */
+function pieces(line: string): { text: string; keep: boolean }[] {
+  return line
+    .split(/(\d[\d.]*\s\S+|[Ee]-posta)/)
+    .filter((t) => t !== '')
+    .map((t) => ({ text: t, keep: /^(\d|[Ee]-posta)/.test(t) }))
+}
 </script>
 
 <template>
@@ -225,9 +295,18 @@ const completedNote = computed(() =>
     <div v-else-if="stats === null" class="send-progress-state">
       <p class="send-progress-status">
         <span aria-live="polite"><UiStatus tone="info">Durum alınamıyor</UiStatus></span>
+        <span class="t-sm t-muted t-num">{{ time }}</span>
       </p>
       <p class="t-body send-progress-line">
         Gönderim bundan etkilenmez; durum gelince burada görünür.
+      </p>
+      <p class="t-sm t-muted t-num send-progress-line">
+        <span
+          v-for="(p, i) in pieces(`${approvedPeople} gönderilmek üzere onaylandı.`)"
+          :key="i"
+          :class="{ 'send-progress-keep': p.keep }"
+          >{{ p.text }}</span
+        >
       </p>
     </div>
 
@@ -236,34 +315,77 @@ const completedNote = computed(() =>
         <p class="send-progress-status">
           <span aria-live="polite">
             <UiStatus v-if="unreachable" tone="info">Durum alınamıyor</UiStatus>
-            <UiStatus v-else-if="state === 'completed'" tone="success">Tamamlandı</UiStatus>
+            <UiStatus v-else-if="state === 'completed'" :tone="mostlyFailed ? 'warning' : 'success'"
+              >Tamamlandı</UiStatus
+            >
             <UiStatus v-else-if="state === 'sending'" tone="info">Gönderiliyor</UiStatus>
             <UiStatus v-else tone="info">Sırada</UiStatus>
           </span>
           <span v-if="time" class="t-sm t-muted t-num">{{ time }}</span>
         </p>
 
-        <template v-if="state === 'queued'">
+        <!-- The state cannot be read: what that means for the send comes first, then the
+             last numbers, as last known (the ux-reviewer's U13). -->
+        <template v-if="unreachable">
           <p class="t-body send-progress-line">
-            Mesajlar gönderim için sırada; henüz hiçbir şey gönderilmedi.
+            Gönderim bundan etkilenmez; durum gelince burada görünür.
+          </p>
+          <p class="t-sm t-muted t-num send-progress-line">
+            <span
+              v-for="(p, i) in pieces(lastKnown)"
+              :key="i"
+              :class="{ 'send-progress-keep': p.keep }"
+              >{{ p.text }}</span
+            >
+          </p>
+        </template>
+        <template v-else-if="state === 'queued'">
+          <p class="t-body t-num send-progress-line">
+            <span
+              v-for="(p, i) in pieces(
+                `${approvedPeople} gönderilmek üzere sırada; henüz hiçbir şey gönderilmedi.`,
+              )"
+              :key="i"
+              :class="{ 'send-progress-keep': p.keep }"
+              >{{ p.text }}</span
+            >
           </p>
         </template>
         <template v-else-if="state === 'sending'">
-          <p class="t-body t-num send-progress-line">{{ progress }}</p>
-          <p class="t-sm t-muted send-progress-line">{{ sendingNote }}</p>
+          <p class="t-body t-num send-progress-line">
+            <span
+              v-for="(p, i) in pieces(`${progress}.`)"
+              :key="i"
+              :class="{ 'send-progress-keep': p.keep }"
+              >{{ p.text }}</span
+            >
+          </p>
+          <p class="t-sm t-muted t-num send-progress-line">
+            <span
+              v-for="(p, i) in pieces(sendingNote)"
+              :key="i"
+              :class="{ 'send-progress-keep': p.keep }"
+              >{{ p.text }}</span
+            >
+          </p>
         </template>
         <template v-else>
-          <p class="t-lead t-num send-progress-line">{{ outcome }}</p>
+          <p v-for="line in outcome" :key="line" class="t-lead t-num send-progress-line">
+            <span
+              v-for="(p, i) in pieces(line)"
+              :key="i"
+              :class="{ 'send-progress-keep': p.keep }"
+              >{{ p.text }}</span
+            >
+          </p>
           <p class="t-sm t-muted send-progress-line">{{ completedNote }}</p>
         </template>
-
-        <p v-if="unreachable" class="t-sm t-muted send-progress-line">
-          Gönderim bundan etkilenmez; durum gelince burada görünür.
-        </p>
       </div>
 
       <div v-if="state === 'completed' && notSent.length > 0" class="send-progress-rest">
-        <p class="t-body send-progress-line">{{ notSentSentence }}</p>
+        <p class="t-body send-progress-line">
+          Gönderilmeyenler, nedenleriyle; bu kişilere yeniden gönderilmez.
+        </p>
         <dl class="send-progress-rows">
           <UiFigure
             v-for="r in notSent"
@@ -278,7 +400,7 @@ const completedNote = computed(() =>
       </div>
 
       <p v-if="state === 'completed'" class="t-body">
-        <RouterLink to="/">Yeni bir kampanya başlatın.</RouterLink>
+        <RouterLink to="/">Yeni kampanya başlat</RouterLink>
       </p>
     </template>
   </div>
@@ -307,6 +429,11 @@ const completedNote = computed(() =>
 
 .send-progress-line {
   max-width: var(--measure);
+}
+
+/* A count and its word, and "e-posta", stay on one line (U12). */
+.send-progress-keep {
+  white-space: nowrap;
 }
 
 .send-progress-rest {

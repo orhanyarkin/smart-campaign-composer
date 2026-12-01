@@ -51,7 +51,7 @@ const {
   open = null,
   level = 2,
   linksFinal = false,
-  sent = false,
+  approved = false,
 } = defineProps<{
   texts: Record<ContentField, string>
   renderContext: RenderContext
@@ -68,11 +68,11 @@ const {
   /** The links are the campaign's own (after approval), not samples. */
   linksFinal?: boolean
   /**
-   * The send completed: the SMS that went out are counted above, per message, so the
-   * estimate under the SMS goes into its details, in the past tense (the ux-reviewer's
-   * U1, 08-send).
+   * The campaign is approved: the SMS cost was an estimate made at approval, said in the
+   * past tense, and the send counts what went out, per message, above it (the
+   * ux-reviewer's U1 and U15, 08-send).
    */
-  sent?: boolean
+  approved?: boolean
 }>()
 const emit = defineEmits<{
   saved: [campaign: Campaign]
@@ -234,7 +234,10 @@ const show = (ch: Channel) => channels.includes(ch)
         <div v-else class="content-message-view">
           <ContentPreview :body="preview.sms" :dimmed="mode === 'rejected'" />
           <template v-if="sms">
-            <div v-if="!sent" class="content-cost-block">
+            <p v-if="approved" class="t-sm t-muted t-num" data-testid="sms-parts">
+              {{ sms.estimated }}
+            </p>
+            <div v-else class="content-cost-block">
               <p
                 class="t-sm t-num"
                 :class="sms.parts > 1 ? 'content-cost' : 't-muted'"
@@ -246,11 +249,14 @@ const show = (ch: Channel) => channels.includes(ch)
               <p v-for="reason in sms.ownReasons" :key="reason" class="t-sm">{{ reason }}</p>
             </div>
             <UiDetails summary="SMS ayrıntıları">
-              <p v-if="sent" class="t-num">{{ sms.estimated }}</p>
               <p class="t-num">{{ sms.length }}</p>
               <p v-for="reason in sms.reasons" :key="reason">
                 {{ reason }} SMS sayısı kişinin ismine göre değişebilir;
-                {{ sent ? 'gönderilen sayı yukarıda.' : 'kesin sayı gönderimde belli olur.' }}
+                {{
+                  approved
+                    ? 'gönderilen sayı gönderimde sayılır.'
+                    : 'kesin sayı gönderimde belli olur.'
+                }}
               </p>
               <p>{{ linkNote }}</p>
             </UiDetails>

@@ -275,11 +275,6 @@ const locked = computed(() => {
 })
 
 const approvedChannels = computed(() => approval.value?.channels ?? [])
-
-// The send's state as SendProgress last read it; the campaign prop is not reloaded while
-// the send runs. Once completed, the SMS estimate under the message gives way to the
-// count of what went out (the ux-reviewer's U1, 08-send).
-const sendStatus = shallowRef<Campaign['status']>(campaign.status)
 </script>
 
 <template>
@@ -304,7 +299,11 @@ const sendStatus = shallowRef<Campaign['status']>(campaign.status)
     <!-- Approved: the step is the send now. How far it has come leads (FR-SND-09), then
          what went into the queue, as it was frozen. -->
     <template v-else-if="approval">
-      <SendProgress :campaign-id="campaign.id" @status="sendStatus = $event" />
+      <SendProgress
+        :campaign-id="campaign.id"
+        :frozen="approval.frozen_counts"
+        :channels="approval.channels"
+      />
       <ApprovalSummary
         mode="approved"
         :channels="approval.channels"
@@ -324,7 +323,7 @@ const sendStatus = shallowRef<Campaign['status']>(campaign.status)
           mode="checked"
           :level="3"
           links-final
-          :sent="sendStatus === 'completed'"
+          approved
           :channels="approvedChannels"
         />
       </UiSection>
