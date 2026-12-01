@@ -17,7 +17,8 @@ import (
 
 // The graders are pure functions of a record and the case set (EVAL-02): they run the
 // app's own validators on the recorded answers again, so grading a run again gives the
-// same grades unless a grader or a validator changed.
+// same grades unless a grader, a validator or the case set changed. The case set is
+// today's, not the run's, so the report says when the two differ (the code tour's B7).
 
 // AudienceGrade is the grade of one audience call.
 type AudienceGrade struct {
@@ -313,6 +314,8 @@ type Graded struct {
 	Content  map[int]ContentGrade
 	// Unknown lists calls whose case the case set no longer has.
 	Unknown []string
+	// CasesHash names the case set the calls were graded against, today's.
+	CasesHash string
 }
 
 // Grade grades every call of a record that ran to an end, against the current case
@@ -323,7 +326,7 @@ func Grade(rec Record) (Graded, error) {
 		return Graded{}, err
 	}
 	g := newGrader(rec.Header, cases)
-	out := Graded{Record: rec, Audience: map[int]AudienceGrade{}, Content: map[int]ContentGrade{}}
+	out := Graded{Record: rec, Audience: map[int]AudienceGrade{}, Content: map[int]ContentGrade{}, CasesHash: CasesHash()}
 	for i, c := range rec.Calls {
 		if c.Error == ErrorStoppedAtCap {
 			continue

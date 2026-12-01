@@ -241,6 +241,9 @@ func Report(g Graded) string {
 		w(" %s %g / %g / %g / %g (checked %s);", m, p.Input, p.CacheWrite, p.CacheRead, p.Output, p.Checked)
 	}
 	w("\n- REPEAT=%d: with this few samples, p95 latency is noisy (A-42). Rates are of the calls that got an answer; errors are counted apart.\n\n", o.Repeat)
+	if h.CasesHash != "" && g.CasesHash != "" && h.CasesHash != g.CasesHash {
+		w("- **The case set changed since this run** (`%s` then, `%s` now): the calls are graded against today's briefs and gold rules, which may not be the ones the run answered.\n\n", h.CasesHash, g.CasesHash)
+	}
 	if len(g.Unknown) > 0 {
 		w("- Not graded: %d calls of cases the case set no longer has (%s).\n\n", len(g.Unknown), strings.Join(dedupe(g.Unknown), ", "))
 	}

@@ -2362,8 +2362,10 @@ is verified.
   - Each run writes, under `eval/results/` (committed):
     - `<date>-<label>.jsonl`: every attempt's raw answer, stop reason, usage and
       latency. The graders read only this record, so `make eval-report RUN=<file>`
-      grades a run again without a call, for example after a grader fix. Its first
-      line pins what was measured: the git revision, marked dirty when `backend/` had
+      grades a run again without a call, for example after a grader fix. It grades
+      against today's case set; when that set's hash differs from the one the record
+      names, the report says so at its top, since a gold rule may have changed under
+      the run (the code tour's B7, 2026-12-01). Its first line pins what was measured: the git revision, marked dirty when `backend/` had
       changes, the fixed prompt of each call and form, in full, and each call's
       structured-output schema as sent;
     - `<date>-<label>.md`, the report, with one row per (call, model, effort, prompt
@@ -2396,6 +2398,7 @@ is verified.
   `TestEval_RejectsAPromptFormTheAppDoesNotHave`,
   `TestEval_CountsAnAttemptWithoutAnswerAsError`,
   `TestEval_RegradesARunFromItsRecordWithoutCalls`,
+  `TestEvalReport_WarnsWhenTheCaseSetChangedSinceTheRun`,
   `TestEval_WritesRecordReportAndLedgerRow`,
   `TestEval_FlagsAnswerServedByAnotherModel`,
   `TestEval_BuildsTheCatalogTheAppLoads` (integration),

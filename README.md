@@ -326,7 +326,12 @@ make eval MODELS=claude-opus-5-5 EFFORTS="low high" CALLS=content SMS_PROMPT=one
   Console shows the bill, and the ledger has a column for that amount.
 
 The graders read only the record, so `make eval-report RUN=eval/results/<file>.jsonl`
-grades a run again for free after a grader changes.
+grades a run again for free after a grader changes. It grades against today's case set
+and says so at the top of the report when that set changed since the run. The
+committed reports are the ones written on the day of each run: graded again today,
+they also show the measures added since (such as the action verb before the link), so
+`make eval-report` rewrites them with those, and `git checkout` brings the originals
+back.
 
 ## Security
 The threat model and the rules are in `.claude/claude-security-guidance.md`; the
