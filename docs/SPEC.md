@@ -78,7 +78,7 @@ disagree, fix one of them in the same change.
 | İYS integration | The user-table consent fields stand in for İYS |
 | DKIM signing, SPF and DMARC | The sending provider signs, and RFC 8058 needs its signature to cover the unsubscribe headers (FR-CNT-15). The mock signs nothing |
 | Third-party SMS link shortener | Our own minimal `/r/{code}` redirect covers SMS (FR-CNT-16) |
-| Several sender instances | The limiter is in-process. Real: a distributed limiter |
+| Several sending workers | The limiter is in-process, so an advisory lock lets one worker send at a time and a second one stands by (D-01). Real: a distributed limiter (S-13) |
 | SMS sender ID registration | Turkish networks take only a registered alphanumeric sender ID (§13); the sending provider registers it. `SMS_SENDER_ID` is an obvious placeholder (D-25) |
 | A mock provider that survives a restart | Its dedupe record and delivery counts live in memory, so a mock restarted during a send forgets them. A real provider keeps them |
 | Rule editing by hand, event-order operator, OR across fields | The rule only comes from the brief. See Suggestions |
@@ -1189,11 +1189,19 @@ attempts.**
   - The mock's own limit (FR-MCK-02) checks this independently. With random failures
     off, a 1,000-per-channel run gets zero rate-limit 429s from the mock and sustains at
     least 90/s per channel.
+  - "Across all workers": the limiter lives in the process, so only one worker sends at
+    a time. It holds a Postgres advisory lock while it sends; another worker on the
+    same database stands by and takes over when the first stops or loses its lock
+    connection (D-01, the code tour's B4, 2026-12-01).
 - Tests: `TestRateLimiter_NeverExceedsRatePerChannel` (fake clock),
   `TestSend_DispatchLogAtMost100PerChannelInAnySlidingSecond`,
   `TestSend_ChannelsAreLimitedIndependently`,
-  `TestSend_NoRateLimit429sAndAtLeast90PerSecondWithoutFailures` (integration)
-- Code: `internal/sender/ratelimit.go`, `internal/sender/sender.go` (the dispatcher)
+  `TestSend_NoRateLimit429sAndAtLeast90PerSecondWithoutFailures` (integration),
+  `TestSend_SecondWorkerSendsNothingWhileTheFirstHoldsTheLock`,
+  `TestSend_StandbyWorkerTakesOverWhenTheSenderStops`,
+  `TestSend_WorkerThatLosesTheLockStopsSendingUntilItTakesItAgain`
+- Code: `internal/sender/ratelimit.go`, `internal/sender/sender.go` (the dispatcher),
+  `internal/sender/lock.go` (the send lock)
 
 **FR-SND-03 Every attempt carries the idempotency key and the same payload.**
 - Accept:
@@ -2547,7 +2555,7 @@ done" with a reason) and CI is green on `main`. No bonus starts before that.
 ## 11. Assumptions (for approval)
 - **A-01 Database:** Postgres (current stable) is both the database and the queue.
 - **A-02 Backend layout:** Go 1.27, one module in `backend/`. api and worker are
-  separate processes; one worker instance. Libraries: stdlib `net/http`, pgx v5, our own
+  separate processes; one worker sends at a time (an advisory lock, D-01). Libraries: stdlib `net/http`, pgx v5, our own
   migration runner and queue, `anthropic-sdk-go/v2`, Prometheus `client_golang`
   (D-11).
 - **A-03 Frontend:** Vue 3 + Vite + TypeScript, `<script setup>`. No chart library:

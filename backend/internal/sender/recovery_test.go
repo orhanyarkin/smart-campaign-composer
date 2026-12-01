@@ -252,13 +252,17 @@ func TestWorker_ResumesAfterDatabaseOutage(t *testing.T) {
 	restore := pgtest.Outage(t, r.pg)
 
 	r.start(r.sender())
-	r.waitFor("the worker to report that it cannot claim", 10*time.Second, func() bool {
-		return strings.Contains(r.logs.String(), "claiming deliveries failed")
+	// With the database down the worker cannot take the send lock, so it never claims.
+	r.waitFor("the worker to report that it cannot take the send lock", 10*time.Second, func() bool {
+		return strings.Contains(r.logs.String(), "taking the send lock failed")
 	})
 	if n := r.mock.Deliveries(); n != 0 {
 		t.Fatalf("%d messages went out while the database was down", n)
 	}
 	restore()
+	// The outage ended the pool's idle connections too; the worker's first claim would
+	// find them dead and try again, but the test's own reads would fail on them.
+	r.pool.Reset()
 	r.waitCompleted(id, 15*time.Second)
 	if n := r.mock.Deliveries(); n != 20 {
 		t.Fatalf("%d delivered after the database came back, want 20", n)

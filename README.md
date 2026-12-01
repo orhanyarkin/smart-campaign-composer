@@ -106,9 +106,12 @@ refuses it too), and the screens show the frozen counts.
 
 The worker then sends. It claims the frozen deliveries from the Postgres queue in
 batches, one channel at a time, and sends each message in a request of its own to the
-mock provider, at most 100 a second per channel (D-01, D-24). Every attempt reads the
-recipient's consent again right before the call; the first one renders the message for
-its recipient, checks its length and stores it, and every retry sends that same body
+mock provider, at most 100 a second per channel (D-01, D-24). The limiter lives in the
+worker, so one worker sends at a time: it holds a Postgres advisory lock while it sends,
+and a second worker on the same database stands by until the first stops. Every
+attempt reads the recipient's consent again right before the call; the first one
+renders the message for its recipient, checks its length and stores it, and every
+retry sends that same body
 with the same idempotency key, so a lost answer or a worker killed mid-send never
 delivers a message twice (D-05). Like a real provider, the mock fails, answers late and
 says 429 now and then (`MOCK_*` in `.env.example`, A-21): a 5xx, a timeout or a lost

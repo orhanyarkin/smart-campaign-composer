@@ -59,7 +59,8 @@ D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`).
 ---
 
 ## D-01 Queue: a Postgres table, one sender process
-- **Status:** accepted, 2026-11-28. Interview round 4.
+- **Status:** accepted, 2026-11-28. Interview round 4. Changed 2026-12-01 in slice 8: the
+  send lock keeps it to one sending worker (the code tour's B4).
 - **Context:**
   - CASE asks for an asynchronous queue with at most 100 messages per second per
     channel, and leaves the technology open.
@@ -83,6 +84,13 @@ D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`).
   - The queue sits behind a small `Queue` interface.
   - One worker process runs the sender. Its per-channel token bucket enforces 100/s for
     all its goroutines.
+  - Only one sender sends at a time (added 2026-12-01, the code tour's B4, the user's
+    decision): the sender holds a Postgres advisory lock (`sender.LockKey`) on a
+    connection of its own while it sends. A second worker on the same database stands
+    by: it sends nothing, writes no heartbeat, and takes the lock when the first stops
+    or loses it. The holder checks its lock connection every second; when the
+    connection is gone, so is the lock, and it stops sending before it takes the lock
+    again.
 - **Why:**
   - Approve plus enqueue is atomic for free, inside one transaction. There is no extra
     service and no outbox relay in `docker compose up`.
@@ -92,8 +100,14 @@ D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`).
 - **Cost:**
   - Postgres carries the queue traffic: polling, and one row update per attempt. One
     database caps the throughput.
-  - The limiter holds only while there is one sender process. A second instance would
-    double the rate, so scaling out needs a distributed limiter first (S-13).
+  - The limiter holds only while there is one sender process. Before 2026-12-01 nothing
+    enforced that: compose publishes the worker's port, so `--scale worker=2` fails on
+    it, but a worker started another way (`docker compose run`, a second host) would
+    have doubled the rate. The send lock now keeps it to one sender, so a second
+    worker adds a standby, not throughput; scaling out still needs a distributed
+    limiter (S-13). Until the holder notices a lost lock connection, two workers may
+    send for up to about a second; leases and idempotency keys still keep a message
+    from going twice.
   - README must say when and why to move to RabbitMQ or Kafka. Each threshold needs a
     source or is marked "(assumption)" (DEL-03).
 - **Spec:** FR-SND-01, FR-SND-02, FR-APR-02, NFR-REL-03, DEL-03, A-01, A-02, A-19, A-20,

@@ -65,13 +65,37 @@ const (
 	claimRetry = time.Second
 )
 
-// Run sends until ctx ends, then stops claiming, hands back what it claimed but did not
-// send, and waits up to Grace for the calls in flight to finish and be recorded
-// (NFR-REL-03). Whatever is still leased after that is reclaimed when the lease runs out.
+// Run sends until ctx ends. Only one sender sends at a time across the workers of a
+// database: Run first takes the send lock (LockKey) and stands by while another worker
+// holds it (D-01, FR-SND-02). While it sends, it checks the lock; when the lock is lost it
+// stops as at shutdown and takes the lock again. A standby writes no heartbeat, so the
+// dashboard's heartbeat is always the sending worker's.
 func (s *Sender) Run(ctx context.Context) {
 	if s.Poll <= 0 {
 		s.Poll = DefaultPoll
 	}
+	for {
+		conn := s.takeLock(ctx)
+		if conn == nil {
+			return
+		}
+		active, lost := context.WithCancel(ctx)
+		var watch sync.WaitGroup
+		watch.Go(func() { s.holdLock(active, lost, conn) })
+		s.send(active)
+		lost()
+		watch.Wait()
+		s.dropLock(ctx, conn)
+		if ctx.Err() != nil {
+			return
+		}
+	}
+}
+
+// send sends until ctx ends, then stops claiming, hands back what it claimed but did not
+// send, and waits up to Grace for the calls in flight to finish and be recorded
+// (NFR-REL-03). Whatever is still leased after that is reclaimed when the lease runs out.
+func (s *Sender) send(ctx context.Context) {
 	s.limiters = map[string]*Limiter{}
 	for _, ch := range Channels {
 		s.limiters[ch] = NewLimiter(s.Rate)
