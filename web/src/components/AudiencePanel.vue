@@ -96,10 +96,11 @@ async function run() {
     } else {
       state.value =
         error instanceof ApiError && error.code === 'llm_rejected'
-          ? // A retry gets the same answer until the configuration is fixed (B1).
+          ? // A retry gets the same answer until the settings are fixed (B1); the brief
+            // is fine, so the marketer should not edit it (the user's words).
             {
               kind: 'failed',
-              message: 'Yapay zekâ hizmeti isteği reddetti.',
+              message: "Yapay zekâ ayarlarında bir sorun var, brief'iniz sorunsuz.",
               rejected: true,
             }
           : {
@@ -252,9 +253,7 @@ function capitalize(text: string) {
       </template>
 
       <UiBanner v-else-if="state.kind === 'failed'" tone="danger" :title="state.message">
-        <p v-if="state.rejected">
-          Bu bir ayar sorunu, yeniden denemek işe yaramaz. Teknik ekibe haber verin.
-        </p>
+        <p v-if="state.rejected">Teknik ekibe haber verin.</p>
         <p v-else>Kampanya olduğu gibi kaldı. Yeniden deneyebilirsiniz.</p>
       </UiBanner>
     </div>

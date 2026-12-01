@@ -718,9 +718,11 @@ attempts.**
       and `audience_blocked`, where the same audience gives the same answer; "Güncel
       durumu yükle" for `brief_changed`, `audience_required` and `campaign_approved`,
       which loads the campaign as it is now and opens the step its status needs. For
-      `llm_rejected` no action is primary: the panel says it is a setting to fix and
-      to tell the technical team, and keeps a plain "Yeniden üret" for after the fix
-      (the user's words, 2026-12-01; the audience step says the same).
+      `llm_rejected` no action is primary: the panel says the AI's settings have a
+      problem, the brief is fine, and to tell the technical team ("Yapay zekâ
+      ayarlarında bir sorun var, brief'iniz sorunsuz. Teknik ekibe haber verin."), and
+      keeps a plain "Yeniden üret" for after the fix (the user's words, 2026-12-01,
+      after the ux-reviewer's U1 and U2; the audience step says the same).
     - A cancel that lands after the last answer still saves nothing.
     - Each code has its own sentence, ending with a period: `generation_failed` (with
       the last attempt's problems in the marketer's words, one sentence per code, never
@@ -1735,13 +1737,14 @@ attempts.**
   - Provider down: retries until they run out, then `failed`.
   - LLM down: controlled error (`llm_unavailable`, FR-CNT-08). An LLM API that
     rejects our request (a wrong key, model or setting) gets its own controlled error,
-    `llm_rejected`, and the screen says that trying again does not help (B1).
+    `llm_rejected`, and the screen says that the AI's settings have a problem and the
+    brief is fine, with no retry as its main action (B1).
 - Tests: `TestWorker_ResumesAfterDatabaseOutage`,
   `TestSend_ProviderDownExhaustsRetriesThenFails`,
   `TestGeneration_LLMUnavailableReturnsControlledError`,
   `TestGeneration_RejectedRequestEndsWithLLMRejectedAndIsNotRetried`,
   `TestAudienceAPI_LLMFailuresReturnControlledErrors`, vitest
-  `AudiencePanel says a rejected request is a setting to fix, not a retry`
+  `AudiencePanel says the brief is fine when the AI settings reject the request`
 - Code: `internal/sender/sender.go` (claims tried again), `internal/llm`
 
 ### 7.2 Concurrency and repeated requests (NFR-CON)

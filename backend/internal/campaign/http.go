@@ -265,10 +265,11 @@ func (a *API) withLimits(c Campaign) Campaign {
 // connection before the answer (it is not in the HTTP standard).
 const statusClientClosedRequest = 499
 
-// rejectedMessage tells the marketer that a retry does not help when the LLM API rejects
-// our request (llm_rejected), in the user's words of 2026-12-01. It names no key or
-// model: the marketer does not know what those are.
-const rejectedMessage = "Yapay zekâ hizmeti isteği reddetti. Bu bir ayar sorunu, yeniden denemek işe yaramaz. Teknik ekibe haber verin."
+// rejectedMessage is what the marketer reads when the LLM API rejects our request
+// (llm_rejected), in the user's words of 2026-12-01. It names no key or model, which the
+// marketer does not know, and says the brief is fine, so they do not edit it, which would
+// clear the audience and meet the same error (the ux-reviewer's U2).
+const rejectedMessage = "Yapay zekâ ayarlarında bir sorun var, brief'iniz sorunsuz. Teknik ekibe haber verin."
 
 func (a *API) showAudience(w http.ResponseWriter, r *http.Request) {
 	p, err := a.Audience.Show(r.Context(), r.PathValue("id"))
