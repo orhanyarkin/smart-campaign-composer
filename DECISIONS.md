@@ -115,8 +115,9 @@ the code tour before it (`ai-sessions/09b-code-tour`).
     with the operating system's default keepalive that can take far longer than a
     minute, and no worker sends meanwhile. The app sets no keepalive of its own
     (assumption: OS defaults; slice 8, the slice-reviewer's m3).
-  - README must say when and why to move to RabbitMQ or Kafka. Each threshold needs a
-    source or is marked "(assumption)" (DEL-03).
+  - README must say when and why to move to RabbitMQ or Kafka (`docs/LIMITATIONS.md`,
+    linked from its Known limitations). Each threshold needs a source or is marked
+    "(assumption)" (DEL-03).
 - **Spec:** FR-SND-01, FR-SND-02, FR-APR-02, NFR-REL-03, DEL-03, A-01, A-02, A-19, A-20,
   S-13.
 
@@ -780,7 +781,7 @@ the code tour before it (`ai-sessions/09b-code-tour`).
   - `make test` is slower: image builds and a Postgres start.
   - The mock can drift from real Claude (S-12 suggests record/replay).
   - Demo mode is not language understanding. Without a key, only briefs close to the
-    sample work, and the README says so.
+    sample work, and the README says so (`docs/WALKTHROUGH.md`, "Demo mode").
   - The contributor hooks still need host tools (jq, gofmt, prettier).
 - **Spec:** NFR-TST-01, NFR-TST-03, NFR-CON-01, NFR-OPS-03, FR-LLM-01, FR-MCK-01,
   FR-MCK-04, A-08, A-28, A-29, S-12.
@@ -1118,9 +1119,9 @@ the code tour before it (`ai-sessions/09b-code-tour`).
   - `APP_ENV` has no default in code; compose sets `${APP_ENV:-local}`, and the test
     profile sets `test`. With `APP_ENV=production` the app refuses this password and
     does not start. The code holds the value only to refuse it.
-  - README says that the value is for local development only, and that a changed
-    password needs `docker compose down -v`, because Postgres reads it only when its
-    volume is first created. The postgres image documentation says its variables "only
+  - README says that the value is for local development only, and `docs/SECURITY.md`
+    that a changed password needs `docker compose down -v`, because Postgres reads it
+    only when its volume is first created. The postgres image documentation says its variables "only
     have an effect if you start the container with a data directory that is empty"
     (https://hub.docker.com/_/postgres, checked 2026-11-28).
 - **Why:** `docker compose up` stays one command with no `.env`, authentication stays
@@ -1286,7 +1287,7 @@ the code tour before it (`ai-sessions/09b-code-tour`).
   - Checked in slice 0: with the same file and `expired_at` set to a past date, Trivy
     reported all 26 again and exited 1.
   - The db image is for local development and the tests only. A real deployment uses a
-    managed Postgres service (README "Security").
+    managed Postgres service (README "Security", `docs/SECURITY.md`).
 - **Decision on dependency updates (Dependabot):**
   - `.github/dependabot.yml` proposes weekly version updates for the Go modules, the
     npm packages, the GitHub Actions and the base image of every Dockerfile. The Trivy
