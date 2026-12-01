@@ -558,10 +558,13 @@ order the work is done, what each slice closes, and when a slice counts as done.
   - A clean clone runs `docker compose up`, `make test` and `make e2e` with no API key,
     and every README command is run, except the eval lines with `YES=1`, which spend the
     user's money; then the reviewers.
-  - After the reviews: the README is cut to about 300 lines and shows what the app is,
-    how to set it up and how it is verified; the long forms move, unchanged, to
-    documents under `docs/` that it links, with a short summary of each left behind. The
-    `sh` blocks and the headings SPEC names stay; nothing is deleted.
+  - After the reviews: the README shows what the app is, how to set it up and how it
+    is verified; the long forms move, unchanged, to documents under `docs/` that it
+    links, with a short summary of each left behind. The `sh` blocks and the headings
+    SPEC names stay; nothing is deleted. Then, at the user's look: the full table beyond
+    the happy path and the runbook come back, the five or six most striking places where
+    the agent was wrong stand in the README in short, and the messages step's image
+    sits under the opening paragraph.
 - **Builds:**
   - The full README:
     - setup from a clean clone and a short architecture summary;

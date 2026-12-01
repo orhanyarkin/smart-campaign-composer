@@ -5,6 +5,8 @@ rule and SMS/email copy, a human approves it, and the messages go through a queu
 mock provider while a dashboard shows live status. Vue frontend, Go backend; everything
 runs in Docker.
 
+![The messages step: the SMS and the email as the longest name gets them, checked](web/e2e/screenshots/02-mesajlar.png)
+
 > **Status:** the core is done: slices 0-8 (slice 6 was merged into slice 5). A brief
 > becomes a validated audience rule, counted per channel on 5,000 seeded users, and
 > then an SMS and an email that stream onto the screen field by field and pass the
@@ -18,10 +20,9 @@ runs in Docker.
   delivery order: [`docs/PLAN.md`](docs/PLAN.md)
 - The Claude Code sessions that built it: [`ai-sessions/`](ai-sessions/README.md)
 - The long forms of this page's sections: [how the app works](docs/WALKTHROUGH.md),
-  [the eval](docs/EVAL.md), [tests and measurements](docs/TESTING.md),
+  [the eval](docs/EVAL.md), [measurements](docs/MEASUREMENTS.md),
   [security](docs/SECURITY.md), [known limitations](docs/LIMITATIONS.md),
-  [runbook](docs/RUNBOOK.md), [looking back](docs/LOOKING-BACK.md),
-  [sources](docs/SOURCES.md)
+  [looking back](docs/LOOKING-BACK.md), [sources](docs/SOURCES.md)
 
 ## Architecture
 ```mermaid
@@ -189,19 +190,40 @@ make eval MODELS=claude-opus-5-5 EFFORTS="low high" CALLS=content SMS_PROMPT=one
 
 ## Beyond the happy path
 The e2e test drives the happy path in a browser, and again with the keyboard only. The
-rest of the suite is mostly about what goes wrong. [The table](docs/TESTING.md) names,
-for 24 cases, what must hold, the tests that prove it and their SPEC IDs: a model a
-hostile brief took over, hostile values and broken copy are rejected before anything
-uses them; Claude down, slow, refusing or rejecting, a broken stream or a newer run end
-in a controlled error with nothing half-written kept; parallel edits and approvals have
-one winner, and a grown audience queues nothing; withdrawn consent, provider failures,
-429s and a killed worker leave no message sent twice; a second worker, a lost lock or a
-database outage keep one sender and recover on their own; links, scanners and logs
-leak nothing.
+rest of the suite is mostly about what goes wrong. A selection, each row with a test
+that fails when the behaviour breaks (every test names its requirement with
+`Covers:`, and `make trace` checks that each requirement in SPEC has one):
+
+| What goes wrong | What must hold | Test | SPEC |
+|---|---|---|---|
+| A model that a hostile brief took over answers with a wider audience, a consent field, SQL in a value, a phishing link, a changed discount or a huge list | Each answer is rejected before it reaches SQL, a template or the provider | `TestInjection_CompromisedModelOutputsAreRejected` | NFR-SEC-01 |
+| A hostile value reaches the audience query | It is a bound parameter, never SQL; SQL handed to pgx is a constant everywhere | `TestAudienceQuery_HostileValueIsBoundNotExecuted`, `TestSQLGuard_PgxCallsUseConstantSQL` | FR-AUD-03, NFR-SEC-06 |
+| The brief asks for something the rule cannot express (income, gender) | The flow stops at the audience, with the usable fields; no copy and no approval | `TestAudience_UnsupportedCriteriaBlocksContentAndApproval` | FR-AUD-05 |
+| Claude answers with copy that breaks a rule, three times | Each problem goes back to it; after the third, nothing is saved | `TestGeneration_FailsAfterThreeInvalidAttemptsWithoutSaving` | FR-CNT-08 |
+| An answer cut off at `max_tokens`, a refusal | The first counts as invalid; a refusal ends the stage with no retry | `TestGeneration_TreatsMaxTokensTruncationAsInvalid`, `TestGeneration_DoesNotRetryRefusalFromTheAPI` | FR-CNT-08 |
+| Claude is down, slow, or rejects the request | A controlled error per case, within the 3-minute stage limit; a rejected request is not retried | `TestGeneration_LLMUnavailableReturnsControlledError`, `TestGeneration_StageTimeoutCapsTotalTimeAcrossAttempts`, `TestGeneration_RejectedRequestEndsWithLLMRejectedAndIsNotRetried` | NFR-REL-05, FR-LLM-03 |
+| The stream breaks halfway, the page closes, a newer run starts | Half a message is never kept; the call is cancelled; the older run cannot overwrite the newer | `TestContentStream_UpstreamBreakEndsWithUnavailable`, `TestContentStream_ClientDisconnectCancelsLLMCall`, `TestGeneration_NewRequestCancelsPreviousAndDiscardsStaleResult` | FR-CNT-09, FR-CNT-12 |
+| JSON split at any byte across stream chunks | The incremental parser reports what `encoding/json` decodes, and never panics | `FuzzIncrementalJSON_MatchesEncodingJSON` | FR-CNT-09 |
+| An SMS that fits until `{{first_name}}` is the longest name | It is rejected on the rendered text, in runes | `TestSMS_RejectsBodyOver160RunesAfterRender` | FR-CNT-03 |
+| The brief is edited while Claude works on it | The answer for the old brief is not saved over the new one | `TestAudience_BriefEditedDuringRunIsNotOverwritten` | FR-BRF-02 |
+| Two tabs edit, or approve, the same copy | One edit wins and the other gets 409 with the current copy; 20 parallel approvals write one snapshot | `TestEditContent_ParallelEditsWithSameBaseHashOnlyOneWins`, `TestApprove_ParallelRequestsWriteSnapshotOnceAndReturnSameApproval`, `TestApprove_StaleHashReturns409WithCurrentContent` | FR-CNT-11, FR-APR-03, NFR-CON-02 |
+| The audience grew, or a longer name joined it, between the count and "Onayla" | Nothing is approved or queued; the screen asks again or opens the edit | `TestApprove_LargerFrozenCountReturns409AndEnqueuesNothing`, `TestApprove_RevalidatesLimitsOnFrozenSnapshot` | FR-APR-05, FR-CNT-03 |
+| Someone changes an approved campaign behind the API | The database refuses it | `TestApprove_DatabaseRefusesChangesToAnApprovedCampaign` | FR-APR-01 |
+| Consent is withdrawn after approval, or during the send | That person's remaining messages are skipped, checked again at every attempt | `TestSend_ConsentRevokedBetweenRetriesIsSkipped`, `TestSend_UnsubscribeDuringSendSkipsRemainingEmail` | FR-SND-04, FR-CNT-15 |
+| The provider answers 5xx, 429, nothing at all, or takes the message and drops the answer; the worker is killed | Every delivery ends, none is delivered twice, the counts add up | `TestChaos_NoDuplicateAndAllTerminalUnderFailuresAndRestart` | NFR-REL-02 |
+| The provider took the message on the last attempt, and the worker died before it recorded that | The next worker's confirming call gets the original result: accepted, delivered once | `TestSend_CrashAfterAcceptOnTheLastAttemptEndsAccepted` | FR-SND-08 |
+| No answer even to the confirming call | The delivery ends "outcome unknown", never "failed" | `TestRetry_OutcomeStillUnknownAfterTheConfirmingCallEndsUnknown` | FR-SND-06 |
+| A 429 from the provider | The whole channel waits for Retry-After; the other channel goes on | `TestSend_429PausesWholeChannelForRetryAfter`, `TestSend_429OnSMSDoesNotPauseEmail` | FR-SND-07 |
+| 1,000 messages a channel at full speed | At most 100 in any sliding second, at least 90 a second, no 429 from the mock's own limit | `TestSend_DispatchLogAtMost100PerChannelInAnySlidingSecond`, `TestSend_NoRateLimit429sAndAtLeast90PerSecondWithoutFailures` | FR-SND-02 |
+| A second worker on the same database, or a worker whose lock session ends | Only the lock holder sends | `TestSend_SecondWorkerSendsNothingWhileTheFirstHoldsTheLock`, `TestSend_WorkerThatLosesTheLockStopsSendingUntilItTakesItAgain` | FR-SND-02 |
+| The database goes away, the provider never answers, the worker is stopped | The worker stops claiming and resumes; the call times out; a stop finishes the calls in flight | `TestWorker_ResumesAfterDatabaseOutage`, `TestProvider_CallToStalledServerTimesOut`, `TestWorker_GracefulShutdownFinishesInFlightAndStopsClaiming` | NFR-REL-05, NFR-REL-01, NFR-REL-03 |
+| The worker stalls, or another campaign is ahead in the queue | The dashboard tells the two apart | `TestCampaignStats_MarksAStaleHeartbeat`, `TestCampaignStats_CountsOtherCampaignsMessagesAhead`, vitest `Dashboard shows a banner when the worker heartbeat is stale` | FR-OBS-01 |
+| A link in a message is rewritten to point elsewhere; a mail scanner opens the unsubscribe link | The short link goes only to the stored target; opening the page unsubscribes no one | `TestShortLink_IgnoresTargetInQueryOrHeaders`, `TestUnsubscribe_GetShowsConfirmationWithoutRevoking` | NFR-SEC-05, FR-CNT-15 |
+| Logs and errors along a whole campaign | No name, email or phone in any log; the API key never in a log or a response | `TestLogs_FullCampaignFlowLeaksNoPII`, `TestConfig_APIKeyNeverAppearsInLogsOrResponses` | NFR-SEC-03, NFR-SEC-04 |
 
 ## Measurements
 With the mock's random failures off, 1,000 messages per channel, both channels at once,
-on one worker ([details](docs/TESTING.md#measurements)):
+on one worker ([details](docs/MEASUREMENTS.md)):
 
 | When | Messages a second, per channel | Rate-limit 429s from the mock |
 |---|---|---|
@@ -233,10 +255,21 @@ holds the notes on scale, İYS, the link shortener and idempotency at real provi
 with their sources, and the code tour's findings that stay.
 
 ## Runbook
-[The table](docs/RUNBOOK.md) says, for each situation, where to look and what to do:
-an unhealthy service, a red row on the status page, a dashboard that says "Durdu",
-"Bekliyor" or "Sırada", a second worker, an LLM error, a scan that fails on a stale
-image, and starting again with fresh data.
+The commands run from the repository's root. The ports are those of [Run](#run)
+([ports and metrics](docs/WALKTHROUGH.md#ports-and-metrics)).
+
+| Situation | Look | Do |
+|---|---|---|
+| A service is not healthy after `docker compose up` | `docker compose ps`, then `docker compose logs <service>` | Fix what the log says and run `docker compose up` again; every service waits for the ones it needs |
+| The status page (http://localhost:8080/durum) shows a red row | `make status` prints the same check as JSON | The row names the part: the database, the migrations, the seed or the worker; `docker compose logs <service>` says why |
+| The dashboard says "Durdu" (the worker's heartbeat is older than 15 s) | `docker compose ps worker`, `docker compose logs --tail 50 worker` | `docker compose restart worker`. Leases run out after 30 s and the deliveries are claimed again; the idempotency keys keep anything from going out twice |
+| The dashboard says "Bekliyor", with retries | `docker compose logs --tail 50 mock-provider`, and the worker's `scc_provider_requests_total` at http://127.0.0.1:8082/metrics | The provider is failing or slow; the worker keeps retrying for up to 5 attempts per message |
+| The dashboard says "Sırada" | The count of messages ahead | Nothing: other campaigns' messages go first |
+| A second worker was started (`docker compose run worker`, or on another host) | Its own log says "another worker holds the send lock; standing by": `docker compose ps -a` names it (`scc-worker-run-…`), and `docker logs <name>` shows the log; `docker compose logs worker` shows only the first | Nothing: it takes over when the first stops |
+| "Teknik bir sorun oluştu." (`llm_rejected`) | `docker compose logs --tail 50 api` | The key, the model or a setting in `.env` is wrong; fix it and run `docker compose up -d api`, which starts the api again with it |
+| "Yapay zekâ hizmetine ulaşılamadı" (`llm_unavailable`) | `make status` shows which LLM is active, and `docker compose logs --tail 50 api` the failed calls | Try again later: the Claude API was unreachable, overloaded or rate-limited after the SDK's own retries |
+| `make trivy` (or `make security`) fails on a HIGH in the web or db image whose fixed version it names | The image's `apk upgrade` layer came from Docker's build cache, made before the fixed package was out; CI builds without that cache. Seen in this repo on 2026-12-01: Trivy named OpenSSL 3.5.9-r2 as the fix, and a build without the cache installed it | `docker compose build --no-cache web db`, then run the scan again |
+| Start again with fresh data | | `docker compose down -v`, then `docker compose up`; this deletes the local database |
 
 ## AI tooling
 Everything under `.claude/` that shapes how Claude Code works on this repo, what it is
@@ -271,13 +304,26 @@ does not (NFR-OPS-03): bash, jq, Go (for gofmt) and `npm ci` in `web/` (for pret
 At delivery the user had Claude give a tour of the code and answered its questions
 (`ai-sessions/09b-code-tour.txt`). It found no correctness bug; three of its findings
 are fixed in slice 8 and four are known limitations. [The long form](docs/LOOKING-BACK.md)
-holds what held up (the snapshot that is the queue, idempotency in four layers, consent
-checked twice), what is more than it needs to be (the streaming parser's full syntax
-check, the confirming call, the eval's measure-only parts), and where the agent was
-wrong, each with the session line that shows it: work called done too early, tests
-that passed with the bug in place, send-path bugs only an independent reviewer found,
-unchecked claims, guards that leaked, the user's decisions lost or bent, and screens
-that read like a debug screen; and the rules that came of it (D-14, D-16, D-20).
+holds what held up, what is more than it needs to be, and the full list of where the
+agent was wrong, each with the session line that shows it. The most striking:
+- **A changed discount got through.** The number check let `%  35` pass against a
+  brief's %30, the content error D-04 calls the most dangerous; the slice-reviewer
+  found it (`05b-content.txt:3544`).
+- **A delivered message could end "failed".** The attempt cap ended `failed` a message
+  the provider had accepted (`08-send.txt:8385`), and Go's `net/http` resent dropped
+  POSTs by itself, past the retry, backoff and limiter (`08-send.txt:8435`); the
+  slice-reviewer found both.
+- **A security test tested a stand-in.** The API key leak test ran against a stand-in,
+  not the real handler (`03-skeleton.txt:8425`).
+- **A proof taken on the wrong library.** It showed gosec catching SQL built from strings
+  on `database/sql`, while the project uses pgx, where gosec sees nothing
+  (`03-skeleton.txt:5824`); since then an independent reviewer ends every slice (D-14).
+- **A guard that leaked round after round.** Its `.env` hook parsed Bash with regular
+  expressions, and the reviewer kept finding bypasses (`03b-skeleton.txt:5178`) until
+  the user stopped the approach (`03b-skeleton.txt:5867`); the hook now blocks in doubt
+  (D-16).
+- **The user's layout dropped without a word.** The two columns the user chose were
+  built as one (`05-content.txt:8`); the layout is now written down (D-11).
 
 ## Sources
 Every claim about the outside world in this README and in the documents under `docs/`

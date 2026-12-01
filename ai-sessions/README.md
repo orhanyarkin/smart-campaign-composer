@@ -24,7 +24,7 @@ oturumlarda prompt olarak, gerekçeleriyle birlikte DECISIONS.md'de duruyor.
 
 Teslimden önce kodun yapısını ve mimarisini son kez gözden geçirmek için Claude'a bir
 kod turu yaptırdım ve sorularını cevapladım (09b-code-tour). Turda çıkan bulgular
-README'deki "Looking back" bölümünde.
+[`docs/LOOKING-BACK.md`](../docs/LOOKING-BACK.md) dosyasında.
 
 **In English.** I gave the model the case document, but not the email that described
 the evaluation criteria. I did not want the model to know how many points each part
@@ -40,7 +40,8 @@ since it also holds personal information. The decisions that came out of it appe
 the sessions here as prompts, and in DECISIONS.md with their reasons.
 
 Before delivery, to review the structure and the architecture of the code one last
-time, I had Claude give me a code tour and answered its questions (09b-code-tour). The findings of the tour are in the README's "Looking back" section.
+time, I had Claude give me a code tour and answered its questions (09b-code-tour). The
+findings of the tour are in [`docs/LOOKING-BACK.md`](../docs/LOOKING-BACK.md).
 
 ## Sessions and slices
 

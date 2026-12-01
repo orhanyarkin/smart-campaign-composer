@@ -2260,14 +2260,14 @@ is verified.
   - Every claim about the outside world carries a source link and checked date, or is
     marked "(assumption)" (§1). This includes the RabbitMQ/Kafka scale thresholds.
   - It covers each item itself or through a document under `docs/` it links. The
-    README shows what the app is, how to set it up and how it is verified, in about 300
-    lines; the long forms (how the app works, the eval, the tests and measurements,
-    security, known limitations, the runbook, looking back, sources) live in
-    `docs/WALKTHROUGH.md`, `docs/EVAL.md`, `docs/TESTING.md`, `docs/SECURITY.md`,
-    `docs/LIMITATIONS.md`, `docs/RUNBOOK.md`, `docs/LOOKING-BACK.md` and
-    `docs/SOURCES.md`, with a short summary left in the README. Its `sh` blocks, the
-    AI tooling table and the headings the Proofs below name stay in the README (the
-    user's decision, 2026-12-01).
+    README shows what the app is, how to set it up and how it is verified; the long
+    forms (how the app works, the eval, the measurements, security, known limitations,
+    looking back, sources) live in `docs/WALKTHROUGH.md`, `docs/EVAL.md`,
+    `docs/MEASUREMENTS.md`, `docs/SECURITY.md`, `docs/LIMITATIONS.md`,
+    `docs/LOOKING-BACK.md` and `docs/SOURCES.md`, with a short summary left in the
+    README. Its `sh` blocks, the AI tooling table, the full table beyond the happy path,
+    the runbook, the most striking places where the agent was wrong, and the headings
+    the Proofs below name stay in the README (the user's decisions, 2026-12-01).
   - Added by the user at the start of slice 8 (`10-delivery`, 2026-12-01): a table of
     what the tests cover beyond the happy path, each row with a test that exists; the
     slice 5 send measurement; a short runbook; and "Looking back", from the code tour

@@ -110,10 +110,10 @@ Everything runs in containers; `make help` lists the targets.
 
 ## Layout
 - `docs/`: `CASE.md`, `SPEC.md`, `PLAN.md`, and the README's long forms
-  (`WALKTHROUGH.md`, `EVAL.md`, `TESTING.md`, `SECURITY.md`, `LIMITATIONS.md`,
-  `RUNBOOK.md`, `LOOKING-BACK.md`, `SOURCES.md`). The README keeps a short summary of
-  each, its `sh` blocks (CI runs them), the AI tooling table and the headings SPEC's
-  Proofs name.
+  (`WALKTHROUGH.md`, `EVAL.md`, `MEASUREMENTS.md`, `SECURITY.md`, `LIMITATIONS.md`,
+  `LOOKING-BACK.md`, `SOURCES.md`). The README keeps a short summary of each, its
+  `sh` blocks (CI runs them), the AI tooling table, the table beyond the happy path,
+  the runbook and the headings SPEC's Proofs name.
 - `backend/`: one Go module.
   - `cmd/{api,worker,mockprovider,migrate,seed,eval}`: one binary each, built into one
     image.

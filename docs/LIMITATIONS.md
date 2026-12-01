@@ -27,7 +27,7 @@ holds the same table).
 **When to move the queue to RabbitMQ or Kafka.** Today one Postgres holds the data and
 the queue: approval writes one row per person and channel, each attempt updates it,
 and one worker sends at most 100 a second per channel. The measurements
-([TESTING.md](TESTING.md#measurements)) show the limit, not the database, sets the
+([MEASUREMENTS.md](MEASUREMENTS.md)) show the limit, not the database, sets the
 speed. The thresholds below are assumptions, not measured:
 - *A higher send rate* needs several sending workers, and so a limiter they share (S-13),
   in Redis or in a Postgres table, before any broker helps; the advisory lock keeps
