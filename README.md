@@ -113,7 +113,12 @@ answer is tried again after a growing, random wait (up to 5 attempts), a 429 pau
 whole channel for its Retry-After (up to 20 times), and a refused address fails at once.
 Each SMS is counted in parts on the text that goes out. The SMS carries the sender ID
 `SMS_SENDER_ID` (at most 11 ASCII letters, digits and spaces), not `SENDER_NAME`, which
-signs the email (D-25).
+signs the email (D-25). The "Gönderim" step follows the send, asking every 2 s: one line
+of progress while it sends, then how many people got the messages and how many SMS went
+out ("240 kişiye 251 SMS ve 284 kişiye e-posta gönderildi."), and each way a message did
+not go out, with its reason. "Gönderildi" means the provider accepted the message; no
+delivery report says it reached the phone (§2.2 of the spec). The live dashboard comes in
+slice 7.
 
 **Demo mode.** With no API key the app uses a demo LLM. It reads the brief with keyword
 rules over a small Turkish vocabulary: city names, "son N gün/hafta/ay", sepet,
@@ -362,7 +367,6 @@ Every requirement that is still open, with the slice planned to close it
 (`docs/PLAN.md`). `scripts/trace-check` fails when an open requirement is missing from
 this list, and each slice removes its own IDs when it closes them.
 
-- FR-SND-09 (planned: S5)
 - FR-OBS-01 (planned: S7)
 - FR-OBS-02 (planned: S7)
 - NFR-A11Y-01 (planned: S7)

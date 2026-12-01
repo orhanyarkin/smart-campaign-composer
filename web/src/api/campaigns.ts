@@ -95,6 +95,33 @@ export function getApproval(id: string, signal?: AbortSignal): Promise<Approval>
   return call('GET', `/api/campaigns/${encodeURIComponent(id)}/approval`, { signal })
 }
 
+/** One channel's deliveries of an approved campaign, each state apart (FR-SND-09). */
+export interface ChannelStats {
+  channel: Channel
+  /** The audience the approval froze for the channel. */
+  frozen: number
+  /** Waiting for the first attempt, and for another one. */
+  queued: number
+  retrying: number
+  sending: number
+  accepted: number
+  failed: number
+  failed_validation: number
+  skipped_no_consent: number
+  /** SMS only: the parts of the accepted SMS, each counted on the text sent. */
+  sms_sent?: number
+}
+
+export interface SendStats {
+  status: Campaign['status']
+  channels: ChannelStats[]
+}
+
+/** How far the send of an approved campaign has come (FR-SND-09). */
+export function getStats(id: string, signal?: AbortSignal): Promise<SendStats> {
+  return call('GET', `/api/campaigns/${encodeURIComponent(id)}/stats`, { signal })
+}
+
 /**
  * Saves the marketer's copy over the copy named by `baseHash` (FR-CNT-11). 422
  * `invalid_content` carries the problems; 409 `content_changed` the current campaign.
