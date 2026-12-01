@@ -961,7 +961,7 @@ attempts.**
   `TestConfig_RejectsPlainHTTPPublicBaseURLInProduction`,
   `TestSend_UnsubscribeDuringSendSkipsRemainingEmail` (integration)
 - Code: `internal/campaign/unsubscribe.go`, `internal/content/links.go` (the headers),
-  `internal/httpapi`
+  `internal/httpapi`, `internal/sender/payload.go` (the headers in the payload)
 
 **FR-CNT-16 Short SMS link with a server-side redirect.**
 - Why: the full UTM URL is 143 runes with a UUID, which does not fit (§4.5). This is a
@@ -1100,7 +1100,7 @@ attempts.**
   `TestFreezeQuery_RunsTheCountsConditionsWithEveryValueBound`,
   `TestSend_UserMatchingAfterApprovalIsNotAdded` (integration)
 - Code: `internal/campaign/approve.go`, `internal/segment/compile.go` (`FreezeAudience`),
-  `internal/queue` (slice 5)
+  `internal/sender/send_test.go` (the send's test)
 
 **FR-APR-03 Approval is idempotent and reports conflicts.**
 - Accept:
@@ -1122,8 +1122,9 @@ attempts.**
   - The worker only claims deliveries whose campaign has an approval row.
 - Tests: `TestWorker_IgnoresDeliveriesWithoutApproval`,
   `TestRoutes_NoEndpointEnqueuesWithoutApproval`
-- Code: `internal/queue` (slice 5), `internal/campaign/http.go` (the routes; the test reads
-  them from there)
+- Code: `internal/queue/queue.go` (the claim joins the approval),
+  `internal/store/migrate/sql/0005_approval.sql` (a delivery references its approval),
+  `internal/campaign/http.go` (the routes; the test reads them from there)
 
 **FR-APR-05 The approved audience can narrow but not widen.**
 - Accept:
@@ -1161,7 +1162,7 @@ attempts.**
   `TestQueue_ClaimTakesAtMostTheBatchOfOneChannel`,
   `TestQueue_ReclaimedDeliveryRefusesTheOldLease`,
   `TestQueue_ReleaseReturnsUnsentDeliveriesWithoutAnAttempt` (integration)
-- Code: `internal/queue`
+- Code: `internal/queue/queue.go`, `internal/store/migrate/sql/0007_send.sql`
 
 **FR-SND-02 At most 100 messages per second per channel, across all workers.**
 - Accept:
@@ -1174,7 +1175,7 @@ attempts.**
   `TestSend_DispatchLogAtMost100PerChannelInAnySlidingSecond`,
   `TestSend_ChannelsAreLimitedIndependently`,
   `TestSend_NoRateLimit429sAndAtLeast90PerSecondWithoutFailures` (integration)
-- Code: `internal/sender/ratelimit.go`
+- Code: `internal/sender/ratelimit.go`, `internal/sender/sender.go` (the dispatcher)
 
 **FR-SND-03 Every attempt carries the idempotency key and the same payload.**
 - Accept:
@@ -1197,8 +1198,10 @@ attempts.**
   `TestProviderPayload_SMSCarriesTheSenderID`,
   `TestProviderPayload_EmailIsFromTheSenderNameAndAddress`,
   `TestConfig_AcceptsAnAlphanumericSMSSenderID`,
-  `TestConfig_RejectsSMSSenderIDOutsideTheAlphanumericRules`
-- Code: `internal/sender`, `internal/provider`, `internal/config`
+  `TestConfig_RejectsSMSSenderIDOutsideTheAlphanumericRules`,
+  `TestConfig_RejectsEmailFromAddressThatIsNotOnePlainAddress`
+- Code: `internal/sender/payload.go`, `internal/sender/store.go` (the stored payload),
+  `internal/provider/provider.go`, `internal/mockprovider` (the dedupe), `internal/config`
 
 **FR-SND-04 Consent is checked again on every attempt.**
 - Accept:
@@ -1209,7 +1212,7 @@ attempts.**
 - Tests: `TestSend_ConsentRevokedAfterApprovalIsSkippedNoConsent`,
   `TestSend_ConsentRevokedBetweenRetriesIsSkipped`,
   `TestSend_ConsentRevokedAfterClaimIsSkipped`
-- Code: `internal/sender`
+- Code: `internal/sender/store.go` (`prepare`)
 
 **FR-SND-05 Per-message render check at send.**
 - Accept:
@@ -1221,8 +1224,8 @@ attempts.**
     its payload is stored, and the count is kept on its delivery (the user's decision,
     2026-12-01). The SMS that went out are the parts of the accepted ones (FR-SND-09).
 - Tests: `TestSend_RenderOverLimitBecomesFailedValidationWithoutRetry`,
-  `TestSend_RecordsTheSMSPartsOfEachMessageAsSent`
-- Code: `internal/sender`, `internal/content`
+  `TestSend_RecordsTheSMSPartsOfEachMessageAsSent`, `TestBuild_RenderOverLimitIsAProblemNotACut`
+- Code: `internal/sender/payload.go`, `internal/sender/store.go`, `internal/content`
 
 **FR-SND-06 Retry policy.**
 - Accept:
@@ -1240,8 +1243,10 @@ attempts.**
   `TestProvider_CallToStalledServerTimesOut`,
   `TestRetry_BackoffIsExponentialWithFullJitterCapped`,
   `TestRetry_FailsAfterFiveAttemptsWithLastReason`,
-  `TestRetry_429UsesSeparateCap`, `TestWorker_ProcessesOtherWorkWhileDeliveryWaits`
-- Code: `internal/sender/retry.go`, `internal/provider` (the call timeout)
+  `TestRetry_429UsesSeparateCap`, `TestWorker_ProcessesOtherWorkWhileDeliveryWaits`,
+  `TestProvider_ReportsStatusRetryAfterAndMessageID`
+- Code: `internal/sender/retry.go`, `internal/sender/sender.go` (`process`),
+  `internal/provider/provider.go` (the call timeout)
 
 **FR-SND-07 A 429 pauses the whole channel.**
 - Accept:
@@ -1252,14 +1257,15 @@ attempts.**
   - The worker records the pause, and the dashboard shows it (FR-OBS-01, S7; moved
     there when S6 merged into S5, 2026-12-01).
 - Tests: `TestSend_429PausesWholeChannelForRetryAfter`, `TestSend_429OnSMSDoesNotPauseEmail`
-- Code: `internal/sender`
+- Code: `internal/sender/sender.go`, `internal/sender/ratelimit.go`, `internal/sender/store.go`
+  (`channel_state`)
 
 **FR-SND-08 Crash recovery without duplicates.**
 - Accept: if the worker is killed after the provider accepts but before the DB write,
   the delivery is reclaimed after lease expiry, it ends `accepted`, and the mock's count
   for its key is 1.
 - Tests: `TestSend_WorkerCrashAfterAcceptRecoversWithoutDuplicate` (integration)
-- Code: `internal/sender`, `internal/queue`
+- Code: `internal/queue/queue.go` (the lease token), `internal/sender/sender.go`
 
 **FR-SND-09 Campaign completion.**
 - Accept:
@@ -1277,7 +1283,8 @@ attempts.**
   `TestCampaignStats_SMSSentIsThePartsOfAcceptedMessages` (integration), vitest
   `SendProgress shows one line of progress while the campaign sends`, vitest
   `SendProgress shows the outcome per channel and the SMS that went out`
-- Code: `internal/campaign`, `internal/sender`, `web/src/components/SendProgress.vue`
+- Code: `internal/sender/store.go` (`completeSQL`), `internal/queue/queue.go` (the first claim),
+  `internal/campaign/stats.go`, `web/src/components/SendProgress.vue`
 
 ### 6.6 Mock provider (FR-MCK)
 **FR-MCK-01 Configurable, seeded failure profile (A-21).**
@@ -1293,8 +1300,9 @@ attempts.**
     then (CASE, A-21).
 - Tests: `TestMockProvider_SameSeedSameResponseSequence`,
   `TestMockProvider_Returns429WithRetryAfter`,
-  `TestMockProvider_Permanent400IsDeterministicPerRecipient`
-- Code: `internal/mockprovider`
+  `TestMockProvider_Permanent400IsDeterministicPerRecipient`,
+  `TestConfig_MockProfileHasTheA21DefaultsAndRejectsRatesOverOne`
+- Code: `internal/mockprovider/mockprovider.go`
 
 **FR-MCK-02 The mock enforces 100/s per channel itself.**
 - Accept:
@@ -1307,7 +1315,7 @@ attempts.**
   - Sending at 150/s produces 429s.
 - Tests: `TestMockProvider_Returns429AboveRatePerChannel`,
   `TestMockProvider_ToleratesSmallArrivalJitterAtRate`
-- Code: `internal/mockprovider`
+- Code: `internal/mockprovider/mockprovider.go`
 
 **FR-MCK-03 Idempotency in the mock.**
 - Accept:
@@ -1315,8 +1323,9 @@ attempts.**
     delivery.
   - The same key with a different payload returns 422.
 - Tests: `TestMockProvider_SameKeySamePayloadReturnsOriginalResult`,
-  `TestMockProvider_SameKeyDifferentPayloadReturns422`
-- Code: `internal/mockprovider`
+  `TestMockProvider_SameKeyDifferentPayloadReturns422`,
+  `TestMockProvider_DropAcceptsThenClosesWithoutAnswer`
+- Code: `internal/mockprovider/mockprovider.go`
 
 **FR-MCK-04 Scripted responses for tests.**
 - Accept:
@@ -1324,13 +1333,13 @@ attempts.**
   - It is disabled unless `MOCK_CONTROL_ENABLED=true`.
 - Tests: `TestMockProvider_ScriptedResponsesOverrideRates`,
   `TestMockProvider_ControlEndpointDisabledByDefault`
-- Code: `internal/mockprovider`
+- Code: `internal/mockprovider/mockprovider.go`
 
 **FR-MCK-05 Delivery count per key.**
 - Accept: `GET /v1/deliveries/{key}` returns the number of accepted deliveries. The
   duplicate-send tests use it.
 - Tests: `TestMockProvider_ReportsDeliveryCountPerKey`
-- Code: `internal/mockprovider`
+- Code: `internal/mockprovider/mockprovider.go`
 
 ### 6.7 LLM integration (FR-LLM)
 **FR-LLM-01 The LLM client sits behind an interface, with mock and Anthropic adapters.**
@@ -1534,7 +1543,7 @@ attempts.**
   timeout" is not met. This ID stays open until slice 5 brings the provider adapter and
   the stalled-server test above (PLAN S5), as NFR-OPS-01 and DEL-01 stay open until
   the seed. FR-SND-06 closes in slice 5 too, since slice 6 merged into it (2026-12-01).
-- Code: `internal/httpapi`, `internal/store`, `internal/provider` (planned, slice 5)
+- Code: `internal/httpapi`, `internal/store`, `internal/provider/provider.go` (the call timeout)
 
 **NFR-REL-02 No duplicates under chaos.**
 - Accept: under a high failure profile (20% 5xx, 10% 429, 5% accept-then-drop, 2% 400)
@@ -1543,7 +1552,7 @@ attempts.**
   - each key is delivered at most once (exactly once for `accepted`);
   - the counts add up.
 - Tests: `TestChaos_NoDuplicateAndAllTerminalUnderFailuresAndRestart` (integration)
-- Code: `internal/sender`
+- Code: `internal/sender`, `internal/queue`, `internal/mockprovider`
 
 **NFR-REL-03 Graceful shutdown.**
 - Accept:
@@ -1551,7 +1560,7 @@ attempts.**
     exits 0.
   - Anything left over is reclaimed by lease expiry.
 - Tests: `TestWorker_GracefulShutdownFinishesInFlightAndStopsClaiming`
-- Code: `cmd/worker`, `internal/sender`
+- Code: `cmd/worker/main.go`, `internal/sender/sender.go` (`Run`)
 
 **NFR-REL-04 Startup is idempotent.**
 - Accept:
@@ -1578,7 +1587,7 @@ attempts.**
   `TestSend_ProviderDownExhaustsRetriesThenFails`,
   `TestGeneration_LLMUnavailableReturnsControlledError`,
   `TestAudienceAPI_LLMFailuresReturnControlledErrors`
-- Code: `internal/sender`, `internal/llm`
+- Code: `internal/sender/sender.go` (claims tried again), `internal/llm`
 
 ### 7.2 Concurrency and repeated requests (NFR-CON)
 **NFR-CON-01 Race detector.**
@@ -1621,7 +1630,8 @@ attempts.**
   - A full flow captures api, worker and mock-provider logs, and no seed email, phone
     or name appears in them.
 - Tests: `TestLogs_FullCampaignFlowLeaksNoPII` (integration)
-- Code: `internal/obs`
+- Code: `internal/obs`, `internal/sender` (ids only), `internal/mockprovider` (the access line
+  only)
 
 **NFR-SEC-04 Secrets come only from env.**
 - Accept:

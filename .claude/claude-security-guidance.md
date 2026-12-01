@@ -50,6 +50,15 @@ return anything. Treat them as untrusted input everywhere.
   `{{first_name}}`), and provider request bodies.
 - An unsubscribe token unsubscribes its holder: the api logs the route pattern, and
   nginx logs `/api/unsubscribe/{token}` (FR-CNT-15). Flag a log line with the raw path.
+- The stored provider request (`deliveries.payload`) holds the recipient's address and
+  name: it goes only to the provider. Flag it in a log, an error or an API answer.
+
+## Send path
+- Every attempt re-reads consent right before the provider call and carries the
+  delivery's idempotency key with the payload stored at its first attempt; flag a
+  retry that renders again or a send without the key (FR-SND-03, FR-SND-04).
+- The mock's `/control/script` stays off unless `MOCK_CONTROL_ENABLED=true`, which
+  production refuses (FR-MCK-04).
 
 ## Secrets
 - A secret is a credential for anything reachable from outside the local compose

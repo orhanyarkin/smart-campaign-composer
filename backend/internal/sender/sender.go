@@ -1,0 +1,271 @@
+// Package sender sends the approved deliveries (FR-SND, D-01, D-05, D-24). One
+// dispatcher per channel claims a batch from the queue, lets each message go when the
+// channel's rate limiter allows, and sends it in its own request, with a bounded number
+// of calls in flight. Each attempt checks consent again, renders and stores the payload
+// at its first attempt, and sends it with the delivery's idempotency key; the answer is
+// classified, and the delivery is accepted, failed, or put back with a backoff. A 429
+// pauses the whole channel.
+package sender
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/clock"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/content"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/provider"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/queue"
+)
+
+// Channels are the channels the sender serves, each with its own dispatcher and limiter.
+var Channels = []string{"sms", "email"}
+
+// Sender is the send loop of the worker process.
+type Sender struct {
+	DB       *pgxpool.Pool
+	Queue    queue.Queue
+	Provider provider.Client
+	Clock    clock.Clock
+	Logger   *slog.Logger
+	// Settings are the footers and links each message is rendered with, Identity whom it
+	// comes from.
+	Settings content.Settings
+	Identity Identity
+	// Rate is the messages a second of each channel (FR-SND-02).
+	Rate   int
+	Policy Policy
+	// InFlight bounds the provider calls in flight per channel (A-20).
+	InFlight int
+	// Poll is the wait before claiming again from a queue that had nothing due.
+	Poll time.Duration
+	// Grace bounds the wait for the calls in flight at shutdown (NFR-REL-03).
+	Grace time.Duration
+	// OnDispatch, if set, is told of every message the limiter let go, with its time:
+	// the dispatch log of FR-SND-02.
+	OnDispatch func(channel string, at time.Time)
+
+	once     sync.Once
+	limiters map[string]*Limiter
+}
+
+// The defaults of the worker (A-19, A-20).
+const (
+	DefaultInFlight = 64
+	DefaultPoll     = 200 * time.Millisecond
+	DefaultGrace    = 10 * time.Second
+	// claimRetry is the wait after a claim failed, such as while the database is down
+	// (NFR-REL-05).
+	claimRetry = time.Second
+)
+
+// Limiter returns the channel's limiter.
+func (s *Sender) Limiter(channel string) *Limiter {
+	s.once.Do(s.setup)
+	return s.limiters[channel]
+}
+
+// setup fills the defaults and makes one limiter per channel.
+func (s *Sender) setup() {
+	if s.InFlight <= 0 {
+		s.InFlight = DefaultInFlight
+	}
+	if s.Poll <= 0 {
+		s.Poll = DefaultPoll
+	}
+	if s.Grace <= 0 {
+		s.Grace = DefaultGrace
+	}
+	s.limiters = map[string]*Limiter{}
+	for _, ch := range Channels {
+		s.limiters[ch] = NewLimiter(s.Rate)
+	}
+}
+
+// Run sends until ctx ends, then stops claiming, hands back what it claimed but did not
+// send, and waits up to Grace for the calls in flight to finish and be recorded
+// (NFR-REL-03). Whatever is still leased after that is reclaimed when the lease runs out.
+func (s *Sender) Run(ctx context.Context) {
+	s.once.Do(s.setup)
+	var (
+		inFlight    sync.WaitGroup
+		dispatchers sync.WaitGroup
+	)
+	for _, ch := range Channels {
+		dispatchers.Go(func() { s.dispatch(ctx, ch, &inFlight) })
+	}
+	dispatchers.Go(func() { s.sweep(ctx) })
+	dispatchers.Wait()
+
+	done := make(chan struct{})
+	go func() { inFlight.Wait(); close(done) }()
+	t := time.NewTimer(s.Grace)
+	defer t.Stop()
+	select {
+	case <-done:
+	case <-t.C:
+		s.Logger.Warn("stopping with calls still in flight; their leases will run out and be reclaimed")
+	}
+	// The last deliveries may have ended during the wait.
+	if err := s.complete(context.WithoutCancel(ctx)); err != nil {
+		s.Logger.Warn("completing campaigns at shutdown", "error", err)
+	}
+}
+
+// dispatch is the loop of one channel.
+func (s *Sender) dispatch(ctx context.Context, ch string, inFlight *sync.WaitGroup) {
+	lim := s.limiters[ch]
+	slots := make(chan struct{}, s.InFlight)
+	var claimed []queue.Job
+	defer func() { s.release(ctx, claimed) }()
+	for ctx.Err() == nil {
+		now := s.Clock.Now()
+		if until := lim.PausedUntil(); until.After(now) {
+			// A 429 paused the channel (FR-SND-07): nothing is claimed, and what was
+			// claimed goes back without an attempt.
+			s.release(ctx, claimed)
+			claimed = nil
+			sleep(ctx, until.Sub(now))
+			continue
+		}
+		if len(claimed) == 0 {
+			// About one second of work, and no more than the free call slots (D-24).
+			n := min(s.Rate, cap(slots)-len(slots))
+			if n == 0 {
+				sleep(ctx, s.Poll/4)
+				continue
+			}
+			jobs, err := s.Queue.Claim(ctx, ch, n)
+			if err != nil {
+				if ctx.Err() == nil {
+					s.Logger.WarnContext(ctx, "claiming deliveries failed; trying again", "channel", ch, "error", err)
+					sleep(ctx, claimRetry)
+				}
+				continue
+			}
+			if len(jobs) == 0 {
+				sleep(ctx, s.Poll)
+				continue
+			}
+			claimed = jobs
+		}
+		at := lim.Reserve(s.Clock.Now())
+		sleep(ctx, at.Sub(s.Clock.Now()))
+		if ctx.Err() != nil || lim.PausedUntil().After(s.Clock.Now()) {
+			continue
+		}
+		job := claimed[0]
+		claimed = claimed[1:]
+		slots <- struct{}{}
+		if s.OnDispatch != nil {
+			s.OnDispatch(ch, at)
+		}
+		inFlight.Go(func() {
+			defer func() { <-slots }()
+			// The attempt finishes and is recorded even when the worker is stopping.
+			s.process(context.WithoutCancel(ctx), ch, job)
+		})
+	}
+}
+
+// release hands claimed jobs back unsent.
+func (s *Sender) release(ctx context.Context, jobs []queue.Job) {
+	if len(jobs) == 0 {
+		return
+	}
+	if err := s.Queue.Release(context.WithoutCancel(ctx), jobs); err != nil {
+		s.Logger.WarnContext(ctx, "handing back claimed deliveries failed; their leases will run out", "count", len(jobs), "error", err)
+	}
+}
+
+// sweep completes the campaigns whose deliveries all ended (FR-SND-09).
+func (s *Sender) sweep(ctx context.Context) {
+	for ctx.Err() == nil {
+		if err := s.complete(ctx); err != nil && ctx.Err() == nil {
+			s.Logger.WarnContext(ctx, "completing campaigns failed; trying again", "error", err)
+		}
+		sleep(ctx, s.Poll)
+	}
+}
+
+// process makes one attempt of one claimed delivery.
+func (s *Sender) process(ctx context.Context, ch string, job queue.Job) {
+	log := s.Logger.With("delivery_id", job.ID, "campaign_id", job.CampaignID, "channel", ch, "attempt", job.Attempts)
+	tries := job.Attempts - job.RateLimited
+	if tries > s.Policy.MaxAttempts {
+		// Its leases ran out more often than it may be tried (A-19): no poison loop.
+		s.end(ctx, log, job, queue.StatusFailed, "gave up: the delivery's lease ran out on its last attempts")
+		return
+	}
+	p, err := s.prepare(ctx, job)
+	switch {
+	case errors.Is(err, queue.ErrLeaseLost):
+		log.InfoContext(ctx, "the lease ran out before the attempt; another claim has the delivery")
+		return
+	case err != nil:
+		// The lease runs out and the delivery is claimed again.
+		log.WarnContext(ctx, "preparing the attempt failed", "error", err)
+		return
+	case p.done:
+		return
+	}
+
+	a := s.Provider.Send(ctx, ch, job.Key, p.payload)
+	now := s.Clock.Now()
+	switch Classify(a) {
+	case Accepted:
+		s.write(ctx, log, s.Queue.Accept(ctx, job, a.MessageID))
+	case Permanent:
+		s.end(ctx, log, job, queue.StatusFailed, Reason(a))
+	case RateLimited:
+		wait := a.RetryAfter
+		if wait <= 0 {
+			wait = s.Policy.Backoff(job.RateLimited + 1)
+		}
+		until := now.Add(wait)
+		s.limiters[ch].Pause(until)
+		s.recordPause(ctx, ch, until)
+		log.InfoContext(ctx, "the provider answered 429; the channel pauses", "until", until)
+		if job.RateLimited+1 >= s.Policy.MaxRateLimited {
+			s.end(ctx, log, job, queue.StatusFailed, Reason(a)+", the last of the 429s it may get")
+			return
+		}
+		s.write(ctx, log, s.Queue.Retry(ctx, job, until, Reason(a), true))
+	case Retryable:
+		if tries >= s.Policy.MaxAttempts {
+			s.end(ctx, log, job, queue.StatusFailed, Reason(a))
+			return
+		}
+		s.write(ctx, log, s.Queue.Retry(ctx, job, now.Add(s.Policy.Backoff(tries)), Reason(a), false))
+	}
+}
+
+func (s *Sender) end(ctx context.Context, log *slog.Logger, job queue.Job, status, reason string) {
+	log.InfoContext(ctx, "delivery ended", "status", status, "reason", reason)
+	s.write(ctx, log, s.Queue.Fail(ctx, job, status, reason))
+}
+
+// write logs a failed write; the lease then runs out and the delivery is claimed again,
+// and the key keeps a repeat from delivering twice.
+func (s *Sender) write(ctx context.Context, log *slog.Logger, err error) {
+	if err != nil {
+		log.WarnContext(ctx, "recording the attempt failed", "error", err)
+	}
+}
+
+// sleep waits d or until ctx ends.
+func sleep(ctx context.Context, d time.Duration) {
+	if d <= 0 {
+		return
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+	case <-t.C:
+	}
+}
