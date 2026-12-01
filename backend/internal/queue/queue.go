@@ -39,12 +39,9 @@ type Job struct {
 	Channel    string
 	// Key is the idempotency key, the same on every attempt (D-05).
 	Key string
-	// Lease is the claim's token; every later write names it.
+	// Lease is the claim's token; every later write names it. The claim counts no
+	// attempt: the sender counts one when its call is about to start (A-19).
 	Lease string
-	// Attempts and RateLimited are the counts before this claim. The sender counts an
-	// attempt when its call is about to start, not at the claim (A-19).
-	Attempts    int
-	RateLimited int
 }
 
 // Queue is what the sender needs of the queue (D-01): it can move to a broker without
@@ -94,12 +91,12 @@ const claimSQL = `WITH picked AS (
 	UPDATE deliveries d SET status = 'sending', lease_token = gen_random_uuid(), lease_until = $4,
 		updated_at = $2
 	FROM picked WHERE d.id = picked.id
-	RETURNING d.id, d.campaign_id, d.user_id, d.channel, d.idempotency_key, d.lease_token, d.attempts, d.rate_limited, d.next_attempt_at
+	RETURNING d.id, d.campaign_id, d.user_id, d.channel, d.idempotency_key, d.lease_token, d.next_attempt_at
 ), started AS (
 	UPDATE campaigns c SET status = 'sending', updated_at = $2
 	WHERE c.status = 'approved' AND c.id IN (SELECT campaign_id FROM claimed)
 )
-SELECT id, campaign_id::text, user_id, channel, idempotency_key, lease_token::text, attempts, rate_limited
+SELECT id, campaign_id::text, user_id, channel, idempotency_key, lease_token::text
 FROM claimed ORDER BY next_attempt_at, id`
 
 // Claim implements Queue.
@@ -116,7 +113,7 @@ func (q *Postgres) Claim(ctx context.Context, channel string, max int) ([]Job, e
 	var jobs []Job
 	for rows.Next() {
 		var j Job
-		if err := rows.Scan(&j.ID, &j.CampaignID, &j.UserID, &j.Channel, &j.Key, &j.Lease, &j.Attempts, &j.RateLimited); err != nil {
+		if err := rows.Scan(&j.ID, &j.CampaignID, &j.UserID, &j.Channel, &j.Key, &j.Lease); err != nil {
 			return nil, fmt.Errorf("reading a claimed delivery: %w", err)
 		}
 		jobs = append(jobs, j)

@@ -113,6 +113,11 @@ var _ Client = (*HTTP)(nil)
 // many calls in flight (A-20). It follows no redirect.
 func NewHTTP(baseURL string, timeout time.Duration, conns int, clk clock.Clock) *HTTP {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
+	// A connect that hangs ends as a dial error before the call's own timeout, so a
+	// provider that does not answer at all is "not reached" (retryable, NotSent), not
+	// an unknown outcome: net/http replaces an error at the client timeout with one that
+	// says nothing about where it stopped (the slice-reviewer's E).
+	tr.DialContext = (&net.Dialer{Timeout: timeout / 2, KeepAlive: 30 * time.Second}).DialContext
 	tr.MaxIdleConns = conns
 	tr.MaxIdleConnsPerHost = conns
 	return &HTTP{
@@ -145,8 +150,9 @@ func (h *HTTP) Send(ctx context.Context, channel, key string, payload []byte) An
 	// net/http resends a POST that carries an Idempotency-Key on its own when a reused
 	// connection closes before the answer (Request.isReplayable). That resend would skip
 	// the sender's count, backoff and rate limit, so the request is made not replayable:
-	// every resend is the sender's (the slice-reviewer's finding 3, 08-send). The cost is
-	// a counted attempt when an idle connection had gone stale.
+	// every resend is the sender's (the slice-reviewer's finding 3, 08-send). The cost:
+	// when an idle connection had gone stale, the attempt is counted and its outcome is
+	// unknown, so the next attempt may become a confirming call.
 	req.GetBody = nil
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set(HeaderIdempotencyKey, key)

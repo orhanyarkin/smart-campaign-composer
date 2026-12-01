@@ -335,6 +335,27 @@ func TestSend_ConsentRevokedBetweenRetriesIsSkipped(t *testing.T) {
 	}
 }
 
+// Covers: FR-SND-04, FR-SND-06
+// An attempt ended without an answer, then the recipient withdrew consent: the message
+// may already have gone, so the delivery ends unknown, not skipped (the slice-reviewer's
+// A on the fix).
+func TestSend_ConsentRevokedAfterAnUnknownOutcomeEndsUnknown(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	id := r.approve(sendtest.Copy, 1, "sms")
+	r.mock.Script(mockprovider.Scripted{Drop: true})
+	s := r.sender()
+	slowRetry(s, 700*time.Millisecond)
+	r.start(s)
+	r.waitFor("the first attempt to end without an answer", 5*time.Second, func() bool {
+		return r.count("SELECT count(*) FROM deliveries WHERE status = 'queued' AND attempts = 1 AND outcome_unknown") == 1
+	})
+	r.exec("UPDATE users SET sms_consent = false WHERE id = 1")
+	r.waitCompleted(id, 10*time.Second)
+	if got := r.status(id, 1, "sms"); got != queue.StatusUnknown {
+		t.Fatalf("%s; want unknown, since the dropped attempt may have gone out", got)
+	}
+}
+
 // Covers: FR-SND-04
 // Consent is read right before the call, not at the claim: a revocation after the batch
 // was claimed still stops the message (A-18, D-24).

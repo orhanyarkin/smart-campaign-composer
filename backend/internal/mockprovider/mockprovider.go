@@ -176,10 +176,13 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request, channel string) {
 		return
 	}
 	if rec.accepted {
-		// The original result, and no second delivery (FR-MCK-03).
+		// The original result, and no second delivery (FR-MCK-03). Each repeat draws its
+		// own delay: one fixed per key would make every repeat of 2% of the keys slow, so
+		// no repeat could ever confirm them.
 		id := rec.id
+		repeat := -s.requests[key]
 		s.mu.Unlock()
-		sleepCtx(r.Context(), s.latency(key, -1))
+		sleepCtx(r.Context(), s.latency(key, repeat))
 		writeAccepted(w, id)
 		return
 	}
@@ -243,8 +246,8 @@ func (s *Server) decide(channel, key, to string, try int) outcome {
 	return o
 }
 
-// latency is how long the answer to a key's try waits; try -1 is a repeat of an
-// accepted key.
+// latency is how long the answer to a key's try waits; a negative try is a repeat of an
+// accepted key, by its request number.
 func (s *Server) latency(key string, try int) time.Duration {
 	p := s.profile
 	t := strconv.Itoa(try)

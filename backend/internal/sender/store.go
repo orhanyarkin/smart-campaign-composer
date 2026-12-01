@@ -26,7 +26,8 @@ const beginSQL = `UPDATE deliveries d SET attempts = d.attempts + 1, outcome_unk
 FROM (SELECT id, outcome_unknown AS was_unknown FROM deliveries
 	WHERE id = $1 AND lease_token = $2::uuid AND status = 'sending') p,
 	users u, approvals a, campaigns c
-WHERE d.id = p.id AND u.id = d.user_id AND a.campaign_id = d.campaign_id AND c.id = d.campaign_id
+WHERE d.id = p.id AND d.lease_token = $2::uuid AND d.status = 'sending'
+	AND u.id = d.user_id AND a.campaign_id = d.campaign_id AND c.id = d.campaign_id
 RETURNING d.attempts, d.rate_limited, p.was_unknown, d.payload::text, ` +
 	`CASE WHEN d.channel = 'sms' THEN (` + segment.SMSFilter + `) ELSE (` + segment.EmailFilter + `) END, ` +
 	`u.first_name, coalesce(u.phone, ''), coalesce(u.email, ''), coalesce(d.unsubscribe_token, ''), a.content, c.short_code`
@@ -83,6 +84,9 @@ func (s *Sender) prepare(ctx context.Context, job queue.Job) (attempt, error) {
 		return attempt{}, fmt.Errorf("starting an attempt of delivery %d: %w", job.ID, err)
 	}
 	a.tries = attempts - a.rateLimited
+	// No call goes out without the stored payload, so an attempt that died before it was
+	// stored sent nothing (the slice-reviewer's B).
+	a.wasUnknown = a.wasUnknown && stored != nil
 	end := func(status, reason string) (attempt, error) {
 		a.done = true
 		if _, err := s.DB.Exec(ctx, endSQL, job.ID, job.Lease, status, reason, now); err != nil {
@@ -91,6 +95,11 @@ func (s *Sender) prepare(ctx context.Context, job queue.Job) (attempt, error) {
 		return a, nil
 	}
 	if !consent {
+		if a.wasUnknown {
+			// An earlier attempt may have gone out: withdrawn consent settles nothing
+			// about it, so it is not "skipped" (the slice-reviewer's A).
+			return end(queue.StatusUnknown, "consent was withdrawn after an attempt whose outcome is unknown")
+		}
 		return end(queue.StatusSkippedNoConsent, "the recipient no longer takes this channel")
 	}
 	// A worker that dies again and again on this delivery runs its attempts out here,

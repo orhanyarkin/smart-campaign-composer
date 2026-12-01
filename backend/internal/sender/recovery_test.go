@@ -193,8 +193,10 @@ func TestChaos_NoDuplicateAndAllTerminalUnderFailuresAndRestart(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if accepted != r.mock.Deliveries() {
-		t.Fatalf("%d accepted, the provider delivered %d", accepted, r.mock.Deliveries())
+	// Every accepted delivery went out once; an unknown one may have gone too (FR-SND-06).
+	unknown := r.count("SELECT count(*) FROM deliveries WHERE campaign_id = $1::uuid AND status = 'unknown'", id)
+	if d := r.mock.Deliveries(); d < accepted || d > accepted+unknown {
+		t.Fatalf("%d accepted and %d unknown, the provider delivered %d", accepted, unknown, d)
 	}
 	st, err := campaign.Stats(t.Context(), r.pool, id, time.UTC, r.clk.Now())
 	if err != nil {

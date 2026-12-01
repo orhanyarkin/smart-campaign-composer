@@ -1216,11 +1216,14 @@ attempts.**
 - Accept:
   - Revoked consent -> `skipped_no_consent`, a terminal state that is not `failed`.
     This includes consent revoked between retries.
+  - After an attempt whose outcome is unknown, revoked consent ends the delivery
+    `unknown`, not `skipped_no_consent`: that attempt may have gone out (FR-SND-06).
   - Consent is read right before each provider call, not at the claim (A-18): a batch
     claim must not widen the gap between the check and the call.
 - Tests: `TestSend_ConsentRevokedAfterApprovalIsSkippedNoConsent`,
   `TestSend_ConsentRevokedBetweenRetriesIsSkipped`,
-  `TestSend_ConsentRevokedAfterClaimIsSkipped`
+  `TestSend_ConsentRevokedAfterClaimIsSkipped`,
+  `TestSend_ConsentRevokedAfterAnUnknownOutcomeEndsUnknown`
 - Code: `internal/sender/store.go` (`prepare`)
 
 **FR-SND-05 Per-message render check at send.**
@@ -1268,7 +1271,9 @@ attempts.**
   `TestRetry_UnknownOutcomeOnTheLastAttemptGetsOneConfirmingCall`,
   `TestRetry_OutcomeStillUnknownAfterTheConfirmingCallEndsUnknown`
 - Code: `internal/sender/retry.go`, `internal/sender/sender.go` (`process`),
-  `internal/provider/provider.go` (the call timeout)
+  `internal/sender/store.go` (`prepare`: the count, the caps, the confirming call),
+  `internal/store/migrate/sql/0008_unknown_outcome.sql`, `internal/provider/provider.go`
+  (the call timeout)
 
 **FR-SND-07 A 429 pauses the whole channel.**
 - Accept:
