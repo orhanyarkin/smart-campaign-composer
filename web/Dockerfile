@@ -16,7 +16,7 @@ RUN npm run build
 
 # The browser tests: the pinned Playwright image has the browsers that match
 # @playwright/test 1.65.1, and Node 26.
-FROM mcr.microsoft.com/playwright:v1.65.1-noble AS e2e
+FROM mcr.microsoft.com/playwright:v1.65.2-noble AS e2e
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
