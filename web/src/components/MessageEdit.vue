@@ -90,10 +90,13 @@ function lengthLine(what: string, field: ContentField, text: string) {
   const length = worstLength(field, text, renderContext)
   const limit = LIMITS[field]
   const over = length > limit
+  // The instruction names what to shorten, so "160. 77" never reads as one number (the
+  // ux-reviewer's U3, 11b).
+  const shorten = field === 'email.subject' ? 'Konuyu' : 'Metni'
   return {
     over,
     text: over
-      ? `${what} ${number.format(length)} karakter, sınır ${number.format(limit)}. ${number.format(length - limit)} karakter kısaltın.`
+      ? `${what} ${number.format(length)} karakter, sınır ${number.format(limit)}. ${shorten} ${number.format(length - limit)} karakter kısaltın.`
       : `${what} ${number.format(length)} karakter, sınır ${number.format(limit)}.`,
   }
 }

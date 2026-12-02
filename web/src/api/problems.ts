@@ -75,8 +75,7 @@ export const EDIT_PROBLEM_SENTENCES: Record<string, (f: string, field: string) =
     'E-posta konusuna bağlantı konamaz. {{campaign_url}} yalnızca metinde kullanılabilir.',
   name_suffix: (f) =>
     `${f} isme ek getiriyor. İsimden sonra virgül ya da boşluk gelmeli: "{{first_name}}," gibi.`,
-  raw_link: (f) =>
-    `${f} bir bağlantı ya da adres içeriyor. Bağlantı için {{campaign_url}} yazın. Uygulama onun yerine kampanya bağlantısını koyar.`,
+  raw_link: (f) => `${f} bir bağlantı ya da adres içeriyor. Onun yerine {{campaign_url}} yazın.`,
   other_digit: (f) => `${f} başka bir alfabenin rakamlarını içeriyor.`,
   percent_not_in_brief: (f) => `${f} brief'te olmayan bir indirim oranı içeriyor.`,
   amount_not_in_brief: (f) => `${f} brief'te olmayan bir tutar içeriyor.`,

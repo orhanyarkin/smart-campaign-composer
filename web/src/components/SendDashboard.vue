@@ -359,14 +359,14 @@ const waitReason = computed(() => {
     // The pause said once, here, with how long it still lasts (round 2's N2).
     const names = paused.map((c, i) => channelName(c.channel, i === 0)).join(' ve ')
     const left = Math.max(...paused.map((c) => Math.ceil(secondsUntil(c.paused_until ?? ''))))
-    return `Sağlayıcı yavaşlama istedi. ${names} gönderimi ${formatElapsed(left)} sonra sürer. Sırada bekleyen mesajlar kaybolmaz.`
+    return `Sağlayıcı yavaşlama istedi. ${names} gönderimi ${formatElapsed(left)} sonra devam eder. Sırada bekleyen mesajlar kaybolmaz.`
   }
   if (sum((c) => c.retrying) > 0) {
-    return 'Sağlayıcı mesajları kabul etmiyor. Yeniden deneniyor. Sırada bekleyen mesajlar kaybolmaz.'
+    return 'Sağlayıcı mesajları kabul etmiyor, gönderim yeniden deneniyor. Sırada bekleyen mesajlar kaybolmaz.'
   }
   return tried.value
-    ? 'Mesaj gitmiyor. Sırada bekleyen mesajlar kaybolmaz. Gönderim kaldığı yerden sürer.'
-    : 'Gönderim henüz başlamadı. Sırada bekleyen mesajlar kaybolmaz ve gönderim başlayınca gider.'
+    ? 'Mesaj gitmiyor. Sırada bekleyen mesajlar kaybolmaz ve gönderim kaldığı yerden sürer.'
+    : 'Sırada bekleyen mesajlar kaybolmaz ve gönderim başlayınca gider.'
 })
 
 /** The banner of a worker that stopped (A-23), with the one thing to do (round 1's U3). */
@@ -492,8 +492,10 @@ const outcome = computed(() =>
       ...(c.unknown > 0 ? [`${n(c.unknown)} kişinin sonucu bilinmiyor`] : []),
     ]
     if (c.accepted === 0) {
-      // Nobody is known to have got it: said first (round 1's U11).
-      return `${name}: onaylanan ${n(c.frozen)} kişiden gönderildiği bilinen kimse yok. ${rest.join(', ')}.`
+      // Nobody is known to have got it: said first (round 1's U11), in the one sentence
+      // the channel's label heads, "ve" before its last part (the ux-reviewer's U4, 11b).
+      const tail = rest.length === 2 ? `, ${rest[0]} ve ${rest[1]}` : ` ve ${rest[0]}`
+      return `${name}: onaylanan ${n(c.frozen)} kişiden gönderildiği bilinen kimse yok${tail}.`
     }
     return `${name}: onaylanan ${n(c.frozen)} kişiden ${[`${n(c.accepted)} kişiye${what} gönderildi`, ...rest].join(', ')}.`
   }),
@@ -507,7 +509,7 @@ const outcome = computed(() =>
 const mostlyFailed = computed(() => channels.value.some((c) => notSentOf(c) > c.accepted))
 
 const note =
-  '“Gönderildi”, sağlayıcının mesajı kabul ettiği anlamına gelir. Alıcıya ulaşıp ulaşmadığı ayrıca bildirilmiyor.'
+  '“Gönderildi”, sağlayıcının mesajı kabul ettiği anlamına gelir. Mesajın alıcıya ulaşıp ulaşmadığı ayrıca bildirilmiyor.'
 
 /** The table's columns, a channel each. */
 const columns = computed(() =>
@@ -526,7 +528,7 @@ const KINDS = [
     key: 'failed_validation',
     pick: (c: ChannelStats) => c.failed_validation,
     label: 'Karakter sınırını aştı',
-    note: 'Onaydan sonra adı değişti. Mesaj kısaltılmadı.',
+    note: 'Onaydan sonra adı değişti ve mesaj sınırı aştı.',
   },
   {
     key: 'skipped_no_consent',
@@ -615,36 +617,34 @@ const channelLines = computed(() => {
   const done = phase.value === 'completed' || phase.value === 'cancelled'
   const live = !done && !unreachable.value
   return channels.value.flatMap((c) => {
-    const said: string[] = []
-    if (live && pausedNow(c)) {
-      // A stalled send says its pause once, in the sentence above (round 2's N2).
-      if (phase.value !== 'stalled') {
-        said.push('şu an kısa bir ara veriliyor')
-      }
-    } else if (live && c.throughput >= 1) {
-      said.push(`saniyede ${n(Math.round(c.throughput))} kişiye gönderiliyor (son 10 saniye)`)
-    } else if (live && c.throughput > 0) {
-      said.push(`son 10 saniyede ${n(Math.round(c.throughput * 10))} kişiye gönderildi`)
+    // A stalled send says its pause once, in the sentence above (round 2's N2).
+    const pausing = live && pausedNow(c) && phase.value !== 'stalled'
+    let moving = ''
+    if (live && !pausedNow(c) && c.throughput >= 1) {
+      moving = `saniyede ${n(Math.round(c.throughput))} kişiye gönderiliyor (son 10 saniye)`
+    } else if (live && !pausedNow(c) && c.throughput > 0) {
+      moving = `son 10 saniyede ${n(Math.round(c.throughput * 10))} kişiye gönderildi`
     }
     // The count is of the provider's 429 answers, not of pauses: the calls in flight can
     // get several for one pause (D-26), so no pause is claimed per answer (finding 3).
+    let limited = ''
     if (c.rate_limited === 1) {
-      said.push(
-        done
-          ? 'sağlayıcının hız sınırına bir kez takıldı, kısa bir ara verildi'
-          : 'sağlayıcının hız sınırına bir kez takıldı',
-      )
+      limited = done
+        ? 'sağlayıcının hız sınırına bir kez takıldı, kısa bir ara verildi'
+        : 'sağlayıcının hız sınırına bir kez takıldı'
     } else if (c.rate_limited > 1) {
-      said.push(
-        done
-          ? `sağlayıcının hız sınırına ${n(c.rate_limited)} kez takıldı, kısa aralar verildi`
-          : `sağlayıcının hız sınırına ${n(c.rate_limited)} kez takıldı`,
-      )
+      limited = done
+        ? `sağlayıcının hız sınırına ${n(c.rate_limited)} kez takıldı, kısa aralar verildi`
+        : `sağlayıcının hız sınırına ${n(c.rate_limited)} kez takıldı`
     }
-    // At most two parts, and only the finished line's part has a comma: "ve" joins them.
-    return said.length === 0
+    // A pause says its cause first, as the finished line does ("takıldı, kısa aralar
+    // verildi"). Otherwise "ve" joins the speed and the limit (the ux-reviewer's U7, 11b).
+    const said = pausing
+      ? [limited, 'şu an kısa bir ara veriliyor'].filter(Boolean).join(', ')
+      : [moving, limited].filter(Boolean).join(' ve ')
+    return said === ''
       ? []
-      : [{ key: c.channel, text: `${channelName(c.channel, true)}: ${said.join(' ve ')}.` }]
+      : [{ key: c.channel, text: `${channelName(c.channel, true)}: ${said}.` }]
   })
 })
 

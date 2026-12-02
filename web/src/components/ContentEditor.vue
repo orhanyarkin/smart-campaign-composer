@@ -106,6 +106,7 @@ async function generate() {
   }
   confirming.value = false
   justEdited.value = false
+  savedOwnEdit.value = false
   conflict.value = ''
   stored.value = null
   const campaign = await start()
@@ -351,8 +352,12 @@ const current = computed<{ content: ContentCopy; hash: string } | null>(() => {
 // While a message is being edited, its own buttons save or drop it; the step's actions
 // wait.
 const editingMessage = shallowRef(false)
-// The marketer's edit was saved in this visit.
+// The copy shown is an edited one, from this visit or another tab.
 const justEdited = shallowRef(false)
+// The marketer's own edit was the last save. After a conflict the copy shown can be
+// edited too, by someone else, so the status must not say the marketer's was saved
+// (the ux-reviewer's U1, 11b).
+const savedOwnEdit = shallowRef(false)
 // "Yeniden üret" asked first, since it deletes the edit (A-26).
 const confirming = shallowRef(false)
 // The copy changed elsewhere while the marketer edited it.
@@ -369,7 +374,7 @@ watch(
 )
 
 /** Shows the campaign's copy as it is now: after a saved edit, or another tab's. */
-function showCopy(campaign: Campaign, note: string) {
+function showCopy(campaign: Campaign, note: string, own: boolean) {
   const rc = renderContext.value
   if (campaign.content && rc) {
     stored.value = {
@@ -380,12 +385,13 @@ function showCopy(campaign: Campaign, note: string) {
   }
   reset()
   justEdited.value = campaign.content_edited
+  savedOwnEdit.value = own
   conflict.value = note
   emit('updated', campaign)
 }
 
 function onSaved(campaign: Campaign) {
-  showCopy(campaign, '')
+  showCopy(campaign, '', true)
 }
 
 function onConflict(campaign: Campaign, code: string) {
@@ -395,7 +401,8 @@ function onConflict(campaign: Campaign, code: string) {
   }
   showCopy(
     campaign,
-    'Mesajlar bu sırada başka bir yerde değişti. Değişikliğiniz kaydedilmedi. Güncel hali gösteriliyor.',
+    'Mesajlar bu sırada başka bir yerde değişti. Değişikliğiniz kaydedilmedi. Güncel hâli gösteriliyor.',
+    false,
   )
 }
 
@@ -426,7 +433,7 @@ const attemptsNote = computed(() => {
   if (s.kind === 'validated') {
     return `${s.attempts}. denemede geçti ve kaydedildi.`
   }
-  return justEdited.value ? 'Değişikliğiniz kaydedildi.' : 'Kaydedildi.'
+  return savedOwnEdit.value ? 'Değişikliğiniz kaydedildi.' : 'Kaydedildi.'
 })
 </script>
 
@@ -474,9 +481,9 @@ const attemptsNote = computed(() => {
       </section>
     </div>
     <p v-else-if="state.kind === 'idle' && !texts" class="t-body t-muted content-intro">
-      Brief'e ve kitleye göre bir SMS ve bir e-posta yazılır. Mesajlar kurallara uygunluk için
-      kontrol edilir. Kontrolden geçmeden onaya geçilemez. Bu en fazla
-      {{ formatLimit(stageSeconds) }} sürer.
+      Brief'e ve kitleye göre bir SMS ile bir e-posta yazılır ve kurallara uygunluk için kontrol
+      edilir. Bu en fazla {{ formatLimit(stageSeconds) }} sürer. Kontrolden geçmeden onaya
+      geçilemez.
     </p>
     <p v-if="state.kind === 'failed' && state.code === 'canceled'" class="t-sm t-muted">
       Durduruldu. Hiçbir şey kaydedilmedi.
@@ -555,7 +562,7 @@ const attemptsNote = computed(() => {
         {{
           isEdited
             ? 'Yeniden üretirseniz elle düzenlediğiniz mesajlar silinir. Silinmeden önce size sorulur.'
-            : 'Yeniden üretirseniz kayıtlı mesajlar silinir. Yenileri kontrolden geçmezse mesaj kalmaz.'
+            : 'Yeniden üretirseniz kayıtlı mesajlar silinir. Yeni mesajlar kontrolden geçmezse hiç mesaj kalmaz.'
         }}
       </p>
     </div>

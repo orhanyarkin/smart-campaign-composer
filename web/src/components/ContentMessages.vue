@@ -103,7 +103,7 @@ const name = computed(() =>
 const linkNote = computed(() =>
   linksFinal
     ? 'Bağlantı kampanyanın kendi bağlantısıdır. Bağlantı ve yasal metin otomatik eklenir ve sayıma dahildir.'
-    : 'Bağlantı onayda oluşturulur. Şimdilik aynı uzunlukta bir örnek gösterilir. Bağlantı ve yasal metin otomatik eklenir ve sayıma dahildir.',
+    : 'Gerçek bağlantı onayda oluşturulur. O zamana kadar yerinde aynı uzunlukta bir örnek gösterilir. Bağlantı ve yasal metin otomatik eklenir ve sayıma dahildir.',
 )
 
 const preview = computed(() => {

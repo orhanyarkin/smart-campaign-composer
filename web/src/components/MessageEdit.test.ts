@@ -75,7 +75,7 @@ it('MessageEdit shows the SMS cost and the characters that cause it while the ma
   // Over the limit, the length says by how much; the cost never blocks the save.
   await wrapper.get('textarea').setValue(`{{first_name}}, ${'a'.repeat(110)} {{campaign_url}}`)
   expect(wrapper.get('[data-testid="sms-length"]').text()).toBe(
-    'En uzun isimle 189 karakter, sınır 160. 29 karakter kısaltın.',
+    'En uzun isimle 189 karakter, sınır 160. Metni 29 karakter kısaltın.',
   )
   // A text that cannot be saved gets no cost, and "Kaydet" waits for the cut.
   expect(cost()).not.toContain('SMS olarak gidecek')
@@ -117,7 +117,7 @@ it("MessageEdit shows each problem under its field in the marketer's words", asy
     "E-posta konusu brief'te olmayan bir indirim oranı içeriyor.",
   )
   expect(fields[1]!.get('.ui-field-error').text()).toBe(
-    'E-posta metni bir bağlantı ya da adres içeriyor. Bağlantı için {{campaign_url}} yazın. Uygulama onun yerine kampanya bağlantısını koyar.',
+    'E-posta metni bir bağlantı ya da adres içeriyor. Onun yerine {{campaign_url}} yazın.',
   )
   expect(wrapper.text()).not.toContain('the note for the model')
   expect(wrapper.get('input').attributes('aria-invalid')).toBe('true')

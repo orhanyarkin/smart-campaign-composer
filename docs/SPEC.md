@@ -868,7 +868,8 @@ attempts.**
   `TestEditContent_RejectedAfterApproval`, `TestEditContent_MarksCopyEditedUntilRegenerated`,
   `TestEditContent_RejectsCampaignWithoutCopy`,
   vitest `MessageEdit shows each problem under its field in the marketer's words`,
-  vitest `ContentEditor asks before regenerating edited messages`
+  vitest `ContentEditor asks before regenerating edited messages`, vitest
+  `ContentEditor never says an edit was saved when the copy changed elsewhere`
 - Code: `internal/campaign/edit.go`, `internal/content`, `web/src/components/MessageEdit.vue`,
   `web/src/api/problems.ts` (`EDIT_PROBLEM_SENTENCES`), `web/src/components/ContentEditor.vue`
 

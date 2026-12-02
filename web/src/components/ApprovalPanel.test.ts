@@ -257,7 +257,7 @@ it('ApprovalPanel opens the message edit when the frozen audience makes it too l
   const opened = wrapper.emitted('editMessage')?.[0]?.[0] as { channel: string; notice: string }
   expect(opened.channel).toBe('sms')
   expect(opened.notice).toBe(
-    'Onay anında kitlede daha uzun bir isim çıktı. Hiçbir şey onaylanmadı. SMS bu isimle 163 karakter oluyor. 3 karakter kısaltın.',
+    'Onay anında kitlede daha uzun bir isim çıktı. Hiçbir şey onaylanmadı. SMS bu isimle 163 karakter oluyor, sınır 160. Metni 3 karakter kısaltın.',
   )
   expect(wrapper.emitted('approved')).toBeUndefined()
 })
