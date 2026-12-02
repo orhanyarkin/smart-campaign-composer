@@ -2214,7 +2214,8 @@ Added after 11b at the user's request (`ai-sessions/11c-demo-gif`).
     1.9 MB, nothing sped up.
   - The code that recorded it is not in the repository's tree (the user's decision).
     It is in the history: commit 249b183 adds the recorder and the encoder, and
-    1ef2ce1 takes them out. The README links the session that made it.
+    1ef2ce1 takes them out. The README's caption links both commits, and the session
+    that made it, whose export shows only the first lines of each file written.
 - Proof: `README.md#docs/media/demo.gif`, `docs/media/demo.gif#GIF89a`
 - Code: `docs/media/demo.gif`, `README.md`
 
