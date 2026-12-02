@@ -54,7 +54,9 @@ it('MessageEdit shows the SMS cost and the characters that cause it while the ma
   // The generated copy fits one SMS with the longest name and without a name.
   expect(cost()).toContain('En uzun isimle 1 SMS olarak gidecek.')
   // The hint says what the name becomes, also for a recipient without one (D-23).
-  expect(wrapper.text()).toContain('adı kayıtlı değilse virgülüyle birlikte kalkar')
+  expect(wrapper.text()).toContain(
+    '{{first_name}} alıcının adıyla değişir. Adı kayıtlı değilse virgülüyle birlikte kalkar.',
+  )
 
   // A circumflex and an emoji are the marketer's to write; the screen says what they cost.
   const emoji = String.fromCodePoint(0x1f600)
@@ -73,7 +75,7 @@ it('MessageEdit shows the SMS cost and the characters that cause it while the ma
   // Over the limit, the length says by how much; the cost never blocks the save.
   await wrapper.get('textarea').setValue(`{{first_name}}, ${'a'.repeat(110)} {{campaign_url}}`)
   expect(wrapper.get('[data-testid="sms-length"]').text()).toBe(
-    'En uzun isimle 189 karakter; sınır 160, 29 karakter kısaltın.',
+    'En uzun isimle 189 karakter, sınır 160. 29 karakter kısaltın.',
   )
   // A text that cannot be saved gets no cost, and "Kaydet" waits for the cut.
   expect(cost()).not.toContain('SMS olarak gidecek')
@@ -97,7 +99,7 @@ it('MessageEdit shows the SMS cost and the characters that cause it while the ma
 it("MessageEdit shows each problem under its field in the marketer's words", async () => {
   respond(422, {
     code: 'invalid_content',
-    message: 'Mesajlar kurallara uymuyor; hiçbir şey kaydedilmedi.',
+    message: 'Mesajlar kurallara uymuyor. Hiçbir şey kaydedilmedi.',
     details: {
       errors: [
         { field: 'email.subject', code: 'percent_not_in_brief', message: 'the note for the model' },
@@ -115,10 +117,10 @@ it("MessageEdit shows each problem under its field in the marketer's words", asy
     "E-posta konusu brief'te olmayan bir indirim oranı içeriyor.",
   )
   expect(fields[1]!.get('.ui-field-error').text()).toBe(
-    'E-posta metni bir bağlantı ya da adres içeriyor. Bağlantı için {{campaign_url}} yazın; uygulama kampanya bağlantısını ekler.',
+    'E-posta metni bir bağlantı ya da adres içeriyor. Bağlantı için {{campaign_url}} yazın. Uygulama onun yerine kampanya bağlantısını koyar.',
   )
   expect(wrapper.text()).not.toContain('the note for the model')
   expect(wrapper.get('input').attributes('aria-invalid')).toBe('true')
-  expect(wrapper.text()).toContain('Değişikliğiniz kaydedilmedi; işaretli yerleri düzeltin.')
+  expect(wrapper.text()).toContain('Değişikliğiniz kaydedilmedi. İşaretli yerleri düzeltin.')
   expect(wrapper.emitted('saved')).toBeUndefined()
 })

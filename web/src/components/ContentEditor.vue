@@ -276,7 +276,7 @@ function failure(code: FailureCode, message: string): Failure {
     case 'brief_changed':
       return {
         title: 'Brief bu sırada değişti.',
-        body: `${nothingSaved} Yeni brief'in kitlesi henüz çıkarılmadı; güncel durumu yükleyin.`,
+        body: `${nothingSaved} Yeni brief'in kitlesi henüz çıkarılmadı. Güncel durumu yükleyin.`,
         primary: 'reload',
       }
     case 'audience_blocked':
@@ -395,7 +395,7 @@ function onConflict(campaign: Campaign, code: string) {
   }
   showCopy(
     campaign,
-    'Mesajlar bu sırada başka bir yerde değişti. Değişikliğiniz kaydedilmedi; güncel hali gösteriliyor.',
+    'Mesajlar bu sırada başka bir yerde değişti. Değişikliğiniz kaydedilmedi. Güncel hali gösteriliyor.',
   )
 }
 
@@ -454,7 +454,7 @@ const attemptsNote = computed(() => {
         <ul class="content-checks">
           <li>Karakter sınırları, en uzun isim, bağlantı ve yasal metin dahil.</li>
           <li>Brief'te olmayan bir oran, tutar ya da tarih yazılmadığı.</li>
-          <li>Kendi yazdığı bir bağlantı ya da adres olmadığı; bağlantıyı uygulama ekler.</li>
+          <li>Kendi yazdığı bir bağlantı ya da adres olmadığı (bağlantıyı uygulama ekler).</li>
           <li v-if="!isEdited">SMS sayısını artıran karakterler (emoji, şapkalı harf) olmadığı.</li>
           <li>İsmin yalnızca hitap olarak kullanıldığı.</li>
         </ul>
@@ -475,7 +475,7 @@ const attemptsNote = computed(() => {
     </div>
     <p v-else-if="state.kind === 'idle' && !texts" class="t-body t-muted content-intro">
       Brief'e ve kitleye göre bir SMS ve bir e-posta yazılır. Mesajlar kurallara uygunluk için
-      kontrol edilir; kontrolden geçmeden onaya geçilemez. Bu en fazla
+      kontrol edilir. Kontrolden geçmeden onaya geçilemez. Bu en fazla
       {{ formatLimit(stageSeconds) }} sürer.
     </p>
     <p v-if="state.kind === 'failed' && state.code === 'canceled'" class="t-sm t-muted">
@@ -500,7 +500,7 @@ const attemptsNote = computed(() => {
       <p v-if="loading">Kampanyanın güncel durumu yükleniyor.</p>
       <p v-else-if="stored?.content">Kampanyanın kayıtlı mesajları gösteriliyor.</p>
       <p v-else>
-        Yeni üretim başka bir sekmede sürüyor; bittiğinde sayfayı yenileyin. Bu üretimden hiçbir şey
+        Yeni üretim başka bir sekmede sürüyor. Bittiğinde sayfayı yenileyin. Bu üretimden hiçbir şey
         kaydedilmedi.
       </p>
     </UiBanner>
@@ -528,7 +528,7 @@ const attemptsNote = computed(() => {
         tone="warning"
         title="Yeniden üretirseniz elle düzenlediğiniz mesajlar silinir."
       >
-        <p>Yeni mesajlar yazılır; kontrolden geçmezlerse kayıtlı mesaj kalmaz.</p>
+        <p>Yeni mesajlar yazılır. Kontrolden geçmezlerse kayıtlı mesaj kalmaz.</p>
       </UiBanner>
       <div class="content-actions">
         <template v-if="fail">
@@ -554,8 +554,8 @@ const attemptsNote = computed(() => {
       <p v-if="validated && !confirming" class="t-sm t-muted content-warning">
         {{
           isEdited
-            ? 'Yeniden üretirseniz elle düzenlediğiniz mesajlar silinir; önce sorulur.'
-            : 'Yeniden üretirseniz kayıtlı mesajlar silinir; yenileri kontrolden geçmezse mesaj kalmaz.'
+            ? 'Yeniden üretirseniz elle düzenlediğiniz mesajlar silinir. Silinmeden önce size sorulur.'
+            : 'Yeniden üretirseniz kayıtlı mesajlar silinir. Yenileri kontrolden geçmezse mesaj kalmaz.'
         }}
       </p>
     </div>

@@ -72,7 +72,7 @@ const error = shallowRef('')
 const number = new Intl.NumberFormat('tr-TR')
 
 const HINT_BODY =
-  '{{first_name}} alıcının adıyla değişir; adı kayıtlı değilse virgülüyle birlikte kalkar. {{campaign_url}} kampanya bağlantısıyla değişir. Yasal metin gönderilirken otomatik eklenir.'
+  '{{first_name}} alıcının adıyla değişir. Adı kayıtlı değilse virgülüyle birlikte kalkar. {{campaign_url}} kampanya bağlantısıyla değişir. Yasal metin gönderilirken otomatik eklenir.'
 
 // The counts name the longest name when the audience has one; the length is the longer
 // of that render and the one without a name (D-23). A computed, so it follows the prop.
@@ -93,7 +93,7 @@ function lengthLine(what: string, field: ContentField, text: string) {
   return {
     over,
     text: over
-      ? `${what} ${number.format(length)} karakter; sınır ${number.format(limit)}, ${number.format(length - limit)} karakter kısaltın.`
+      ? `${what} ${number.format(length)} karakter, sınır ${number.format(limit)}. ${number.format(length - limit)} karakter kısaltın.`
       : `${what} ${number.format(length)} karakter, sınır ${number.format(limit)}.`,
   }
 }
@@ -210,7 +210,7 @@ onMounted(() => root.value?.querySelector<HTMLElement>('textarea, input')?.focus
         <UiField
           v-model="subject"
           label="Konu"
-          hint="{{first_name}} alıcının adıyla değişir; adı kayıtlı değilse virgülüyle birlikte kalkar."
+          hint="{{first_name}} alıcının adıyla değişir. Adı kayıtlı değilse virgülüyle birlikte kalkar."
           :error="fieldError('email.subject')"
         >
           <template #status>
@@ -240,7 +240,7 @@ onMounted(() => root.value?.querySelector<HTMLElement>('textarea, input')?.focus
          than the next message (the ux-reviewer, 07b). -->
     <div class="message-edit-end">
       <p v-if="problems.length > 0" class="t-sm message-edit-over" role="alert">
-        Değişikliğiniz kaydedilmedi; işaretli yerleri düzeltin.
+        Değişikliğiniz kaydedilmedi. İşaretli yerleri düzeltin.
       </p>
       <p v-if="error" class="t-sm message-edit-over" role="alert">{{ error }}</p>
       <div class="message-edit-actions">

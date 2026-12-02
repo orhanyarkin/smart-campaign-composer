@@ -132,7 +132,7 @@ func (a *API) failure(r *http.Request, err error, attempts int) failedEvent {
 	case code == llm.CodeRejected:
 		f.Code, f.Message = string(code), rejectedMessage
 	case errors.Is(err, ErrBriefChanged):
-		f.Code, f.Message = "brief_changed", "Brief bu sırada değişti; mesajları yeniden üretin."
+		f.Code, f.Message = "brief_changed", "Brief bu sırada değişti. Mesajları yeniden üretin."
 	case errors.Is(err, ErrApproved):
 		f.Code, f.Message = "campaign_approved", "Onaylanmış bir kampanya değiştirilemez."
 	default:

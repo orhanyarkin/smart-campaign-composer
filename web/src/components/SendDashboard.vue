@@ -299,13 +299,14 @@ const sentClause = computed(() => {
 })
 
 /**
- * What the send has done so far, as one sentence, a part per channel. A channel that
+ * What the send has done so far, a sentence per part: what went out, then each channel
+ * that did not send yet or waits (no semicolons in UI copy, ui-taste). A channel that
  * sent nothing yet says why when it waits behind other campaigns (round 1's U1), unless
  * the whole send waits so (then the next sentence says it once, with both counts).
  */
 const sofar = computed(() => {
   if (!tried.value) {
-    return `${approvedPeople.value} gönderilmek üzere sırada; henüz hiçbir şey gönderilmedi.`
+    return `${approvedPeople.value} gönderilmek üzere sırada. Henüz hiçbir şey gönderilmedi.`
   }
   const parts = sentClause.value ? [sentClause.value] : []
   // A channel that sent some and whose rest waits behind other campaigns says so too.
@@ -332,7 +333,7 @@ const sofar = computed(() => {
       parts.push(`${name} henüz kimseye gönderilmedi`)
     }
   }
-  return `${capital(parts.join('; '))}.`
+  return `${parts.map(capital).join('. ')}.`
 })
 
 /** The progress as last known, while the state cannot be read (the ux-reviewer's U13). */
@@ -348,7 +349,7 @@ const waitReason = computed(() => {
     const counts = behind.value
       .map((c, i) => `${channelName(c.channel, i === 0)} ${n(c.ahead)}`)
       .join(', ')
-    return `Önce başka kampanyaların mesajları gidecek (${counts}); sıra gelince gönderim ${tried.value ? 'sürer' : 'başlar'}.`
+    return `Önce başka kampanyaların mesajları gidecek (${counts}). Sıra gelince gönderim ${tried.value ? 'sürer' : 'başlar'}.`
   }
   if (phase.value !== 'stalled') {
     return ''
@@ -358,14 +359,14 @@ const waitReason = computed(() => {
     // The pause said once, here, with how long it still lasts (round 2's N2).
     const names = paused.map((c, i) => channelName(c.channel, i === 0)).join(' ve ')
     const left = Math.max(...paused.map((c) => Math.ceil(secondsUntil(c.paused_until ?? ''))))
-    return `Sağlayıcı yavaşlama istedi; ${names} gönderimi ${formatElapsed(left)} sonra sürer. Sırada bekleyen mesajlar kaybolmaz.`
+    return `Sağlayıcı yavaşlama istedi. ${names} gönderimi ${formatElapsed(left)} sonra sürer. Sırada bekleyen mesajlar kaybolmaz.`
   }
   if (sum((c) => c.retrying) > 0) {
-    return 'Sağlayıcı mesajları kabul etmiyor; yeniden deneniyor. Sırada bekleyen mesajlar kaybolmaz.'
+    return 'Sağlayıcı mesajları kabul etmiyor. Yeniden deneniyor. Sırada bekleyen mesajlar kaybolmaz.'
   }
   return tried.value
-    ? 'Mesaj gitmiyor. Sırada bekleyen mesajlar kaybolmaz; gönderim kaldığı yerden sürer.'
-    : 'Gönderim henüz başlamadı. Sırada bekleyen mesajlar kaybolmaz; gönderim başlayınca gider.'
+    ? 'Mesaj gitmiyor. Sırada bekleyen mesajlar kaybolmaz. Gönderim kaldığı yerden sürer.'
+    : 'Gönderim henüz başlamadı. Sırada bekleyen mesajlar kaybolmaz ve gönderim başlayınca gider.'
 })
 
 /** The banner of a worker that stopped (A-23), with the one thing to do (round 1's U3). */
@@ -399,7 +400,7 @@ const stoppedText = computed(() => {
   }
   return waitsToStart.value
     ? 'Sırada bekleyen mesajlar kaybolmaz. Servis yeniden çalışınca gönderim başlar ve bu pano kendiliğinden güncellenir.'
-    : 'Sırada bekleyen mesajlar kaybolmaz; servis yeniden çalışınca gönderim kaldığı yerden sürer ve bu pano kendiliğinden güncellenir.'
+    : 'Sırada bekleyen mesajlar kaybolmaz. Servis yeniden çalışınca gönderim kaldığı yerden sürer ve bu pano kendiliğinden güncellenir.'
 })
 
 // The cancel of a scheduled send (B-1): a question that says what it means comes first,
@@ -492,7 +493,7 @@ const outcome = computed(() =>
     ]
     if (c.accepted === 0) {
       // Nobody is known to have got it: said first (round 1's U11).
-      return `${name}: onaylanan ${n(c.frozen)} kişiden gönderildiği bilinen kimse yok; ${rest.join(', ')}.`
+      return `${name}: onaylanan ${n(c.frozen)} kişiden gönderildiği bilinen kimse yok. ${rest.join(', ')}.`
     }
     return `${name}: onaylanan ${n(c.frozen)} kişiden ${[`${n(c.accepted)} kişiye${what} gönderildi`, ...rest].join(', ')}.`
   }),
@@ -506,7 +507,7 @@ const outcome = computed(() =>
 const mostlyFailed = computed(() => channels.value.some((c) => notSentOf(c) > c.accepted))
 
 const note =
-  '“Gönderildi”, sağlayıcının mesajı kabul ettiği anlamına gelir; alıcıya ulaşıp ulaşmadığı ayrıca bildirilmiyor.'
+  '“Gönderildi”, sağlayıcının mesajı kabul ettiği anlamına gelir. Alıcıya ulaşıp ulaşmadığı ayrıca bildirilmiyor.'
 
 /** The table's columns, a channel each. */
 const columns = computed(() =>
@@ -525,7 +526,7 @@ const KINDS = [
     key: 'failed_validation',
     pick: (c: ChannelStats) => c.failed_validation,
     label: 'Karakter sınırını aştı',
-    note: 'Onaydan sonra adı değişti; mesaj kısaltılmadı.',
+    note: 'Onaydan sonra adı değişti. Mesaj kısaltılmadı.',
   },
   {
     key: 'skipped_no_consent',
@@ -585,7 +586,7 @@ const rows = computed<CountRow[]>(() => {
       key: 'unknown',
       label: 'Sonucu bilinmiyor',
       note:
-        sum((c) => c.unknown) > 0 ? 'Sağlayıcı yanıt vermedi; mesaj gitmiş olabilir.' : undefined,
+        sum((c) => c.unknown) > 0 ? 'Sağlayıcı yanıt vermedi. Mesaj gitmiş olabilir.' : undefined,
       cells: cells((c) => c.unknown),
       unit: 'kişi',
     },
@@ -640,9 +641,10 @@ const channelLines = computed(() => {
           : `sağlayıcının hız sınırına ${n(c.rate_limited)} kez takıldı`,
       )
     }
+    // At most two parts, and only the finished line's part has a comma: "ve" joins them.
     return said.length === 0
       ? []
-      : [{ key: c.channel, text: `${channelName(c.channel, true)}: ${said.join('; ')}.` }]
+      : [{ key: c.channel, text: `${channelName(c.channel, true)}: ${said.join(' ve ')}.` }]
   })
 })
 
@@ -697,7 +699,7 @@ onBeforeUnmount(() => clearTimeout(announceTimer))
         <span class="t-sm t-muted t-num">{{ time }}</span>
       </p>
       <p class="t-body send-board-line">
-        Gönderim bundan etkilenmez; durum gelince burada görünür.
+        Gönderim bundan etkilenmez. Durum gelince burada görünür.
       </p>
       <p class="t-sm t-muted t-num send-board-line">
         <span
@@ -736,7 +738,7 @@ onBeforeUnmount(() => clearTimeout(announceTimer))
              last numbers, as last known (the ux-reviewer's U13). -->
         <template v-if="unreachable">
           <p class="t-body send-board-line">
-            Gönderim bundan etkilenmez; durum gelince burada görünür.
+            Gönderim bundan etkilenmez. Durum gelince burada görünür.
           </p>
           <p class="t-sm t-muted t-num send-board-line">
             <span
