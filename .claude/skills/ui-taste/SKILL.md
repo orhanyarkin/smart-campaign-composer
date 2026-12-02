@@ -233,7 +233,9 @@ nothing looks like a template (2026-11-30).
 - A semicolon, or a colon that chains two clauses, inside a sentence of UI copy (the
   user's rule, 2026-12-02: it reads as AI-written): write two short sentences, or join
   them with a plain word ("için", "ama", "ve"). This holds for the Turkish `message` of
-  an API error too.
+  an API error too. A check over the source keeps the semicolon out (FR-UI-03: vitest
+  `UI copy has no semicolon inside a sentence` and Go
+  `TestCopy_APIMessagesHaveNoSemicolonInsideASentence`); the colon is left to review.
 - Filler labels and generic copy; animation with no reason.
 - Red for something the marketer does not have to fix.
 - The same text twice on one screen (a template and its preview, a heading and a title

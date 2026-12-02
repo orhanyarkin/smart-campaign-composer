@@ -1695,6 +1695,33 @@ attempts.**
   `web/src/composables/useTheme.ts`, `web/src/components/ui/ThemeToggle.vue`,
   `web/src/components/AppHeader.vue`, `web/index.html`
 
+**FR-UI-03 No semicolon inside a sentence of UI copy.**
+- Why: a semicolon inside a sentence reads as AI-written (the user's rule,
+  2026-12-02, after reading B-1's ux-reviewer round). ui-taste's "Don't" list holds the
+  rule; a check keeps the screens and the api to it.
+- Accept:
+  - The Turkish text the marketer reads, on every screen and in the `message` of every
+    api error, has no semicolon inside a sentence: two short sentences, or one joined
+    with a plain word ("için", "ama", "ve").
+  - A check over the source fails on a string literal, a part of a template literal, a
+    template's text or an attribute value that holds Turkish copy and a semicolon
+    followed by more text, and on a separator made of one (`'; '`), which joins copy
+    when the page runs. It reads the source, so it covers the states no test renders.
+  - Out of the check, each for its reason: the repair notes in `internal/content`, which
+    go to the model and never reach the screen (D-21), so changing them would change
+    the input the eval measured; the prompts (`internal/llm/prompts`); the eval's
+    report (`internal/eval`, English, for the developer); tests, which quote what a
+    screen must not show. Log lines are English and are not copy.
+  - Copy is told by a Turkish letter inside a word ("değişti"), so a Turkish sentence
+    with none (assumption: rare in this UI) is not seen.
+  - A colon that chains two clauses is in the same rule, by review only (ui-taste, the
+    ux-reviewer): the check cannot tell it from a label ("SMS:", "Örnek:").
+- Tests: vitest `UI copy has no semicolon inside a sentence`, vitest
+  `copy check finds a semicolon in text, attributes, strings and separators`,
+  `TestCopy_APIMessagesHaveNoSemicolonInsideASentence`
+- Code: `web/src/copyRules.ts`, `backend/internal/httpapi/copy_test.go`,
+  `.claude/skills/ui-taste/SKILL.md`
+
 ## 7. Non-functional requirements
 ### 7.1 Reliability (NFR-REL)
 **NFR-REL-01 Controlled errors.**
@@ -3311,7 +3338,7 @@ https://mevzuat.gov.tr/anasayfa/MevzuatFihristDetayIframe?MevzuatNo=20914&Mevzua
 | `{{first_name}}` | FR-CNT-02, FR-CNT-04, FR-CNT-05 |
 | (Beyond CASE) legal footer, unsubscribe, SMS short link | FR-CNT-14, FR-CNT-15, FR-CNT-16 |
 | (Beyond CASE) SMS parts with the Turkish table, plain characters in generated copy | FR-CNT-10, FR-CNT-17 |
-| (Beyond CASE) shared UI foundation, themes, accessibility | FR-UI-01, FR-UI-02, NFR-A11Y-01, TOOL-08 |
+| (Beyond CASE) shared UI foundation, themes, accessibility, copy without semicolons | FR-UI-01, FR-UI-02, FR-UI-03, NFR-A11Y-01, TOOL-08 |
 | (Beyond CASE) elapsed time and cancel during LLM calls | FR-AUD-11, FR-CNT-09, FR-LLM-03 |
 | Claude API key from `.env`, model choice | FR-LLM-01, EVAL-01..03 |
 | Async queue, 100/s per channel | FR-SND-01, FR-SND-02 |
