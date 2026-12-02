@@ -345,3 +345,142 @@ it('ApprovalSummary asks again on audience_changed and shows both counts', async
   expect(wrapper.text()).not.toContain('E-posta:')
   expect(wrapper.text()).toContain('30 Kasım 2026 14:07')
 })
+
+// Scheduled send (B-1, D-29). The step opens at 14:05 on 30 November, Istanbul time, by
+// the server's clock (the count's time): the window is 14:10 that day to 14:05 on
+// 7 December.
+
+/** A 200 answer to the approval, scheduled at `sendAt` (RFC 3339) or sent on approval. */
+function approvedAnswer(sendAt: string | null) {
+  return json(200, {
+    approval: {
+      id: 'a1',
+      approved_at: '2026-11-30T14:07:00+03:00',
+      zone: 'Europe/Istanbul',
+      channels: ['sms', 'email'],
+      preview_counts: { sms: 312, email: 280 },
+      frozen_counts: { sms: 312, email: 280 },
+      content_hash: 'h1',
+      rule_hash: 'r',
+      content: copy,
+      send_at: sendAt,
+    },
+    campaign: { ...campaignWith([]), status: 'approved' },
+  })
+}
+
+/** The field of the send time, which only a later send has. */
+const sendAtField = (w: VueWrapper) => w.find('input[type="datetime-local"]')
+
+/** Runs `body` with the browser's zone set elsewhere: the times must not move. */
+async function inAnotherZone(body: () => Promise<void>) {
+  // Los Angeles is 8 hours behind UTC in December, Istanbul 3 hours ahead.
+  vi.stubEnv('TZ', 'America/Los_Angeles')
+  // The stub took: this page's own times are Los Angeles time now.
+  expect(new Date('2026-12-01T12:00:00Z').getTimezoneOffset()).toBe(480)
+  try {
+    await body()
+  } finally {
+    vi.unstubAllEnvs()
+  }
+}
+
+// Covers: B-1
+it('ApprovalPanel approves for now by default, as before', async () => {
+  const bodies: Record<string, unknown>[] = []
+  serve((init) => {
+    bodies.push(JSON.parse(String(init?.body)))
+    return approvedAnswer(null)
+  })
+  const wrapper = await render([])
+  expect(button(wrapper, 'Hemen').attributes('aria-pressed')).toBe('true')
+  expect(button(wrapper, 'İleri bir tarihte').attributes('aria-pressed')).toBe('false')
+  expect(sendAtField(wrapper).exists()).toBe(false)
+  // The sentence and the request are the ones the approval always had.
+  expect(wrapper.text()).toContain(
+    've 280 kişiye birer e-posta gönderilmek üzere sıraya alınır. Sonra brief, kitle ve mesajlar değiştirilemez.',
+  )
+  expect(wrapper.text()).not.toContain('itibarıyla başlar')
+  await button(wrapper, 'Onayla').trigger('click')
+  await flushPromises()
+  expect(bodies).toHaveLength(1)
+  expect(Object.keys(bodies[0]!).sort()).toEqual(['channels', 'content_hash', 'preview_counts'])
+  expect(wrapper.emitted('approved')).toHaveLength(1)
+})
+
+// Covers: B-1
+it('ApprovalPanel sends the chosen date and time as typed, in Türkiye time', async () => {
+  await inAnotherZone(async () => {
+    const bodies: Record<string, unknown>[] = []
+    serve((init) => {
+      bodies.push(JSON.parse(String(init?.body)))
+      return approvedAnswer('2026-12-03T09:30:00+03:00')
+    })
+    const wrapper = await render([])
+    await button(wrapper, 'İleri bir tarihte').trigger('click')
+    const field = sendAtField(wrapper)
+    // A time comes suggested, the next day at 10:00, with the window as its bounds.
+    expect((field.element as HTMLInputElement).value).toBe('2026-12-01T10:00')
+    expect(field.attributes('min')).toBe('2026-11-30T14:10')
+    expect(field.attributes('max')).toBe('2026-12-07T14:05')
+    expect(wrapper.text()).toContain('Türkiye saati. En erken 5 dakika, en geç 7 gün sonrası.')
+    expect(wrapper.text()).not.toContain('Europe/Istanbul')
+
+    await field.setValue('2026-12-03T09:30')
+    expect(wrapper.text()).toContain(
+      'gönderilmek üzere sıraya alınır ve gönderim 3 Aralık Perşembe 09:30 itibarıyla başlar (Türkiye saati). Kitle şimdi, onay anında belirlenir; o zamana kadar yalnızca izni geri alanlar çıkarılır. Sonra brief, kitle ve mesajlar değiştirilemez; gönderim başlayana kadar iptal edilebilir.',
+    )
+    await button(wrapper, 'Onayla').trigger('click')
+    await flushPromises()
+    expect(bodies[0]).toMatchObject({ content_hash: 'h1', send_at: '2026-12-03T09:30' })
+    expect(wrapper.emitted('approved')).toHaveLength(1)
+  })
+})
+
+// Covers: B-1
+it("ApprovalPanel shows the server's refusal of the chosen time", async () => {
+  let calls = 0
+  serve(() => {
+    calls++
+    return json(422, {
+      code: 'send_at_too_soon',
+      message: 'Gönderim zamanı en erken 5 dakika sonrası olabilir; hiçbir şey onaylanmadı.',
+      details: {
+        earliest: '2026-11-30T14:26:00+03:00',
+        latest: '2026-12-07T14:21:00+03:00',
+        zone: 'Europe/Istanbul',
+      },
+    })
+  })
+  const wrapper = await render([])
+  await button(wrapper, 'İleri bir tarihte').trigger('click')
+  const onayla = () => button(wrapper, 'Onayla')
+
+  // A past time, or one too far ahead, is said under the field before any request.
+  await sendAtField(wrapper).setValue('2026-11-30T13:00')
+  expect(wrapper.text()).toContain(
+    'Bu zaman geçti ya da 5 dakikadan yakın. En erken 30 Kasım Pazartesi 14:10 seçilebilir.',
+  )
+  expect(sendAtField(wrapper).attributes('aria-invalid')).toBe('true')
+  expect(onayla().attributes('disabled')).toBeDefined()
+  expect(wrapper.text()).toContain('Önce gönderim zamanını düzeltin.')
+  await sendAtField(wrapper).setValue('2026-12-09T10:00')
+  expect(wrapper.text()).toContain('En geç 7 Aralık Pazartesi 14:05 seçilebilir;')
+  expect(calls).toBe(0)
+
+  // The time passed while the step was open: the server refuses it, the field says
+  // which times it takes now, and nothing was approved.
+  await sendAtField(wrapper).setValue('2026-11-30T14:20')
+  await onayla().trigger('click')
+  await flushPromises()
+  expect(calls).toBe(1)
+  expect(wrapper.text()).toContain(
+    'Bu zaman geçti ya da 5 dakikadan yakın; hiçbir şey onaylanmadı. En erken 30 Kasım Pazartesi 14:26 seçilebilir.',
+  )
+  expect(onayla().attributes('disabled')).toBeDefined()
+  expect(wrapper.emitted('approved')).toBeUndefined()
+  // A new time clears it.
+  await sendAtField(wrapper).setValue('2026-11-30T15:00')
+  expect(wrapper.text()).not.toContain('hiçbir şey onaylanmadı. En erken')
+  expect(onayla().attributes('disabled')).toBeUndefined()
+})

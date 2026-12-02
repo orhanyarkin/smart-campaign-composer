@@ -23,11 +23,29 @@
 // Only the status word is announced as it changes, and the totals at most every 5 s
 // (NFR-A11Y-01): the numbers change every second, which a screen reader must not read
 // out each time.
+//
+// A scheduled send (B-1, D-29) waits as "Zamanlandı", with when it starts in the
+// display zone and how long until then. Its time passed while the worker was not
+// running: "Gecikti", with the cause and what happens when the worker is back; nothing
+// expires by itself. Until the worker takes the first message, "Gönderimi iptal et"
+// cancels it, after a question that says what a cancel means. A cancelled send says
+// that nothing was sent.
 import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
-import type { Channel, ChannelCounts, ChannelStats, SendStats } from '../api/campaigns'
+import {
+  ApiError,
+  cancelSend,
+  isFinal,
+  type Channel,
+  type ChannelCounts,
+  type ChannelStats,
+  type SendStats,
+} from '../api/campaigns'
 import { formatElapsed, formatLasting } from '../composables/useElapsed'
+import { pieces } from '../composables/pieces'
+import { formatAhead, formatSendAt, zoneName } from '../composables/useSchedule'
 import { useSendStream } from '../composables/useSendStream'
 import UiBanner from './ui/UiBanner.vue'
+import UiButton from './ui/UiButton.vue'
 import UiCountTable, { type CountRow } from './ui/UiCountTable.vue'
 import UiSkeleton from './ui/UiSkeleton.vue'
 import UiStatus from './ui/UiStatus.vue'
@@ -66,7 +84,7 @@ const tick = setInterval(() => {
   now.value = Date.now()
 }, 1000)
 watch(
-  () => stats.value?.status === 'completed',
+  () => stats.value !== null && isFinal(stats.value.status),
   (done) => {
     if (done) {
       clearInterval(tick)
@@ -108,14 +126,35 @@ const n = (v: number) => number.format(v)
 
 const channels = computed(() => stats.value?.channels ?? [])
 const sum = (pick: (c: ChannelStats) => number) => channels.value.reduce((t, c) => t + pick(c), 0)
-const notSentOf = (c: ChannelStats) => c.failed + c.failed_validation + c.skipped_no_consent
+const notSentOf = (c: ChannelStats) =>
+  c.failed + c.failed_validation + c.skipped_no_consent + c.cancelled
 const waitingOf = (c: ChannelStats) => c.queued + c.retrying + c.sending
 const pausedNow = (c: ChannelStats) => c.paused_until !== null && secondsUntil(c.paused_until) > 0
 
 /** Something of the campaign was tried: the worker has reached it. */
 const tried = computed(
-  () => sum((c) => c.sending + c.retrying + c.accepted + notSentOf(c) + c.unknown) > 0,
+  () =>
+    sum(
+      (c) =>
+        c.sending +
+        c.retrying +
+        c.accepted +
+        c.failed +
+        c.failed_validation +
+        c.skipped_no_consent +
+        c.unknown,
+    ) > 0,
 )
+
+/**
+ * A scheduled send the worker has not started (B-1): it can still be cancelled, also
+ * once its time has passed. The campaign stays approved until the first claim.
+ */
+const waitsToStart = computed(
+  () => stats.value?.status === 'approved' && stats.value.send_at !== null && !tried.value,
+)
+/** Since when the send could go: its time, or the approval for a send on approval. */
+const dueSince = computed(() => stats.value?.send_at ?? stats.value?.approved_at ?? '')
 /**
  * The campaign's own messages go out: some were accepted in the last 10 s. A message on
  * its way is not enough, since a provider that holds every call until it times out keeps
@@ -130,14 +169,30 @@ const pausedWaiting = computed(() => channels.value.filter((c) => waitingOf(c) >
 /** How long a send may go without a message out before the screen calls it stalled. */
 const STALL_SECONDS = 60
 
-type Phase = 'queued' | 'behind' | 'sending' | 'stalled' | 'stopped' | 'completed'
+type Phase =
+  | 'scheduled'
+  | 'late'
+  | 'queued'
+  | 'behind'
+  | 'sending'
+  | 'stalled'
+  | 'stopped'
+  | 'completed'
+  | 'cancelled'
 const phase = computed<Phase>(() => {
   const s = stats.value
   if (s?.status === 'completed') {
     return 'completed'
   }
+  if (s?.status === 'cancelled') {
+    return 'cancelled'
+  }
+  if (waitsToStart.value && s?.send_at && secondsUntil(s.send_at) > 0) {
+    return 'scheduled'
+  }
   if (s?.worker.stale) {
-    return 'stopped'
+    // A scheduled send whose time passed without a start is late, not stopped.
+    return waitsToStart.value ? 'late' : 'stopped'
   }
   if (moving.value) {
     return 'sending'
@@ -145,11 +200,16 @@ const phase = computed<Phase>(() => {
   if (behind.value.length > 0) {
     return 'behind'
   }
-  if (s && sum(waitingOf) > 0 && secondsSince(s.last_sent_at ?? s.approved_at) >= STALL_SECONDS) {
+  if (s && sum(waitingOf) > 0 && secondsSince(s.last_sent_at ?? dueSince.value) >= STALL_SECONDS) {
     return 'stalled'
   }
   return tried.value ? 'sending' : 'queued'
 })
+
+/** The worker is not signalling while the send has not ended: the banner says so. */
+const workerDown = computed(
+  () => stats.value !== null && stats.value.worker.stale && !isFinal(stats.value.status),
+)
 
 /** The time beside the status word, which moves only when the send does. */
 const time = computed(() => {
@@ -164,14 +224,26 @@ const time = computed(() => {
   if (!s) {
     return ''
   }
-  if (phase.value === 'completed') {
-    return s.completed_at
+  const ended =
+    phase.value === 'completed'
+      ? s.completed_at
+      : phase.value === 'cancelled'
+        ? s.cancelled_at
+        : null
+  if (phase.value === 'completed' || phase.value === 'cancelled') {
+    return ended
       ? new Intl.DateTimeFormat('tr-TR', {
           dateStyle: 'long',
           timeStyle: 'short',
           timeZone: s.zone || undefined,
-        }).format(new Date(s.completed_at))
+        }).format(new Date(ended))
       : ''
+  }
+  if (phase.value === 'scheduled' && s.send_at) {
+    return `${formatAhead(secondsUntil(s.send_at))} sonra`
+  }
+  if (phase.value === 'late' && s.send_at) {
+    return `${formatAhead(secondsSince(s.send_at))} gecikti`
   }
   if (phase.value === 'stopped' && s.worker.last_beat_at) {
     // How long the worker has been silent; the banner says what that means.
@@ -180,9 +252,42 @@ const time = computed(() => {
   if (tried.value && s.last_sent_at) {
     return `son gönderim ${ago(s.last_sent_at)}`
   }
+  if (s.send_at) {
+    // A scheduled send counts from its time, not from the approval days before.
+    return secondsSince(s.send_at) < 5
+      ? 'az önce'
+      : `gönderim zamanından bu yana ${formatElapsed(secondsSince(s.send_at))}`
+  }
   return secondsSince(s.approved_at) < 5
     ? 'az önce'
     : `onaydan bu yana ${formatElapsed(secondsSince(s.approved_at))}`
+})
+
+/**
+ * The sentences of a send that has not started yet (B-1): when it starts, or that its
+ * time passed and why; then what waiting means for the audience, or what the marketer
+ * can do about a late send. What happens when the worker is back is the banner's.
+ */
+const waitingLines = computed(() => {
+  const s = stats.value
+  if (!s?.send_at) {
+    return []
+  }
+  const when = formatSendAt(s.send_at, s.zone)
+  const zone = zoneName(s.zone)
+  if (phase.value === 'scheduled') {
+    return [
+      `${approvedPeople.value} gönderilmek üzere onaylandı; gönderim ${when} itibarıyla başlayacak (${zone}).`,
+      'Kitle onay anında belirlendi; o zamana kadar yalnızca izni geri alanlar çıkarılır.',
+    ]
+  }
+  if (phase.value === 'late') {
+    return [
+      `${approvedPeople.value} gönderilmek üzere onaylandı; gönderimin başlama zamanı geçti (${when}, ${zone}), ama gönderim servisi çalışmadığı için henüz hiçbir şey gönderilmedi.`,
+      'Geç gitmesini istemiyorsanız gönderimi iptal edin.',
+    ]
+  }
+  return []
 })
 
 /** The approved people per channel, from the approval: "SMS 246 kişiye, e-posta 286 kişiye". */
@@ -282,6 +387,56 @@ const stoppedTitle = computed(() =>
  */
 const ASK_AFTER_SECONDS = 120
 
+/**
+ * What a stopped worker means for this send: a send that sent some goes on where it
+ * stopped, one that has not started starts, and one whose time has not come is late if
+ * the worker is not back by then (B-1).
+ */
+const stoppedText = computed(() => {
+  if (phase.value === 'scheduled') {
+    return 'Gönderim zamanına kadar düzelmezse gönderim gecikir; servis yeniden çalışınca başlar ve bu pano kendiliğinden güncellenir.'
+  }
+  return waitsToStart.value
+    ? 'Sırada bekleyen mesajlar kaybolmaz; servis yeniden çalışınca gönderim başlar ve bu pano kendiliğinden güncellenir.'
+    : 'Sırada bekleyen mesajlar kaybolmaz; servis yeniden çalışınca gönderim kaldığı yerden sürer ve bu pano kendiliğinden güncellenir.'
+})
+
+// The cancel of a scheduled send (B-1): a question that says what it means comes first,
+// then the cancel itself. The stream brings the cancelled state within a second.
+const confirming = shallowRef(false)
+const cancelling = shallowRef(false)
+const cancelError = shallowRef<{ tone: 'info' | 'danger'; text: string } | null>(null)
+
+async function doCancel() {
+  cancelling.value = true
+  cancelError.value = null
+  try {
+    await cancelSend(campaignId)
+    // Done: "İptal ediliyor…" stays until the stream says cancelled, and the question
+    // goes with the cancel that is no longer open.
+  } catch (e) {
+    cancelling.value = false
+    confirming.value = false
+    if (e instanceof ApiError && e.code === 'send_started') {
+      cancelError.value = {
+        tone: 'info',
+        text: 'Gönderim bu sırada başladı; artık iptal edilemez.',
+      }
+    } else {
+      cancelError.value = {
+        tone: 'danger',
+        text: `${e instanceof ApiError ? e.message : 'Gönderim iptal edilemedi.'} Gönderim iptal edilmedi.`,
+      }
+    }
+  }
+}
+watch(waitsToStart, (open) => {
+  if (!open) {
+    confirming.value = false
+    cancelling.value = false
+  }
+})
+
 /** What the marketer does about a stopped worker, as the silence goes on. */
 const stoppedAction = computed(() => {
   const at = stats.value?.worker.last_beat_at
@@ -355,6 +510,13 @@ const KINDS = [
     label: 'İzni geri çekildi',
     note: 'Onaydan sonra bu kanaldan mesaj istemediğini bildirdi.',
   },
+  {
+    // The sentence above says why (B-1), so the row needs no note of its own.
+    key: 'cancelled',
+    pick: (c: ChannelStats) => c.cancelled,
+    label: 'İptal edildi',
+    note: undefined,
+  },
 ] as const
 
 /**
@@ -366,7 +528,7 @@ const KINDS = [
 const rows = computed<CountRow[]>(() => {
   const cs = channels.value
   const cells = (pick: (c: ChannelStats) => number) => cs.map((c) => n(pick(c)))
-  const done = phase.value === 'completed'
+  const done = phase.value === 'completed' || phase.value === 'cancelled'
   const moreSMS = cs.some((c) => c.channel === 'sms' && (c.sms_sent ?? 0) > c.accepted)
   const list: CountRow[] = [
     { key: 'frozen', label: 'Onaylanan', cells: cells((c) => c.frozen), unit: 'kişi' },
@@ -426,7 +588,7 @@ const rows = computed<CountRow[]>(() => {
  * is live (round 1's U6), and how often the provider's rate limit held it.
  */
 const channelLines = computed(() => {
-  const done = phase.value === 'completed'
+  const done = phase.value === 'completed' || phase.value === 'cancelled'
   const live = !done && !unreachable.value
   return channels.value.flatMap((c) => {
     const said: string[] = []
@@ -494,17 +656,6 @@ watch(totals, () => {
   }, wait)
 })
 onBeforeUnmount(() => clearTimeout(announceTimer))
-
-/**
- * A sentence in pieces, so that a count stays on one line with its word and "e-posta"
- * is never broken at its hyphen (the ux-reviewer's U12).
- */
-function pieces(line: string): { text: string; keep: boolean }[] {
-  return line
-    .split(/(\d[\d.]*\s\S+|[Ee]-posta)/)
-    .filter((t) => t !== '')
-    .map((t) => ({ text: t, keep: /^(\d|[Ee]-posta)/.test(t) }))
-}
 </script>
 
 <template>
@@ -536,11 +687,8 @@ function pieces(line: string): { text: string; keep: boolean }[] {
     </div>
 
     <template v-else>
-      <UiBanner v-if="phase === 'stopped' && !unreachable" tone="warning" :title="stoppedTitle">
-        <p>
-          Sırada bekleyen mesajlar kaybolmaz; servis yeniden çalışınca gönderim kaldığı yerden sürer
-          ve bu pano kendiliğinden güncellenir. {{ stoppedAction }}
-        </p>
+      <UiBanner v-if="workerDown && !unreachable" tone="warning" :title="stoppedTitle">
+        <p>{{ stoppedText }} {{ stoppedAction }}</p>
       </UiBanner>
 
       <div class="send-board-state">
@@ -550,6 +698,9 @@ function pieces(line: string): { text: string; keep: boolean }[] {
             <UiStatus v-else-if="phase === 'completed'" :tone="mostlyFailed ? 'warning' : 'success'"
               >Tamamlandı</UiStatus
             >
+            <UiStatus v-else-if="phase === 'cancelled'" tone="info">İptal edildi</UiStatus>
+            <UiStatus v-else-if="phase === 'scheduled'" tone="info">Zamanlandı</UiStatus>
+            <UiStatus v-else-if="phase === 'late'" tone="warning">Gecikti</UiStatus>
             <UiStatus v-else-if="phase === 'stopped'" tone="warning">Durdu</UiStatus>
             <UiStatus v-else-if="phase === 'stalled'" tone="warning">Bekliyor</UiStatus>
             <UiStatus v-else-if="phase === 'sending'" tone="info">Gönderiliyor</UiStatus>
@@ -580,6 +731,21 @@ function pieces(line: string): { text: string; keep: boolean }[] {
             }}</span>
           </p>
         </template>
+        <!-- Cancelled before the start (B-1): the result, then what it means. -->
+        <template v-else-if="phase === 'cancelled'">
+          <p class="t-lead send-board-line">
+            Gönderim başlamadan iptal edildi; hiçbir mesaj gönderilmedi.
+          </p>
+          <p class="t-body send-board-line">Bu kampanya yeniden onaylanamaz.</p>
+        </template>
+        <!-- Not started yet: when it starts, or that its time passed and why (B-1). -->
+        <template v-else-if="waitingLines.length > 0">
+          <p v-for="line in waitingLines" :key="line" class="t-body t-num send-board-line">
+            <span v-for="(p, i) in pieces(line)" :key="i" :class="{ 'send-board-keep': p.keep }">{{
+              p.text
+            }}</span>
+          </p>
+        </template>
         <template v-else>
           <p class="t-body t-num send-board-line">
             <span v-for="(p, i) in pieces(sofar)" :key="i" :class="{ 'send-board-keep': p.keep }">{{
@@ -595,8 +761,33 @@ function pieces(line: string): { text: string; keep: boolean }[] {
             >
           </p>
         </template>
-        <p v-if="!unreachable" class="t-sm t-muted send-board-line">{{ note }}</p>
+        <p v-if="!unreachable && phase !== 'cancelled'" class="t-sm t-muted send-board-line">
+          {{ note }}
+        </p>
       </div>
+
+      <!-- A send the worker has not started can be cancelled (B-1): the question and what
+           a cancel means come before the buttons that answer it. -->
+      <div v-if="waitsToStart && !unreachable" class="send-board-cancel">
+        <template v-if="confirming">
+          <UiBanner tone="warning" title="Gönderim iptal edilsin mi?">
+            <p>
+              İptal ederseniz hiçbir mesaj gönderilmez ve bu kampanya yeniden onaylanamaz; göndermek
+              isterseniz yeni bir kampanya başlatmanız gerekir.
+            </p>
+          </UiBanner>
+          <div class="send-board-cancel-actions">
+            <UiButton variant="primary" :disabled="cancelling" @click="doCancel">{{
+              cancelling ? 'İptal ediliyor…' : 'Gönderimi iptal et'
+            }}</UiButton>
+            <UiButton :disabled="cancelling" @click="confirming = false">Vazgeç</UiButton>
+          </div>
+        </template>
+        <p v-else>
+          <UiButton @click="confirming = true">Gönderimi iptal et</UiButton>
+        </p>
+      </div>
+      <UiBanner v-if="cancelError" :tone="cancelError.tone" :title="cancelError.text" />
 
       <!-- The counts, a column per channel (the user's decision 2A), then each channel's
            quiet line. -->
@@ -611,7 +802,7 @@ function pieces(line: string): { text: string; keep: boolean }[] {
 
       <p v-if="restLine" class="t-body send-board-line">{{ restLine }}</p>
 
-      <p v-if="phase === 'completed'" class="t-body">
+      <p v-if="phase === 'completed' || phase === 'cancelled'" class="t-body">
         <RouterLink to="/">Yeni kampanya başlat</RouterLink>
       </p>
     </template>
@@ -641,6 +832,23 @@ function pieces(line: string): { text: string; keep: boolean }[] {
 
 .send-board-line {
   max-width: var(--measure);
+}
+
+/* The cancel's question and its buttons are one group (ui-taste spacing table). */
+.send-board-cancel {
+  display: grid;
+  gap: var(--space-3);
+  max-width: var(--measure);
+}
+
+.send-board-cancel p {
+  margin: 0;
+}
+
+.send-board-cancel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
 }
 
 /* A count and its word, and "e-posta", stay on one line (U12). */

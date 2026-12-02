@@ -117,6 +117,7 @@ copy) is the main thing on the page; numbers support it and line up.
   --label-width: 10rem;
   --count-width: 4rem;
   --count-label-width: 13rem;
+  --datetime-width: 16rem;
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-pill: 9999px;

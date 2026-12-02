@@ -282,3 +282,78 @@ test('marketer completes sample brief with keyboard only', async ({ page }) => {
   await page.keyboard.press('Enter')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Yeni kampanya')
 })
+
+// A send at a later time (B-1, D-29), through the running stack: the approval takes the
+// suggested time, the dashboard says when the send starts, the marketer cancels it after
+// the question, and no message of it is ever sent. The time itself is days away, so
+// the send at the time is proven by the Go tests on a clock they move.
+// Covers: B-1
+test('a scheduled campaign shows its start time and can be cancelled', async ({ page }) => {
+  await page.goto('/')
+  await page.getByLabel("Kampanya brief'i").fill(SAMPLE_BRIEF)
+  await page.getByRole('button', { name: 'Kaydet ve kitleye geç' }).click()
+  await expect(page).toHaveURL(/\/kampanya\/[0-9a-f-]{36}$/)
+  await page.getByRole('button', { name: 'Kitleyi çıkar' }).click()
+  await expectSampleAudience(page)
+  await page.getByRole('button', { name: 'Mesajlara geç' }).click()
+  await page.getByRole('button', { name: 'Mesajları üret' }).click()
+  await expectSampleContent(page)
+  await page.getByRole('button', { name: 'Onaya geç' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Onay')
+
+  // "Hemen" is the default; a later time is a date and time in Türkiye time.
+  await expect(page.getByRole('button', { name: 'Hemen' })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'İleri bir tarihte' }).click()
+  const when = page.getByLabel('Gönderim zamanı')
+  const picked = await when.inputValue()
+  expect(picked).toMatch(/^\d{4}-\d{2}-\d{2}T10:00$/)
+  await expect(
+    page.getByText('Türkiye saati. En erken 5 dakika, en geç 7 gün sonrası.'),
+  ).toBeVisible()
+  await expect(
+    page.getByText(/itibarıyla başlar \(Türkiye saati\)\. Kitle şimdi, onay anında belirlenir/),
+  ).toBeVisible()
+  await page.getByRole('button', { name: 'Onayla', exact: true }).click()
+
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gönderim panosu')
+  const status = page.locator('.send-board-status')
+  await expect(status).toContainText('Zamanlandı')
+  await expect(status).toContainText(/(gün|saat).* sonra/)
+  await expect(
+    page.getByText(
+      /gönderilmek üzere onaylandı; gönderim .* 10:00 itibarıyla başlayacak \(Türkiye saati\)\./,
+    ),
+  ).toBeVisible()
+  const id = new URL(page.url()).pathname.split('/').pop()
+  const before = (await (await page.request.get(`/api/campaigns/${id}/stats`)).json()) as {
+    status: string
+    send_at: string
+  }
+  expect(before.status).toBe('approved')
+  expect(before.send_at.slice(0, 16)).toBe(picked)
+
+  // The cancel asks first, then cancels; the stream brings the cancelled state.
+  await page.getByRole('button', { name: 'Gönderimi iptal et' }).click()
+  await expect(page.getByText('Gönderim iptal edilsin mi?')).toBeVisible()
+  await page.getByRole('button', { name: 'Gönderimi iptal et' }).click()
+  await expect(status).toContainText('İptal edildi')
+  await expect(
+    page.getByText('Gönderim başlamadan iptal edildi; hiçbir mesaj gönderilmedi.'),
+  ).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Gönderimi iptal et' })).toHaveCount(0)
+
+  // Every delivery is cancelled and none was tried; a reload opens on the same state.
+  const after = (await (
+    await page.request.get(`/api/campaigns/${id}/stats`)
+  ).json()) as SendStats & {
+    channels: { cancelled: number; sending: number }[]
+  }
+  expect(after.status).toBe('cancelled')
+  for (const c of after.channels) {
+    expect(c.cancelled).toBe(c.frozen)
+    expect(c.accepted + c.failed + c.unknown + c.sending).toBe(0)
+  }
+  await page.reload()
+  await expect(status).toContainText('İptal edildi')
+  await expect(page.getByRole('link', { name: 'Yeni kampanya başlat' })).toBeVisible()
+})
