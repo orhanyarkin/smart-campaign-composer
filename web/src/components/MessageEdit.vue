@@ -26,6 +26,7 @@ import {
   type RenderContext,
 } from '../api/campaigns'
 import { editProblemSentence, type FieldProblem } from '../api/problems'
+import { pieces } from '../composables/pieces'
 import {
   LIMITS,
   smsCost,
@@ -202,7 +203,12 @@ onMounted(() => root.value?.querySelector<HTMLElement>('textarea, input')?.focus
               :class="sms.length.over ? 'message-edit-over' : 't-muted'"
               data-testid="sms-length"
             >
-              {{ sms.length.text }}
+              <span
+                v-for="(p, i) in pieces(sms.length.text)"
+                :key="i"
+                :class="{ 'message-edit-keep': p.keep }"
+                >{{ p.text }}</span
+              >
             </p>
           </div>
         </template>
@@ -218,7 +224,12 @@ onMounted(() => root.value?.querySelector<HTMLElement>('textarea, input')?.focus
         >
           <template #status>
             <p class="t-sm t-num" :class="email.subject.over ? 'message-edit-over' : 't-muted'">
-              {{ email.subject.text }}
+              <span
+                v-for="(p, i) in pieces(email.subject.text)"
+                :key="i"
+                :class="{ 'message-edit-keep': p.keep }"
+                >{{ p.text }}</span
+              >
             </p>
           </template>
         </UiField>
@@ -232,7 +243,12 @@ onMounted(() => root.value?.querySelector<HTMLElement>('textarea, input')?.focus
         >
           <template #status>
             <p class="t-sm t-num" :class="email.body.over ? 'message-edit-over' : 't-muted'">
-              {{ email.body.text }}
+              <span
+                v-for="(p, i) in pieces(email.body.text)"
+                :key="i"
+                :class="{ 'message-edit-keep': p.keep }"
+                >{{ p.text }}</span
+              >
             </p>
           </template>
         </UiField>
@@ -286,6 +302,10 @@ onMounted(() => root.value?.querySelector<HTMLElement>('textarea, input')?.focus
 }
 
 /* Over a limit: the marketer has to shorten it before it can be saved. */
+.message-edit-keep {
+  white-space: nowrap;
+}
+
 .message-edit-over {
   color: var(--danger);
 }

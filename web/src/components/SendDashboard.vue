@@ -349,7 +349,7 @@ const waitReason = computed(() => {
     const counts = behind.value
       .map((c, i) => `${channelName(c.channel, i === 0)} ${n(c.ahead)}`)
       .join(', ')
-    return `Önce başka kampanyaların mesajları gidecek (${counts}). Sıra gelince gönderim ${tried.value ? 'sürer' : 'başlar'}.`
+    return `Önce başka kampanyaların mesajları gidecek (${counts}). Sıra gelince gönderim ${tried.value ? 'devam eder' : 'başlar'}.`
   }
   if (phase.value !== 'stalled') {
     return ''
@@ -365,7 +365,7 @@ const waitReason = computed(() => {
     return 'Sağlayıcı mesajları kabul etmiyor, gönderim yeniden deneniyor. Sırada bekleyen mesajlar kaybolmaz.'
   }
   return tried.value
-    ? 'Mesaj gitmiyor. Sırada bekleyen mesajlar kaybolmaz ve gönderim kaldığı yerden sürer.'
+    ? 'Mesaj gitmiyor. Sırada bekleyen mesajlar kaybolmaz ve gönderim kaldığı yerden devam eder.'
     : 'Sırada bekleyen mesajlar kaybolmaz ve gönderim başlayınca gider.'
 })
 
@@ -400,7 +400,7 @@ const stoppedText = computed(() => {
   }
   return waitsToStart.value
     ? 'Sırada bekleyen mesajlar kaybolmaz. Servis yeniden çalışınca gönderim başlar ve bu pano kendiliğinden güncellenir.'
-    : 'Sırada bekleyen mesajlar kaybolmaz. Servis yeniden çalışınca gönderim kaldığı yerden sürer ve bu pano kendiliğinden güncellenir.'
+    : 'Sırada bekleyen mesajlar kaybolmaz. Servis yeniden çalışınca gönderim kaldığı yerden devam eder ve bu pano kendiliğinden güncellenir.'
 })
 
 // The cancel of a scheduled send (B-1): a question that says what it means comes first,
@@ -528,7 +528,7 @@ const KINDS = [
     key: 'failed_validation',
     pick: (c: ChannelStats) => c.failed_validation,
     label: 'Karakter sınırını aştı',
-    note: 'Onaydan sonra adı değişti ve mesaj sınırı aştı.',
+    note: 'Onaydan sonra adı değişti ve mesaj uzadı.',
   },
   {
     key: 'skipped_no_consent',

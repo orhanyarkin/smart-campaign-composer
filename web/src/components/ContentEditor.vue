@@ -433,6 +433,11 @@ const attemptsNote = computed(() => {
   if (s.kind === 'validated') {
     return `${s.attempts}. denemede geçti ve kaydedildi.`
   }
+  // Under a conflict the banner says what is shown and that the change was not saved, so
+  // the status adds no save word (the ux-reviewer's round 2 on U1).
+  if (conflict.value) {
+    return ''
+  }
   return savedOwnEdit.value ? 'Değişikliğiniz kaydedildi.' : 'Kaydedildi.'
 })
 </script>
@@ -454,7 +459,7 @@ const attemptsNote = computed(() => {
         </template>
         <template v-else>
           <UiStatus tone="success">Kontrolden geçti</UiStatus>
-          <span class="t-sm t-muted">{{ attemptsNote }}</span>
+          <span v-if="attemptsNote" class="t-sm t-muted">{{ attemptsNote }}</span>
         </template>
       </div>
       <UiDetails v-if="validated" summary="Neler kontrol edildi?">

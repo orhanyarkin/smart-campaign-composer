@@ -711,7 +711,9 @@ it('ContentEditor never says an edit was saved when the copy changed elsewhere',
     'Mesajlar bu sırada başka bir yerde değişti. Değişikliğiniz kaydedilmedi. Güncel hâli gösteriliyor.',
   )
   expect(wrapper.text()).not.toContain('Değişikliğiniz kaydedildi.')
-  expect(wrapper.text()).toContain('Kaydedildi.')
+  // The status adds no save word at all: the banner says what is shown (round 2).
+  expect(wrapper.text()).not.toContain('Kaydedildi.')
+  expect(wrapper.get('.content-status').text()).toBe('Kontrolden geçti')
 })
 
 // Covers: FR-CNT-03
@@ -738,7 +740,7 @@ it('ContentEditor opens the message edit the approval asks for, once', async () 
     }),
   )
   const notice =
-    'Onay anında kitlede daha uzun bir isim çıktı. Hiçbir şey onaylanmadı. SMS bu isimle 163 karakter oluyor, sınır 160. Metni 3 karakter kısaltın.'
+    'Onay anında kitlede daha uzun bir isim çıktı. Hiçbir şey onaylanmadı. SMS bu isimle 163\u00a0karakter oluyor, sınır 160. Metni 3\u00a0karakter kısaltın.'
   mounted = mount(ContentEditor, {
     props: {
       campaignId: 'c1',

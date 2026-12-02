@@ -378,7 +378,7 @@ it('Dashboard says when the send has stalled', async () => {
   expect(wrapper.find('.ui-status--warning').text()).toBe('Bekliyor')
   expect(wrapper.text()).toContain('son gönderim 4 dk önce')
   expect(wrapper.text()).toContain(
-    'Mesaj gitmiyor. Sırada bekleyen mesajlar kaybolmaz ve gönderim kaldığı yerden sürer.',
+    'Mesaj gitmiyor. Sırada bekleyen mesajlar kaybolmaz ve gönderim kaldığı yerden devam eder.',
   )
 })
 
