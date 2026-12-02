@@ -77,10 +77,11 @@ it('MessageEdit shows the SMS cost and the characters that cause it while the ma
   expect(wrapper.get('[data-testid="sms-length"]').text()).toBe(
     'En uzun isimle 189 karakter, sınır 160. Metni 29 karakter kısaltın.',
   )
-  // Each count stays on one line with its word (the ux-reviewer's round 2, N1).
+  // Each count stays on one line with its word, and the two sentences may still break
+  // apart at "160." (the ux-reviewer's round 2, N1).
   expect(
     wrapper.findAll('[data-testid="sms-length"] .message-edit-keep').map((k) => k.text()),
-  ).toContain('29 karakter')
+  ).toEqual(['189 karakter,', '29 karakter'])
   // A text that cannot be saved gets no cost, and "Kaydet" waits for the cut.
   expect(cost()).not.toContain('SMS olarak gidecek')
   const save = wrapper.findAll('button').find((b) => b.text() === 'Kaydet')!
