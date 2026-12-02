@@ -7,17 +7,7 @@ runs in Docker.
 
 ![The app on the real Claude API: the sample brief typed in, the audience drawn and counted, the SMS and the email streaming in and checked, the approval, and the live dashboard of the send](docs/media/demo.gif)
 
-The app itself, recorded with Playwright from the running stack on the real Claude
-API, in the dark theme and in real time, with nothing sped up. Playwright typed the
-sample brief, clicked through the steps and drew the cursor. The audience, the copy
-and the dashboard are the stack's own answers, and the send is real, to the mock
-provider. The whole code that recorded it is in commit
-[249b183](https://github.com/orhanyarkin/smart-campaign-composer/commit/249b183),
-and the next commit,
-[1ef2ce1](https://github.com/orhanyarkin/smart-campaign-composer/commit/1ef2ce1),
-takes it out of the tree again. The session that made it,
-[`ai-sessions/11c-demo-gif`](ai-sessions/11c-demo-gif.txt), shows how, but only the
-first lines of each file it wrote (D-30).
+Recorded with Playwright from the running stack on the real Claude API, in real time and in the dark theme; the send goes to the mock provider. The recorder's code is in commit [249b183](https://github.com/orhanyarkin/smart-campaign-composer/commit/249b183), removed again in [1ef2ce1](https://github.com/orhanyarkin/smart-campaign-composer/commit/1ef2ce1), and the session that made it is [`ai-sessions/11c-demo-gif`](ai-sessions/11c-demo-gif.txt) (D-30).
 
 > **Status:** the core is done: slices 0-8 (slice 6 was merged into slice 5). A brief
 > becomes a validated audience rule, counted per channel on 5,000 seeded users, and
