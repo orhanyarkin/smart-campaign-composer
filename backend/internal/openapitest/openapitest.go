@@ -8,9 +8,9 @@
 //   - the operation lists the answer's status, and the answer's headers and body match
 //     what the document gives for that status; a stream's events must be the ones its
 //     x-events lists, each with a data that matches its schema;
-//   - when the answer is a success, the request matches the operation too: whatever
-//     the code accepts, the document must allow. A refused request is not checked,
-//     since tests send malformed requests on purpose.
+//   - when the answer is a success or a redirect, the request matches the operation
+//     too: whatever the code accepts, the document must allow. A refused request is
+//     not checked, since tests send malformed requests on purpose.
 package openapitest
 
 import (
@@ -21,6 +21,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -61,6 +63,14 @@ func init() {
 	// The bodies that are not JSON: the document gives them as strings.
 	openapi3filter.RegisterBodyDecoder("text/event-stream", openapi3filter.FileBodyDecoder)
 	openapi3filter.RegisterBodyDecoder("text/html", openapi3filter.FileBodyDecoder)
+	// kin-openapi asserts only the formats it knows; these are the document's others.
+	openapi3.DefineStringFormatValidator("uuid", openapi3.NewRegexpFormatValidator(openapi3.FormatOfStringForUUIDOfRFC4122))
+	openapi3.DefineStringFormatValidator("uri", openapi3.NewCallbackValidator(func(s string) error {
+		if u, err := url.Parse(s); err != nil || !u.IsAbs() || u.Host == "" {
+			return fmt.Errorf("%q is not an absolute URI", s)
+		}
+		return nil
+	}))
 }
 
 func load() (*document, error) {
@@ -152,24 +162,13 @@ type match struct {
 	params  map[string]string
 }
 
-// discard is the answer of the document's router, which nobody reads.
-type discard struct{ h http.Header }
-
-func (d *discard) Header() http.Header {
-	if d.h == nil {
-		d.h = http.Header{}
-	}
-	return d.h
-}
-func (*discard) Write(b []byte) (int, error) { return len(b), nil }
-func (*discard) WriteHeader(int)             {}
-
-// find returns the operation of a request, as the api's ServeMux would route it.
+// find returns the operation of a request, as the api's ServeMux would route it. The
+// router's own answer is thrown away.
 func (d *document) find(r *http.Request) (operation, map[string]string, bool) {
 	m := &match{}
 	probe := r.Clone(context.WithValue(context.Background(), matchKey{}, m))
 	probe.Body = http.NoBody
-	d.mux.ServeHTTP(&discard{}, probe)
+	d.mux.ServeHTTP(httptest.NewRecorder(), probe)
 	if m.pattern == "" {
 		return operation{}, nil, false
 	}
@@ -240,7 +239,7 @@ func Check(ex Exchange) error {
 		Options:    opts,
 	}
 	var errs []error
-	if ex.Status >= 200 && ex.Status < 300 {
+	if ex.Status >= 200 && ex.Status < 400 {
 		if err := openapi3filter.ValidateRequest(context.Background(), in); err != nil {
 			errs = append(errs, fmt.Errorf("the request, which the api accepted, does not match the document: %w", err))
 		}

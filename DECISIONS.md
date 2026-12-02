@@ -879,10 +879,12 @@ D-12 and D-15.
       call it. We raised `go.opentelemetry.io/otel` to v1.47.0, the fixed version, as
       an indirect requirement, and govulncheck is clean.
     - The SDK also brings `go.yaml.in/yaml/v4 v4.0.0-rc.2`, a release candidate,
-      through `github.com/pb33f/ordered-map/v2`. It is kept: it is the SDK's own
+      through `github.com/pb33f/ordered-map/v2`. It was kept: it is the SDK's own
       choice, pinning another version could break the SDK, and govulncheck reports
-      nothing for it. Dependabot and govulncheck watch it; revisit it when the SDK
-      moves to a final v4 release.
+      nothing for it. Since D-27 it is the release, v4.0.0: kin-openapi (tests only)
+      requires it, and Go's minimal version selection takes the higher version for
+      the whole module, the SDK in the api included. The SDK's tests are not ours to
+      run; the api's tests, the eval's and the smoke run pass on it.
 - **Frontend components**
   - Options:
     - our own components on CSS custom-property tokens;
@@ -1995,25 +1997,34 @@ D-12 and D-15.
     **(chosen)**
 - **Decision:**
   - `backend/api/openapi.yaml` describes every route of the api process and no other;
-    the worker's and the mock provider's routes are internal and left out. Schemas
-    forbid fields they do not list, and each error answer lists the `code`s its status
-    can carry. The streams list their events under `x-events`, each with the schema of
-    its `data`: OpenAPI 3.1 has no field for a stream's events (3.2 added one, which the
-    tools here support only in part).
+    the worker's and the mock provider's routes are internal and left out. The schemas
+    of the JSON bodies forbid fields they do not list, and each error answer lists the
+    `code`s its status can carry; the one-click unsubscribe form is read and thrown
+    away, so its schema forbids nothing. Every campaign operation lists 499, the
+    status the api answers when the client goes away midway. The streams list their
+    events under `x-events`, each with the schema of its `data`: OpenAPI 3.1 has no
+    field for a stream's events. 3.2 added one, `itemSchema`, which kin-openapi
+    v0.153.0 supports "partially" (its README, checked 2026-12-02).
   - The route registrars take a small `obs.Mux` interface instead of `*http.ServeMux`.
     The route test runs the api's real `register` with a recording mux and compares the
     patterns with the document's operations, both ways.
-  - `internal/openapitest` wraps the handlers of the api's tests (campaign, status,
-    sender and `cmd/api`). After each answer it finds the operation with a ServeMux
-    built from the document, so it routes as the api does, and checks the answer: the
-    status, the headers the document lists, the body, and each event of a stream. A
-    request the api accepted must match the document too; refused requests are not
-    checked, since tests send malformed ones on purpose. A mismatch fails the test.
-  - One test walks a campaign from brief to unsubscribe through the real wiring and
-    calls every operation at least once; another proves the check rejects each kind of
-    drift (a test that passes because the check is blind proves nothing).
-  - kin-openapi is imported only from test code, so no binary links it
-    (`go list -deps ./cmd/...` lists none of its packages).
+  - `internal/openapitest` wraps the handlers of the api's test harnesses (campaign,
+    status, sender and `cmd/api`). After each answer it finds the operation with a
+    ServeMux built from the document, so it routes as the api does, and checks the
+    answer: the status, the headers the document lists, the body with its formats, and
+    each event of a stream. A request the api accepted (2xx or 3xx) must match the
+    document too; refused requests are not checked, since tests send malformed ones on
+    purpose. A mismatch fails the test. Harnesses that mix in routes of their own
+    (`httpapi_test.go`'s panic and error routes) or serve the worker's health routes
+    too (`obs`, `store`) are not wrapped.
+  - One test walks a campaign from brief to unsubscribe through the real wiring,
+    calls every operation at least once and finds `X-Request-ID` on every answer;
+    another proves the check rejects each kind of drift, each for its own reason (a
+    test that passes because the check is blind proves nothing).
+  - kin-openapi is imported only from test code and from `internal/openapitest`, so
+    no binary links it: depguard in `backend/.golangci.yml` refuses both in any other
+    non-test file (checked once with a planted import, which it caught), and
+    `go list -deps ./cmd/...` lists none of its packages.
   - Swagger UI serves the same file (D-28).
 - **Why:**
   - The tests, not a reviewer's eye, keep the document and the code together: a route,
@@ -2022,13 +2033,16 @@ D-12 and D-15.
     fix one of them in the same change.
   - No handler changes shape, and the document can describe the streams, the pages and
     the redirect as they are.
-  - OpenAPI 3.1 is the current widely supported version, and Swagger UI reads it.
+  - OpenAPI 3.1 is what both tools here handle in full: kin-openapi validates it with
+    JSON Schema 2020-12, and Swagger UI 5.36.0 rendered the document as "OAS 3.1"
+    (seen 2026-12-02).
 - **Cost:**
   - The document is written and kept by hand. A new route or field fails the tests
     until it is described; that is the point, but it is work.
-  - The answers are checked only where a test asks. A status the code can return but
-    no test reaches (most 500s, the LLM's 502 to 504) is described from the code, not
-    proven by an answer. The walk proves every operation once, on its happy path.
+  - The answers are checked only where a wrapped harness asks. A status the code can
+    return but no test reaches (most 500s and 499s, the LLM's 502 to 504) is described
+    from the code, not proven by an answer. The walk proves every operation once, on
+    its happy path.
   - kin-openapi needs `go.yaml.in/yaml/v4` v4.0.0, so that indirect module, which the
     Claude SDK links into the api, moved from v4.0.0-rc.2 to the release.
   - `x-events` is our own extension: other tools show it but do not check it.
@@ -2045,7 +2059,8 @@ D-12 and D-15.
   - Postgres not being published is what D-12 relies on: its password is a public
     local default.
   - A compose profile can add services, but not ports to a service that runs without
-    it.
+    it: `profiles` is an attribute of a whole service (assumption, from the compose
+    file format; the Docker documentation was not checked for it).
   - Swagger UI's own image (`swaggerapi/swagger-ui:v5.36.0`) failed Trivy on
     2026-12-02 with HIGH and CRITICAL findings in its Alpine packages (libxml2,
     busybox), on nginx 1.31.9, a mainline release.
@@ -2094,7 +2109,11 @@ D-12 and D-15.
   - Both run nginx as its unprivileged user on a read-only root with a tmpfs `/tmp`,
     with every capability dropped. The image is in `SCAN_IMAGES`, built by `make trivy`,
     and its directory is in Dependabot's docker list; a shell test checks the digest
-    pin and the `apk upgrade`.
+    pin, the `apk upgrade`, and that its nginx tag is the web image's, so Dependabot's
+    two nginx pull requests are merged together, as Playwright's are (D-11).
+  - Another shell test checks that every path of the document goes through a
+    location of the proxy to the api, so a new route cannot be missing from "Try it
+    out".
   - DBeaver logs in with the app's own Postgres user and the local password (D-12): no
     second, read-only role.
   - `make smoke`, and with it `make verify`, starts both on the running stack and runs

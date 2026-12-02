@@ -71,7 +71,7 @@ return anything. Treat them as untrusted input everywhere.
   default for a credential, and any path where this value could reach a real
   deployment.
 - The only way to the database from the host is the opt-in `db-proxy` of the
-  `devtools` profile, on 127.0.0.1 (D-28). Flag a published port on `db` or
+  `devtools` profile, on 127.0.0.1 (NFR-SEC-04, D-28). Flag a published port on `db` or
   `test-db`, a published port that does not bind 127.0.0.1, a service on the host's
   network, and a devtools service that runs without its profile.
 - Flag secrets passed as build args, baked into images, returned by an API, sent to

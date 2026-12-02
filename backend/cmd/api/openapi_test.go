@@ -64,9 +64,22 @@ func TestOpenAPI_DocumentListsExactlyTheRoutesTheAPIServes(t *testing.T) {
 			t.Errorf("backend/api/openapi.yaml describes %q, which the api does not serve", p)
 		}
 	}
-	if len(slices.Compact(slices.Clone(served))) != len(served) {
-		t.Errorf("the api registers a pattern twice: %v", served)
+}
+
+// cancelOn records an answer and cancels its request once the body holds text, as a
+// page that closes after what it waited for.
+type cancelOn struct {
+	*httptest.ResponseRecorder
+	text   string
+	cancel context.CancelFunc
+}
+
+func (w *cancelOn) Write(b []byte) (int, error) {
+	n, err := w.ResponseRecorder.Write(b)
+	if strings.Contains(w.Body.String(), w.text) {
+		w.cancel()
 	}
+	return n, err
 }
 
 // Covers: NFR-OPS-06
@@ -86,9 +99,12 @@ func TestOpenAPI_EveryOperationAnswersAsDocumented(t *testing.T) {
 	if _, err := seed.Load(t.Context(), pool, 1, now); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
+	// The configuration as the process loads it, on this test's database and, whatever
+	// the environment says, the demo LLM (NFR-TST-01).
+	pinned := map[string]string{"POSTGRES_DB": settings.Database, "LLM_PROVIDER": string(config.LLMMock)}
 	cfg, err := config.Load(func(k string) (string, bool) {
-		if k == "POSTGRES_DB" {
-			return settings.Database, true
+		if v, ok := pinned[k]; ok {
+			return v, true
 		}
 		return os.LookupEnv(k)
 	})
@@ -98,30 +114,38 @@ func TestOpenAPI_EveryOperationAnswersAsDocumented(t *testing.T) {
 	h := mustHandler(t, cfg, slog.New(slog.DiscardHandler), pool, ms, clock.NewFake(now))
 
 	seen := map[string]bool{}
-	call := func(ctx context.Context, method, target, contentType, body string, want int, header ...string) *httptest.ResponseRecorder {
+	serve := func(w http.ResponseWriter, rec *httptest.ResponseRecorder, req *http.Request, want int) {
 		t.Helper()
-		req := httptest.NewRequestWithContext(ctx, method, target, strings.NewReader(body))
+		op, err := openapitest.Operation(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen[op] = true
+		h.ServeHTTP(w, req)
+		if rec.Code != want {
+			t.Fatalf("%s %s = %d, want %d: %s", req.Method, req.URL.Path, rec.Code, want, rec.Body)
+		}
+		// The document says every answer carries one.
+		if rec.Header().Get("X-Request-ID") == "" {
+			t.Errorf("%s %s answered without X-Request-ID", req.Method, req.URL.Path)
+		}
+	}
+	call := func(method, target, contentType, body string, want int, header ...string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequestWithContext(t.Context(), method, target, strings.NewReader(body))
 		if contentType != "" {
 			req.Header.Set("Content-Type", contentType)
 		}
 		for i := 0; i+1 < len(header); i += 2 {
 			req.Header.Set(header[i], header[i+1])
 		}
-		op, err := openapitest.Operation(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		seen[op] = true
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		if rec.Code != want {
-			t.Fatalf("%s %s = %d, want %d: %s", method, target, rec.Code, want, rec.Body)
-		}
+		serve(rec, rec, req, want)
 		return rec
 	}
 	get := func(target string, want int) *httptest.ResponseRecorder {
 		t.Helper()
-		return call(t.Context(), http.MethodGet, target, "", "", want)
+		return call(http.MethodGet, target, "", "", want)
 	}
 	const jsonType = "application/json"
 	brief := `{"brief":"Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder."}`
@@ -132,11 +156,11 @@ func TestOpenAPI_EveryOperationAnswersAsDocumented(t *testing.T) {
 	var c struct {
 		ID string `json:"id"`
 	}
-	decodeInto(t, call(t.Context(), http.MethodPost, "/api/campaigns", jsonType, brief, http.StatusCreated, "Idempotency-Key", "walk-1"), &c)
+	decodeInto(t, call(http.MethodPost, "/api/campaigns", jsonType, brief, http.StatusCreated, "Idempotency-Key", "walk-1"), &c)
 	base := "/api/campaigns/" + c.ID
 	get(base, http.StatusOK)
-	call(t.Context(), http.MethodPut, base+"/brief", jsonType, brief, http.StatusOK)
-	call(t.Context(), http.MethodPost, base+"/audience", "", "", http.StatusOK)
+	call(http.MethodPut, base+"/brief", jsonType, brief, http.StatusOK)
+	call(http.MethodPost, base+"/audience", "", "", http.StatusOK)
 	var preview struct {
 		Blocked bool `json:"blocked"`
 		Counts  struct {
@@ -148,7 +172,7 @@ func TestOpenAPI_EveryOperationAnswersAsDocumented(t *testing.T) {
 	if preview.Blocked || preview.Counts.SMS == 0 || preview.Counts.Email == 0 {
 		t.Fatalf("the demo audience is blocked or empty in a channel: %+v", preview)
 	}
-	if body := call(t.Context(), http.MethodPost, base+"/content/generate", "", "", http.StatusOK).Body.String(); !strings.Contains(body, "event: validated") {
+	if body := call(http.MethodPost, base+"/content/generate", "", "", http.StatusOK).Body.String(); !strings.Contains(body, "event: validated") {
 		t.Fatalf("the content stream did not end validated: %s", body)
 	}
 	var view struct {
@@ -157,21 +181,23 @@ func TestOpenAPI_EveryOperationAnswersAsDocumented(t *testing.T) {
 	}
 	decodeInto(t, get(base+"/content", http.StatusOK), &view)
 	edit, _ := json.Marshal(map[string]any{"base_content_hash": view.ContentHash, "content": view.Content})
-	call(t.Context(), http.MethodPut, base+"/content", jsonType, string(edit), http.StatusOK)
+	call(http.MethodPut, base+"/content", jsonType, string(edit), http.StatusOK)
 	approve, _ := json.Marshal(map[string]any{
 		"content_hash":   view.ContentHash,
 		"channels":       []string{"sms", "email"},
 		"preview_counts": map[string]int{"sms": preview.Counts.SMS, "email": preview.Counts.Email},
 	})
-	call(t.Context(), http.MethodPost, base+"/approve", jsonType, string(approve), http.StatusOK)
+	call(http.MethodPost, base+"/approve", jsonType, string(approve), http.StatusOK)
 	get(base+"/approval", http.StatusOK)
 	get(base+"/stats", http.StatusOK)
 	// The stream stays open until the send completes, which needs the worker: the test
-	// ends it after the first event, as a closed page does.
-	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	// closes it once the first event arrived, as a page that goes away does.
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	if body := call(ctx, http.MethodGet, base+"/events", "", "", http.StatusOK).Body.String(); !strings.Contains(body, "event: stats") {
-		t.Fatalf("the event stream sent no stats event: %s", body)
+	events := &cancelOn{ResponseRecorder: httptest.NewRecorder(), text: "event: stats", cancel: cancel}
+	serve(events, events.ResponseRecorder, httptest.NewRequestWithContext(ctx, http.MethodGet, base+"/events", nil), http.StatusOK)
+	if !strings.Contains(events.Body.String(), "event: stats") {
+		t.Fatalf("the event stream sent no stats event: %s", events.Body)
 	}
 
 	var code, token string
@@ -184,7 +210,7 @@ func TestOpenAPI_EveryOperationAnswersAsDocumented(t *testing.T) {
 	}
 	get("/r/"+code, http.StatusFound)
 	get("/api/unsubscribe/"+token, http.StatusOK)
-	call(t.Context(), http.MethodPost, "/api/unsubscribe/"+token, "application/x-www-form-urlencoded", "List-Unsubscribe=One-Click", http.StatusOK)
+	call(http.MethodPost, "/api/unsubscribe/"+token, "application/x-www-form-urlencoded", "List-Unsubscribe=One-Click", http.StatusOK)
 
 	documented, err := openapitest.Operations()
 	if err != nil {

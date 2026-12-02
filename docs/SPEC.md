@@ -1819,12 +1819,18 @@ attempts.**
   - The one labelled default for a credential is the local database password (D-12). It
     lives in compose and `.env.example`; the code holds it only to refuse it when
     `APP_ENV=production`. `APP_ENV` and `POSTGRES_PASSWORD` have no default in code.
+  - That password guards a database the host cannot reach by default: the `db` and
+    `test-db` services publish no port, every port compose publishes binds 127.0.0.1,
+    no service shares the host's network, and the only way in from the host is the
+    opt-in `db-proxy` of the `devtools` profile (D-28, NFR-OPS-07).
   - The `Secret` type prints "[redacted]" through fmt, slog, JSON and text encoders.
 - Tests: `TestConfig_APIKeyNeverAppearsInLogsOrResponses`,
   `TestConfig_RejectsLocalDevDatabasePasswordInProduction`,
   `TestConfig_SecretsAndAppEnvHaveNoDefault`, `TestSecret_NeverPrintsItsValue`,
   `TestConfig_RejectsInvalidValuesWithoutEchoingSecrets`,
-  `test_gitleaks_tree_scan_skips_only_env_files`. Proof:
+  `test_gitleaks_tree_scan_skips_only_env_files`,
+  `test_compose_publishes_only_on_localhost_and_never_the_database`,
+  `test_compose_dev_tools_start_only_behind_their_profile`. Proof:
   `.github/workflows/ci.yml#gitleaks`
 - Code: `internal/config`, `internal/obs` (`LogStart`, the startup line), the key test in
   `cmd/api/main_test.go` against the real api handler, `Makefile` (`gitleaks`),
@@ -1880,7 +1886,8 @@ attempts.**
 **NFR-SEC-07 The container images are scanned for known vulnerabilities (D-15).**
 - Accept:
   - CI's `image-scan` job runs Trivy, pinned by digest, on every image compose runs
-    outside the test profile: backend, web and db. A HIGH or CRITICAL finding fails it.
+    outside the test profile: backend, web and db, and the devtools image of the
+    opt-in `devtools` profile (D-28). A HIGH or CRITICAL finding fails it.
   - Each of those images is one we build. nginx and postgres take the fixed Alpine
     packages at build time (`apk upgrade`); the backend image is distroless.
   - An exception lives only in `.trivyignore.yaml`. It is limited to a path and carries
@@ -1894,7 +1901,8 @@ attempts.**
   `test_trivy_ignores_have_a_path_a_reason_and_an_expiry`. Proof:
   `.github/workflows/ci.yml#make trivy`
 - Code: `Makefile` (`trivy`), `.trivyignore.yaml`, `db/Dockerfile`, `web/Dockerfile`,
-  `tools/trivy/Dockerfile`, `scripts/test/security_scan_test.sh`
+  `tools/devtools/Dockerfile`, `tools/trivy/Dockerfile`,
+  `scripts/test/security_scan_test.sh`
 
 **NFR-SEC-08 Dependency updates are proposed automatically (D-15).**
 - Accept:
@@ -2047,48 +2055,63 @@ Added after S8 at the user's request (`ai-sessions/10b-dev-tools`).
     process serves, and of no other: the same method and path, both ways, taken from
     the api's own route wiring, not from a list kept by hand. The worker's and the mock
     provider's routes are internal and not in it.
-  - Every answer the api's tests get is checked against it: the status must be one the
-    operation lists, the body and the listed headers must match the schema for that
-    status, and an error's `code` must be one that status lists. A stream's events
-    must be the ones the operation lists, each with a `data` that matches its schema.
-    A request the api accepts (2xx) must match the document too. A request that
-    matches no operation must get the router's 404 or 405 envelope.
+  - Every answer that the tests of the api's routes get through their shared harnesses
+    is checked against it: the campaign tests (`newHarness`, the dashboard's server),
+    the status report's tests, the sender tests that call the campaign API, and the
+    `cmd/api` tests on the real wiring. The status must be one the operation lists, the
+    body and the listed headers must match the schema for that status, an error's
+    `code` must be one that status lists, and the formats the document names (`uuid`,
+    `uri`, `date-time`) are asserted. A stream's events must be the ones the operation
+    lists, each with a `data` that matches its schema. A request the api accepts (2xx
+    or 3xx) must match the document too. A request that matches no operation must get
+    the router's 404 or 405 envelope. Tests whose handlers mix in routes of their own
+    (`httpapi_test.go`'s panic and error routes) or serve the worker's health routes
+    too (`obs`, `store`) are not wrapped.
   - One test calls every operation of the document at least once through the api's
-    real wiring, on the demo LLM.
-  - The check rejects each kind of drift it is meant to catch (a field the document
-    does not list, a missing or mistyped field, an unlisted status or error code, a
-    wrong content type, an unknown route, an unlisted or malformed event, a success
-    for a request the document does not allow).
-  - The OpenAPI library runs in tests only and is linked into no binary.
+    real wiring, on the demo LLM, and finds `X-Request-ID` on every answer.
+  - The check rejects each kind of drift it is meant to catch, each for its own reason
+    (a field the document does not list, a missing or mistyped field, a value outside
+    its format, an unlisted status or error code, a wrong content type, a missing or
+    wrong header, an unknown route, an unlisted or malformed event, a success for a
+    request the document does not allow).
+  - The OpenAPI library runs in tests only and is linked into no binary: lint
+    (depguard) refuses kin-openapi and `internal/openapitest` in every non-test file
+    outside `internal/openapitest`.
 - Tests: `TestOpenAPI_DocumentListsExactlyTheRoutesTheAPIServes`,
   `TestOpenAPI_EveryOperationAnswersAsDocumented`,
-  `TestOpenAPI_RejectsAnswersTheDocumentDoesNotAllow`
+  `TestOpenAPI_RejectsAnswersTheDocumentDoesNotAllow`. Proof:
+  `backend/.golangci.yml#github.com/getkin/kin-openapi`
 - Code: `backend/api/openapi.yaml`, `backend/api/api.go`,
   `backend/internal/openapitest`, `backend/cmd/api/main.go` (`register`),
-  `backend/cmd/api/openapi_test.go`; the check wraps the handlers of
-  `internal/campaign`, `internal/httpapi`, `internal/sender` and `cmd/api` tests.
+  `backend/cmd/api/openapi_test.go`, `backend/.golangci.yml` (depguard); the check
+  wraps the handlers of the `internal/campaign`, `internal/sender` and `cmd/api` tests
+  and of `internal/httpapi/status_test.go`.
 
 **NFR-OPS-07 Developer tools are opt-in and reachable from this machine only (D-28).**
 Added after S8 at the user's request (`ai-sessions/10b-dev-tools`).
 - Accept:
   - The `devtools` compose profile holds two services, off unless asked for:
     `api-docs`, Swagger UI for `backend/api/openapi.yaml` on `127.0.0.1:8088`, whose
-    nginx proxies every api route to the api, so its "Try it out" works on one origin
-    without CORS; and `db-proxy`, a TCP proxy to Postgres on `127.0.0.1:5433`, for a
-    client such as DBeaver. `API_DOCS_PORT` and `DB_PROXY_PORT` move them.
+    nginx proxies every path of the document to the api, so its "Try it out" works on
+    one origin without CORS; and `db-proxy`, a TCP proxy to Postgres on
+    `127.0.0.1:5433`, for a client such as DBeaver. `API_DOCS_PORT` and
+    `DB_PROXY_PORT` move them.
   - Every port compose publishes binds `127.0.0.1`; no service shares the host's
-    network; the database services publish nothing.
+    network; the database services publish nothing. Ports are written as block lists
+    under a service, where the check reads them.
   - Swagger UI shows the file the tests check, mounted read-only, and sends nothing
     off the machine (no validator badge; its CSP allows only its own origin).
-  - Their image is built from the web image's nginx, with its Alpine packages
-    upgraded, runs unprivileged on a read-only root, and is scanned by `make trivy`
-    like every runtime image; the Swagger UI files it copies come from an image pinned
-    by digest, which is never run. Dependabot proposes updates for both.
+  - Their image is built on the same nginx tag as the web image, with its Alpine
+    packages upgraded, runs unprivileged on a read-only root, and is scanned by
+    `make trivy` like every runtime image; the Swagger UI files it copies come from an
+    image pinned by digest, which is never run. Dependabot proposes updates for both.
   - `make smoke` starts them on a running stack and checks them from inside the
     containers: the page and the document, the api through the proxy, and Postgres
-    through `db-proxy`. README "Developer tools" says how to start, use and stop them.
+    through `db-proxy`. README "Developer tools" says how to start, use and stop them;
+    CI runs those commands.
 - Tests: `test_compose_publishes_only_on_localhost_and_never_the_database`,
   `test_compose_dev_tools_start_only_behind_their_profile`,
+  `test_api_docs_proxy_sends_every_path_of_the_document_to_the_api`,
   `test_trivy_scans_every_image_compose_runs`,
   `test_dependabot_covers_every_ecosystem_and_dockerfile`. Proof:
   `Makefile#devtools-check:`, `README.md#Developer tools`

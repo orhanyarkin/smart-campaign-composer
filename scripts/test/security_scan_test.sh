@@ -73,6 +73,12 @@ test_trivy_scans_every_image_compose_runs() {
   # (D-28); that image itself is never run.
   grep -qE "^FROM swaggerapi/swagger-ui:v[0-9.]+@sha256:[0-9a-f]{64} AS swagger-ui$" "$REPO_ROOT/tools/devtools/Dockerfile" ||
     fail "tools/devtools/Dockerfile must pin Swagger UI by digest"
+  # ... and runs on the web image's nginx, so both take the same fixes (D-28).
+  local web_nginx
+  web_nginx="$(grep -E '^FROM nginx:' "$REPO_ROOT/web/Dockerfile")"
+  [[ -n "$web_nginx" ]] || fail "web/Dockerfile has no nginx stage"
+  assert_eq "$web_nginx" "$(grep -E '^FROM nginx:' "$REPO_ROOT/tools/devtools/Dockerfile")" \
+    "tools/devtools/Dockerfile must use the web image's nginx tag"
 
   # The check itself catches a service whose image is left out of the scan, and a
   # writable mount.

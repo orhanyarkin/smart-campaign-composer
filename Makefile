@@ -82,6 +82,7 @@ devtools-check: ## Check the running devtools: Swagger UI, its proxy to the api,
 	$(COMPOSE) --profile devtools exec -T api-docs wget -q -O /dev/null http://127.0.0.1:8080/
 	$(COMPOSE) --profile devtools exec -T api-docs wget -q -O - http://127.0.0.1:8080/api/status
 	@echo
+	$(COMPOSE) --profile devtools exec -T api-docs wget -q -O - http://127.0.0.1:8080/healthz
 	$(COMPOSE) exec -T db pg_isready -h db-proxy -p 5432
 
 trace: tools-image ## Every SPEC ID is proven or listed in README "Not done"

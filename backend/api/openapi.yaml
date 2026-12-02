@@ -74,6 +74,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/ErrorIdempotencyKeyReused"}
         "422": {$ref: "#/components/responses/InvalidBrief"}
+        "499": {$ref: "#/components/responses/ClientClosed"}
         "500": {$ref: "#/components/responses/Internal"}
 
   /api/campaigns/{id}:
@@ -90,6 +91,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Campaign"}
         "404": {$ref: "#/components/responses/CampaignNotFound"}
+        "499": {$ref: "#/components/responses/ClientClosed"}
         "500": {$ref: "#/components/responses/Internal"}
 
   /api/campaigns/{id}/brief:
@@ -118,6 +120,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/ErrorCampaignApproved"}
         "422": {$ref: "#/components/responses/InvalidBrief"}
+        "499": {$ref: "#/components/responses/ClientClosed"}
         "500": {$ref: "#/components/responses/Internal"}
 
   /api/campaigns/{id}/audience:
@@ -154,10 +157,7 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/ErrorLLMUnprocessable"}
-        "499":
-          description: >-
-            The client closed the request before the answer (nginx's code for it). Nobody
-            reads this answer; it has no body.
+        "499": {$ref: "#/components/responses/ClientClosed"}
         "500": {$ref: "#/components/responses/Internal"}
         "502": {$ref: "#/components/responses/LLMRejected"}
         "503": {$ref: "#/components/responses/LLMUnavailable"}
@@ -184,6 +184,7 @@ paths:
                   - $ref: "#/components/schemas/Error"
                   - properties:
                       code: {enum: [not_found, no_audience]}
+        "499": {$ref: "#/components/responses/ClientClosed"}
         "500": {$ref: "#/components/responses/Internal"}
 
   /api/campaigns/{id}/content/generate:
@@ -231,6 +232,7 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/ErrorSMSBudgetTooSmall"}
+        "499": {$ref: "#/components/responses/ClientClosed"}
         "500": {$ref: "#/components/responses/Internal"}
 
   /api/campaigns/{id}/content:
@@ -256,6 +258,7 @@ paths:
                   - $ref: "#/components/schemas/Error"
                   - properties:
                       code: {enum: [audience_required, audience_blocked]}
+        "499": {$ref: "#/components/responses/ClientClosed"}
         "500": {$ref: "#/components/responses/Internal"}
     put:
       tags: [content]
@@ -299,6 +302,7 @@ paths:
                   - $ref: "#/components/schemas/Error"
                   - properties:
                       code: {enum: [invalid_content]}
+        "499": {$ref: "#/components/responses/ClientClosed"}
         "500": {$ref: "#/components/responses/Internal"}
 
   /api/campaigns/{id}/approve:
@@ -348,6 +352,7 @@ paths:
                   - $ref: "#/components/schemas/Error"
                   - properties:
                       code: {enum: [channels_required, empty_audience, content_too_long]}
+        "499": {$ref: "#/components/responses/ClientClosed"}
         "500": {$ref: "#/components/responses/Internal"}
 
   /api/campaigns/{id}/approval:
@@ -364,6 +369,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Approval"}
         "404": {$ref: "#/components/responses/NotApproved"}
+        "499": {$ref: "#/components/responses/ClientClosed"}
         "500": {$ref: "#/components/responses/Internal"}
 
   /api/campaigns/{id}/stats:
@@ -380,6 +386,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/SendStats"}
         "404": {$ref: "#/components/responses/NotApproved"}
+        "499": {$ref: "#/components/responses/ClientClosed"}
         "500": {$ref: "#/components/responses/Internal"}
 
   /api/campaigns/{id}/events:
@@ -404,6 +411,7 @@ paths:
               x-events:
                 stats: SendStats
         "404": {$ref: "#/components/responses/NotApproved"}
+        "499": {$ref: "#/components/responses/ClientClosed"}
         "500": {$ref: "#/components/responses/Internal"}
 
   /api/segment/catalog:
@@ -418,6 +426,7 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Catalog"}
+        "499": {$ref: "#/components/responses/ClientClosed"}
         "500": {$ref: "#/components/responses/Internal"}
 
   /r/{code}:
@@ -442,6 +451,7 @@ paths:
               required: true
               schema: {type: string, format: uri}
         "404": {$ref: "#/components/responses/LinkNotFoundPage"}
+        "499": {$ref: "#/components/responses/ClientClosed"}
         "500": {$ref: "#/components/responses/Internal"}
 
   /api/unsubscribe/{token}:
@@ -457,6 +467,7 @@ paths:
       responses:
         "200": {$ref: "#/components/responses/RecipientPage"}
         "404": {$ref: "#/components/responses/LinkNotFoundPage"}
+        "499": {$ref: "#/components/responses/ClientClosed"}
         "500": {$ref: "#/components/responses/Internal"}
     post:
       tags: [recipient pages]
@@ -477,6 +488,7 @@ paths:
       responses:
         "200": {$ref: "#/components/responses/RecipientPage"}
         "404": {$ref: "#/components/responses/LinkNotFoundPage"}
+        "499": {$ref: "#/components/responses/ClientClosed"}
         "500": {$ref: "#/components/responses/Internal"}
 
   /api/status:
@@ -573,6 +585,8 @@ components:
 
   headers:
     NoStore:
+      description: The answer is never cached.
+      required: true
       schema: {const: no-store}
 
   requestBodies:
@@ -594,6 +608,10 @@ components:
                 examples: ["İstanbul'da son 30 günde sepete ürün ekleyip almayanlara %20 indirim, SMS ve e-posta"]
 
   responses:
+    ClientClosed:
+      description: >-
+        The client closed the request before the answer (nginx's code for it): an
+        operation cancelled midway answers this, with no body, to nobody.
     Internal:
       description: >-
         An unexpected error. The error text stays in the log; the answer carries only the
