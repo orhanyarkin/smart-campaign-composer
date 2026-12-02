@@ -2173,7 +2173,7 @@ with Git for Windows checked the shell scripts out with CRLF, which breaks `make
 - Accept:
   - Every text file is checked out with LF line endings whatever the clone's
     `core.autocrlf` says (`.gitattributes`: `* text=auto eol=lf`), and is stored with LF.
-    PNG and woff2 files are binary and never converted. A clone made with
+    PNG, GIF and woff2 files are binary and never converted. A clone made with
     `core.autocrlf=true` has no CR in a script, a Markdown or an SQL file, and its
     scripts run.
   - No two paths, of files or of folders, differ only in case, no path holds a character

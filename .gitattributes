@@ -6,4 +6,5 @@
 
 # Never converted, whatever git guesses.
 *.png binary
+*.gif binary
 *.woff2 binary
