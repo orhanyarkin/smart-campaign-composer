@@ -628,14 +628,18 @@ func TestSend_429OnSMSDoesNotPauseEmail(t *testing.T) {
 	if pauseTo.Sub(pauseFrom) < 1900*time.Millisecond {
 		t.Fatalf("SMS went on %s after the 429, want 2s later", pauseTo.Sub(pauseFrom))
 	}
-	during := 0
+	// Email does not wait for SMS's pause: nearly every email went out before SMS went on.
+	// Counted up to the pause's end, not from its start: the email channel may start a
+	// few milliseconds before the SMS that gets the 429, and those emails did not wait
+	// either (CI once counted 24 of 30 inside the pause, with the other 6 just before it).
+	waited := 0
 	for _, at := range r.dispatchLog("email") {
-		if at.After(pauseFrom) && at.Before(pauseTo) {
-			during++
+		if !at.Before(pauseTo) {
+			waited++
 		}
 	}
-	if during < 25 {
-		t.Fatalf("only %d emails went out while SMS was paused, want nearly all 30", during)
+	if waited > 2 {
+		t.Fatalf("%d of 30 emails went out only after SMS's pause ended, want nearly none", waited)
 	}
 	if n := r.count("SELECT count(*) FROM channel_state WHERE channel = 'email'"); n != 0 {
 		t.Fatal("email was paused too")
