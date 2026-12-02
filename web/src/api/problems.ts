@@ -75,7 +75,12 @@ export const EDIT_PROBLEM_SENTENCES: Record<string, (f: string, field: string) =
     'E-posta konusuna bağlantı konamaz. {{campaign_url}} yalnızca metinde kullanılabilir.',
   name_suffix: (f) =>
     `${f} isme ek getiriyor. İsimden sonra virgül ya da boşluk gelmeli: "{{first_name}}," gibi.`,
-  raw_link: (f) => `${f} bir bağlantı ya da adres içeriyor. Onun yerine {{campaign_url}} yazın.`,
+  // The subject takes no link at all, not even {{campaign_url}} (link_in_subject), so it
+  // is told to drop it (the slice-reviewer's m10, 11b).
+  raw_link: (f, field) =>
+    field === 'email.subject'
+      ? `${f} bir bağlantı ya da adres içeriyor. Bağlantı yalnızca metinde olabilir.`
+      : `${f} bir bağlantı ya da adres içeriyor. Onun yerine {{campaign_url}} yazın.`,
   other_digit: (f) => `${f} başka bir alfabenin rakamlarını içeriyor.`,
   percent_not_in_brief: (f) => `${f} brief'te olmayan bir indirim oranı içeriyor.`,
   amount_not_in_brief: (f) => `${f} brief'te olmayan bir tutar içeriyor.`,

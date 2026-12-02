@@ -22,6 +22,13 @@ it('UI copy has no semicolon inside a sentence', () => {
     expect(names).toContain(name)
   }
   expect(names.some((name) => name.endsWith('.test.ts'))).toBe(false)
+  // And the reader must get the copy out of a real component, template and script both:
+  // a reader that stopped early would read less and still pass (the slice-reviewer's m8).
+  const dashboard = vueTexts(sources['./components/SendDashboard.vue'] ?? '').map((t) =>
+    t.text.trim().replace(/\s+/g, ' '),
+  )
+  expect(dashboard).toContain('Gönderim bundan etkilenmez. Durum gelince burada görünür.')
+  expect(dashboard).toContain('Sırada bekleyen mesajlar kaybolmaz ve gönderim başlayınca gider.')
 
   const findings = Object.entries(sources).flatMap(([name, source]) =>
     copyFindings(name.endsWith('.vue') ? vueTexts(source) : scriptTexts(source)).map(
@@ -66,5 +73,15 @@ it('copy check finds a semicolon in text, attributes, strings and separators', (
   ).toEqual(['1: Kaydedilmedi; bakın.'])
   expect(copyFindings(scriptTexts('const x = 1 / 2\nconst y = "Sırada; bekliyor."'))).toEqual([
     '2: Sırada; bekliyor.',
+  ])
+  // Text as the page shows it: an escape or an entity after the semicolon is a space too
+  // (the slice-reviewer's m7).
+  expect(
+    copyFindings(
+      scriptTexts("const a = 'Kayıt yok;\\ndevam.'\nconst b = 'Sırada;\\u00a0bekliyor.'"),
+    ),
+  ).toEqual(['1: Kayıt yok; devam.', '2: Sırada; bekliyor.'])
+  expect(copyFindings(templateTexts('<p>Kayıt yok;&nbsp;devam edin.</p>'))).toEqual([
+    '1: Kayıt yok;&nbsp;devam edin.',
   ])
 })

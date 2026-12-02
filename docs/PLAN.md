@@ -84,6 +84,7 @@ order the work is done, what each slice closes, and when a slice counts as done.
 | S8 | Delivery check | `10-delivery` | 3 IDs |
 | — | Developer tools, after S8 | `10b-dev-tools` | NFR-OPS-06, NFR-OPS-07 |
 | B-1 | Scheduled send | `11-bonus-schedule` | B-1 |
+| — | Copy without semicolons, developer docs, the same clone on every OS, after B-1 | `11b-copy-and-docs` | FR-UI-03, NFR-OPS-08 |
 | B-2 | Content in the user's language | `12-bonus-language` | B-2 |
 | B-3 | A/B variants | `13-bonus-ab` | B-3 |
 
@@ -630,6 +631,27 @@ order the work is done, what each slice closes, and when a slice counts as done.
 - **Closes:** B-1.
 - **Done when:** the definition of done (§2) holds, and a scheduled send shown in the
   running stack starts at its time and a cancelled one sends nothing.
+
+### After B-1: copy, developer docs and portability (`11b-copy-and-docs`, branch `copy-and-dev-guide`)
+- **Why:** the user's requests after B-1 (2026-12-02). The rule of no semicolon inside a
+  UI sentence, made in B-1, was still broken by the older screens and the api's
+  messages. A developer or an agent new to the repo had no guide. A clone made with Git
+  for Windows broke `make test` with CRLF scripts. Not a bonus and no slice: work of
+  its own, with its own pull request.
+- **Builds:**
+  - The older copy without semicolons, in the wording the user approved string by
+    string, and the check that keeps it so (FR-UI-03).
+  - `make test-go PKG=… TEST=…` and the same for `test-web`, `test-shell` and `e2e`.
+  - `docs/DEVELOPING.md`: editor setup, the package map, adding a segment field or an
+    endpoint, running one test.
+  - `.gitattributes`, `.editorconfig` and the portability tests (NFR-OPS-08).
+  - The monitoring row in LIMITATIONS and SPEC §2.2, the components to split next in
+    LOOKING-BACK, the advisor in `ai-sessions/README.md`, and README and docs checked
+    against the code.
+- **Closes:** FR-UI-03, NFR-OPS-08.
+- **Done when:** `make verify` is green, the `ux-reviewer`'s and the
+  `slice-reviewer`'s findings are posted on the pull request, the session export is
+  committed, and the user merges it.
 
 ### Bonuses (after the core gate only)
 - B-1 scheduled send (`11-bonus-schedule`), B-2 content in the user's language

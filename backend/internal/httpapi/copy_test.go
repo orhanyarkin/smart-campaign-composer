@@ -7,7 +7,8 @@ package httpapi_test
 //
 // A string counts as copy when it has a Turkish letter inside a word ("değişti", not the
 // lone "â, î" an English message may name). A "; " on its own is a separator that joins
-// copy, so it counts too. Left out, each for its reason: the packages in noCopy.
+// copy, so it counts too. Left out, each for its reason: the packages and files in
+// noCopy. A new file is checked unless it is listed there.
 
 import (
 	"go/ast"
@@ -23,12 +24,22 @@ import (
 	"testing"
 )
 
-// noCopy are the packages whose strings never reach the marketer.
+// noCopy are the packages and files whose strings never reach the marketer or a
+// recipient. In internal/content only the files that write the repair notes are left
+// out: its footer and render text reach the recipient, so they are checked (the
+// slice-reviewer's m6, 11b).
 var noCopy = map[string]string{
-	"internal/content":     "the repair notes go to the model and never reach the screen (D-21)",
-	"internal/llm/prompts": "the prompts are written for the model",
-	"internal/eval":        "the eval's report is English, for the developer",
+	"internal/content/characters.go": repairNotes,
+	"internal/content/facts.go":      repairNotes,
+	"internal/content/limits.go":     repairNotes,
+	"internal/content/links.go":      repairNotes,
+	"internal/content/schema.go":     repairNotes,
+	"internal/content/template.go":   repairNotes,
+	"internal/llm/prompts":           "the prompts are written for the model",
+	"internal/eval":                  "the eval's report is English, for the developer",
 }
+
+const repairNotes = "the repair notes go to the model and never reach the screen (D-21)"
 
 var (
 	turkishLetter = regexp.MustCompile(`\pL[çğıöşüÇĞİÖŞÜâîû]|[çğıöşüÇĞİÖŞÜâîû]\pL`)
@@ -124,7 +135,7 @@ func write() {
 			}
 			return nil
 		}
-		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+		if _, skip := noCopy[name]; skip || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
 			return nil
 		}
 		src, err := fs.ReadFile(fsys, name)
@@ -143,9 +154,15 @@ func write() {
 		t.Fatalf("reading the module: %v", err)
 	}
 	// The check must really see the packages that write the messages.
-	for _, dir := range []string{"internal/campaign", "internal/httpapi", "internal/segment"} {
+	for _, dir := range []string{"internal/campaign", "internal/httpapi", "internal/segment", "internal/content"} {
 		if !seen[dir] {
 			t.Errorf("the check did not read %s", dir)
+		}
+	}
+	// A file or package left out that no longer exists is a stale entry.
+	for name := range noCopy {
+		if _, err := fs.Stat(fsys, name); err != nil {
+			t.Errorf("noCopy lists %s, which is not in the module: %v", name, err)
 		}
 	}
 	for _, f := range findings {

@@ -14,13 +14,15 @@
 export type SourceText = { line: number; text: string }
 
 const TURKISH = /\p{L}[çğıöşüÇĞİÖŞÜâîû]|[çğıöşüÇĞİÖŞÜâîû]\p{L}/u
+// An entity such as &nbsp; renders as a character, so it counts as a space: "yok;&nbsp;devam"
+// still breaks the rule, and the entity's own ";" never does.
 const ENTITY = /&#?\w+;/g
 const SEPARATOR = /^\s*;\s+$/
 const INSIDE = /;\s/
 
 /** Whether a text breaks the rule: Turkish copy with a semicolon before more text, or a separator. */
 export function breaksRule(text: string): boolean {
-  const plain = text.replace(ENTITY, '')
+  const plain = text.replace(ENTITY, ' ')
   return SEPARATOR.test(plain) || (TURKISH.test(plain) && INSIDE.test(plain))
 }
 
@@ -33,6 +35,23 @@ export function copyFindings(texts: SourceText[]): string[] {
 
 const lineOf = (source: string, index: number) => source.slice(0, index).split('\n').length
 
+const ESCAPES: Record<string, string> = { n: '\n', r: '\r', t: '\t' }
+
+/**
+ * A literal's text as the page shows it: "\n", "\u00a0" and the like become the
+ * characters they stand for, so "yok;\u00a0devam" breaks the rule as it renders (the
+ * slice-reviewer's m7, 11b). Template expressions are cut out before this runs.
+ */
+export function decodeEscapes(raw: string): string {
+  return raw.replace(
+    /\\(u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|[\s\S])/g,
+    (_, e: string, braced?: string, u4?: string, x2?: string) => {
+      const hex = braced ?? u4 ?? x2
+      return hex !== undefined ? String.fromCodePoint(parseInt(hex, 16)) : (ESCAPES[e] ?? e)
+    },
+  )
+}
+
 /** Characters after which a slash starts a regular expression, not a division. */
 const BEFORE_REGEX = new Set([...'(,=:[!&|?{};+-*%<>~^'])
 const WORDS_BEFORE_REGEX = new Set(['return', 'typeof', 'case', 'in', 'of', 'void'])
@@ -44,7 +63,10 @@ const WORDS_BEFORE_REGEX = new Set(['return', 'typeof', 'case', 'in', 'of', 'voi
 export function scriptTexts(source: string, firstLine = 1): SourceText[] {
   const out: SourceText[] = []
   const push = (start: number, end: number) =>
-    out.push({ line: firstLine + lineOf(source, start) - 1, text: source.slice(start, end) })
+    out.push({
+      line: firstLine + lineOf(source, start) - 1,
+      text: decodeEscapes(source.slice(start, end)),
+    })
   let i = 0
   let prev = ''
 

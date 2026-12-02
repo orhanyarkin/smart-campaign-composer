@@ -855,6 +855,9 @@ attempts.**
     `{field, code}`), and nothing is saved. Valid -> a new hash.
   - A stale base hash -> 409 `content_changed` with the current content. After approval
     -> 409 `campaign_approved`. A campaign with no copy -> 409 `content_required`.
+  - On a 409 `content_changed` the screen shows the current copy and says the change
+    was not saved. Its status then names no save, since the copy shown may hold
+    someone else's edit (the ux-reviewer's U1, `11b-copy-and-docs`).
   - A saved edit marks the copy as edited, until a new generation replaces it:
     - the label reads "Yapay zekâ ile hazırlandı, elle düzenlendi";
     - "Neler kontrol edildi?" leaves out rule A, which an edit does not run;
@@ -1709,11 +1712,15 @@ attempts.**
     template's text or an attribute value that holds Turkish copy and a semicolon
     followed by more text, and on a separator made of one (`'; '`), which joins copy
     when the page runs. It reads the source, so it covers the states no test renders.
-  - Out of the check, each for its reason: the repair notes in `internal/content`, which
-    go to the model and never reach the screen (D-21), so changing them would change
-    the input the eval measured; the prompts (`internal/llm/prompts`); the eval's
-    report (`internal/eval`, English, for the developer); tests, which quote what a
-    screen must not show. Log lines are English and are not copy.
+  - Out of the check, each for its reason: the six files of `internal/content` that
+    write the repair notes, which go to the model and never reach the screen (D-21), so
+    changing them would change the input the eval measured (the package's footer and
+    render text reach the recipient and are checked, and so is any new file); the
+    prompts (`internal/llm/prompts`); the eval's report (`internal/eval`, English, for
+    the developer); tests, which quote what a screen must not show. Log lines are
+    English and are not copy. A listed file that no longer exists fails the check.
+  - Text is read as the page shows it: an escape (`\u00a0`, `\n`) or an entity
+    (`&nbsp;`) after a semicolon counts as a space.
   - Copy is told by a Turkish letter inside a word ("değişti"), so a Turkish sentence
     with none (assumption: rare in this UI) is not seen.
   - A colon that chains two clauses is in the same rule, by review only (ui-taste, the
@@ -2169,9 +2176,10 @@ with Git for Windows checked the shell scripts out with CRLF, which breaks `make
     PNG and woff2 files are binary and never converted. A clone made with
     `core.autocrlf=true` has no CR in a script, a Markdown or an SQL file, and its
     scripts run.
-  - No two paths differ only in case, no path holds a character or a name Windows
-    refuses, there is no symlink, no path is over 150 characters, and every file that
-    starts with `#!` is executable.
+  - No two paths, of files or of folders, differ only in case, no path holds a character
+    or a name Windows refuses, there is no symlink, no path is over 150 characters, and
+    every file that starts with `#!` is executable. Each scan first runs on a sample of
+    what it must refuse.
   - The Makefile needs nothing newer than GNU make 3.81 (the version macOS has carried,
     assumption), except `.SHELLFLAGS`, which 3.81 ignores. A recipe of several commands
     therefore stops on a failure by itself (`&&`, `|| exit 1`, an explicit exit). This

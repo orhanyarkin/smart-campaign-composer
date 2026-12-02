@@ -106,7 +106,6 @@ async function generate() {
   }
   confirming.value = false
   justEdited.value = false
-  savedOwnEdit.value = false
   conflict.value = ''
   stored.value = null
   const campaign = await start()
@@ -352,12 +351,9 @@ const current = computed<{ content: ContentCopy; hash: string } | null>(() => {
 // While a message is being edited, its own buttons save or drop it; the step's actions
 // wait.
 const editingMessage = shallowRef(false)
-// The copy shown is an edited one, from this visit or another tab.
+// The marketer's edit was saved in this visit. A conflict shows another tab's copy
+// and says the edit was not saved, so the status then names no save (attemptsNote).
 const justEdited = shallowRef(false)
-// The marketer's own edit was the last save. After a conflict the copy shown can be
-// edited too, by someone else, so the status must not say the marketer's was saved
-// (the ux-reviewer's U1, 11b).
-const savedOwnEdit = shallowRef(false)
 // "Yeniden üret" asked first, since it deletes the edit (A-26).
 const confirming = shallowRef(false)
 // The copy changed elsewhere while the marketer edited it.
@@ -374,7 +370,7 @@ watch(
 )
 
 /** Shows the campaign's copy as it is now: after a saved edit, or another tab's. */
-function showCopy(campaign: Campaign, note: string, own: boolean) {
+function showCopy(campaign: Campaign, note: string) {
   const rc = renderContext.value
   if (campaign.content && rc) {
     stored.value = {
@@ -385,13 +381,12 @@ function showCopy(campaign: Campaign, note: string, own: boolean) {
   }
   reset()
   justEdited.value = campaign.content_edited
-  savedOwnEdit.value = own
   conflict.value = note
   emit('updated', campaign)
 }
 
 function onSaved(campaign: Campaign) {
-  showCopy(campaign, '', true)
+  showCopy(campaign, '')
 }
 
 function onConflict(campaign: Campaign, code: string) {
@@ -402,7 +397,6 @@ function onConflict(campaign: Campaign, code: string) {
   showCopy(
     campaign,
     'Mesajlar bu sırada başka bir yerde değişti. Değişikliğiniz kaydedilmedi. Güncel hâli gösteriliyor.',
-    false,
   )
 }
 
@@ -438,7 +432,7 @@ const attemptsNote = computed(() => {
   if (conflict.value) {
     return ''
   }
-  return savedOwnEdit.value ? 'Değişikliğiniz kaydedildi.' : 'Kaydedildi.'
+  return justEdited.value ? 'Değişikliğiniz kaydedildi.' : 'Kaydedildi.'
 })
 </script>
 
