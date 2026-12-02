@@ -323,7 +323,8 @@ registered sender ID; one sending worker at a time, so scaling out needs a distr
 limiter first, and a broker such as RabbitMQ or Kafka only later (the thresholds are
 assumptions); our own short link; no pause, resend or frequency cap; a scheduled send
 that can be cancelled but not moved, and that never expires by itself when late; one
-tenant, a Turkish UI; and Turkish grammar caught at approval, not by a check. The same page
+tenant, a Turkish UI; metrics ready for Prometheus but no Prometheus server, Grafana,
+alerts or tracing; and Turkish grammar caught at approval, not by a check. The same page
 holds the notes on scale, İYS, the link shortener and idempotency at real providers,
 with their sources, and the code tour's findings that stay.
 

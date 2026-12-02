@@ -24,6 +24,7 @@ holds the same table).
 | Frequency capping | Not built (S-04): a new campaign is a new send, and people who got an earlier one get it too; the screen does not warn |
 | Several tenants, a UI in other languages | One tenant, Turkish UI |
 | Data retention and KVKK deletion | Not part of the case |
+| Monitoring, alerting and tracing | The api, the worker and the mock provider serve `/metrics` in the Prometheus text format, ready to be scraped, with `/healthz` and `/readyz`, and log JSON lines with a request id (FR-OBS-02, FR-OBS-03). Nothing collects them here: there is no Prometheus server, no Grafana, no alert and no tracing, and the dashboard and the status page are the only views. A real system would scrape the three, chart them, alert on a stale worker heartbeat, a queue that does not drain, a rise in provider errors, 429s or unknown outcomes, and failing LLM calls, and trace a campaign from the api through the queue to the provider (OpenTelemetry, with the trace id kept on the delivery) |
 | Turkish grammar of the copy | No rule checks it and the eval measures only the rules; the marketer catches it at approval ([EVAL.md](EVAL.md)). An LLM judge for the eval is B-4 |
 
 **When to move the queue to RabbitMQ or Kafka.** Today one Postgres holds the data and

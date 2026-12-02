@@ -90,6 +90,7 @@ disagree, fix one of them in the same change.
 | Frequency capping | Suggestion S-04. A new campaign is a new send: people who got an earlier campaign get the new one too, and the screen does not warn (the user's decision, 2026-12-01) |
 | Multi-tenancy, UI localisation | Single tenant, Turkish UI |
 | Data retention and KVKK deletion flows | Not part of the case |
+| Monitoring, alerting and tracing | Each process serves `/metrics` in the Prometheus format, ready to be scraped (FR-OBS-02), and health endpoints (FR-OBS-03), and logs JSON with a request id. No Prometheus server, Grafana, alert or tracing runs; the dashboard and the status page are the views (the user's note, 2026-12-02) |
 | Bonuses B-2..B-4 | Start only after the core is done (§10); B-1 scheduled send is done. B-1..B-3 are three of the CASE's four bonuses (its fourth, the CI pipeline, is core: DEL-07); B-4 is the user's own idea |
 | Turkish grammar and fluency of the copy | No rule checks them, and the eval measures only the rules: a case suffix the verb does not take passes every check. The marketer reads every message before approving it, and that is where it is caught (D-09, the user's decision 2026-12-01). An LLM judge for the eval is B-4 |
 
