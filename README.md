@@ -20,6 +20,8 @@ runs in Docker.
   [`docs/CASE.md`](docs/CASE.md)); decisions: [`DECISIONS.md`](DECISIONS.md);
   delivery order: [`docs/PLAN.md`](docs/PLAN.md)
 - The Claude Code sessions that built it: [`ai-sessions/`](ai-sessions/README.md)
+- New to the code: [the developer guide](docs/DEVELOPING.md), with the map of the
+  packages, how to add a segment field or an endpoint, and how to run one test
 - The long forms of this page's sections: [how the app works](docs/WALKTHROUGH.md),
   [the eval](docs/EVAL.md), [measurements](docs/MEASUREMENTS.md),
   [security](docs/SECURITY.md), [known limitations](docs/LIMITATIONS.md),
