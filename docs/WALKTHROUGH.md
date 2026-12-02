@@ -154,7 +154,9 @@ terminal.
 ## Ports and metrics
 The UI is on `127.0.0.1:8080`, the api on `8081`, the worker on `8082` and the mock
 provider on `8090`; the last three serve `/healthz`, `/readyz` and `/metrics`. Postgres
-is not published to the host. Every process counts its HTTP requests
+is not published to the host; the opt-in developer tools add Swagger UI on `8088` and a
+proxy to Postgres on `5433`, also on 127.0.0.1 (README "Developer tools", D-28). Every
+process counts its HTTP requests
 (`scc_http_requests_total`); the api's `/metrics` adds the LLM calls
 (`scc_llm_attempts_total`, `scc_llm_request_duration_seconds`), and the worker's the send:
 `scc_deliveries_total` (each delivery's end), `scc_provider_requests_total` and

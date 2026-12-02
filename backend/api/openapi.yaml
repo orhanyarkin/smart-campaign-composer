@@ -1,0 +1,1136 @@
+openapi: 3.1.0
+info:
+  title: Smart Campaign Composer API
+  version: "1"
+  description: |
+    The HTTP API of the `api` process (D-27): every route it serves, and nothing else.
+    The worker's and the mock provider's routes are internal and not described here.
+
+    Tests keep this document and the code together (NFR-OPS-06): one test compares its
+    operations with the routes the api registers, both ways; every answer the api's
+    tests get is validated against it; and one test calls every operation once.
+
+    - **Errors** carry the envelope `{code, message, details}`. `code` is stable and
+      machine-readable; each error answer below lists the codes it can carry. `message`
+      is Turkish text for the marketer and may change.
+    - **Unknown routes** get the envelope too: 404 `not_found`, or 405
+      `method_not_allowed` for a known path with another method.
+    - **Request ids:** every answer carries `X-Request-ID`. A request may send its own
+      (8 to 64 letters, digits or dashes); otherwise the api makes one.
+    - **Streams** (`text/event-stream`) list their events under `x-events`, each with
+      the schema of its `data`. Swagger UI shows a stream's answer only when it ends:
+      `curl -N` follows it live.
+    - **Where:** Swagger UI in the devtools profile (http://localhost:8088) proxies
+      every route to the api; the web app's nginx (http://localhost:8080) proxies `/api`
+      and `/r`; the api itself listens on http://localhost:8081. Requests change the
+      local data as the app does.
+servers:
+  - url: /
+    description: This origin
+tags:
+  - name: campaigns
+    description: A campaign and its brief (FR-BRF).
+  - name: audience
+    description: The audience rule Claude writes from the brief, validated and counted (FR-AUD).
+  - name: content
+    description: The SMS and email copy, generated as a stream and edited (FR-CNT).
+  - name: approval
+    description: The approval that freezes the audience and starts the send (FR-APR).
+  - name: send
+    description: The send's state, once and as a stream (FR-OBS-01).
+  - name: recipient pages
+    description: The pages the links in the messages open (FR-CNT-15, FR-CNT-16). HTML, not JSON.
+  - name: operations
+    description: Health, readiness, metrics and the status page's report (FR-OBS-02, FR-OBS-03).
+
+paths:
+  /api/campaigns:
+    post:
+      tags: [campaigns]
+      operationId: createCampaign
+      summary: Create a campaign from a brief
+      description: >-
+        A repeat with the same Idempotency-Key and the same brief returns the campaign the
+        key made, with 200; the same key with another brief is 409 (A-37, NFR-CON-02).
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        $ref: "#/components/requestBodies/Brief"
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Campaign"}
+        "200":
+          description: The campaign this key already made, unchanged.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Campaign"}
+        "400": {$ref: "#/components/responses/BadRequestCreate"}
+        "409":
+          description: The key was used with another brief.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ErrorIdempotencyKeyReused"}
+        "422": {$ref: "#/components/responses/InvalidBrief"}
+        "500": {$ref: "#/components/responses/Internal"}
+
+  /api/campaigns/{id}:
+    parameters:
+      - $ref: "#/components/parameters/CampaignID"
+    get:
+      tags: [campaigns]
+      operationId: getCampaign
+      summary: Get a campaign
+      responses:
+        "200":
+          description: The campaign.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Campaign"}
+        "404": {$ref: "#/components/responses/CampaignNotFound"}
+        "500": {$ref: "#/components/responses/Internal"}
+
+  /api/campaigns/{id}/brief:
+    parameters:
+      - $ref: "#/components/parameters/CampaignID"
+    put:
+      tags: [campaigns]
+      operationId: updateBrief
+      summary: Replace the brief before approval
+      description: >-
+        The campaign goes back to draft: its audience rule and copy are dropped, and its
+        brief revision goes up (FR-BRF-02, A-36).
+      requestBody:
+        $ref: "#/components/requestBodies/Brief"
+      responses:
+        "200":
+          description: The campaign with its new brief, in draft.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Campaign"}
+        "400": {$ref: "#/components/responses/InvalidBody"}
+        "404": {$ref: "#/components/responses/CampaignNotFound"}
+        "409":
+          description: The campaign is approved and cannot change.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ErrorCampaignApproved"}
+        "422": {$ref: "#/components/responses/InvalidBrief"}
+        "500": {$ref: "#/components/responses/Internal"}
+
+  /api/campaigns/{id}/audience:
+    parameters:
+      - $ref: "#/components/parameters/CampaignID"
+    post:
+      tags: [audience]
+      operationId: runAudience
+      summary: Write, validate, count and save the audience rule
+      description: >-
+        Claude writes the rule from the brief, up to 3 answers; the backend validates it
+        against the whitelist and counts the audience per channel (FR-AUD). It may take up
+        to `audience_stage_seconds`. A rule with criteria the whitelist cannot express is
+        kept for display, with `blocked` set, and the campaign stays in draft (FR-AUD-05).
+        Closing the request cancels the LLM call; the campaign keeps its state.
+      responses:
+        "200":
+          description: The rule's preview.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AudiencePreview"}
+        "404": {$ref: "#/components/responses/CampaignNotFound"}
+        "409":
+          description: The campaign is approved, or its brief changed during the run.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Error"
+                  - properties:
+                      code: {enum: [campaign_approved, brief_changed]}
+        "422":
+          description: No valid rule in 3 answers, or the model refused the brief.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ErrorLLMUnprocessable"}
+        "499":
+          description: >-
+            The client closed the request before the answer (nginx's code for it). Nobody
+            reads this answer; it has no body.
+        "500": {$ref: "#/components/responses/Internal"}
+        "502": {$ref: "#/components/responses/LLMRejected"}
+        "503": {$ref: "#/components/responses/LLMUnavailable"}
+        "504": {$ref: "#/components/responses/LLMTimeout"}
+    get:
+      tags: [audience]
+      operationId: showAudience
+      summary: Show the stored rule, counted again without the LLM
+      description: >-
+        For a reloaded page (FR-AUD-08). After approval the counts are the frozen ones, as
+        of the approval, and `approval` is set (FR-APR-01).
+      responses:
+        "200":
+          description: The rule's preview.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AudiencePreview"}
+        "404":
+          description: No such campaign, or it has no audience rule yet.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Error"
+                  - properties:
+                      code: {enum: [not_found, no_audience]}
+        "500": {$ref: "#/components/responses/Internal"}
+
+  /api/campaigns/{id}/content/generate:
+    parameters:
+      - $ref: "#/components/parameters/CampaignID"
+    post:
+      tags: [content]
+      operationId: generateContent
+      summary: Generate the copy, as a stream
+      description: >-
+        What can be refused before the LLM is answered with the error envelope. Once the
+        stream starts, the outcome is its last event: `validated`, `failed` or
+        `superseded` (a newer generation of the same campaign took over). Closing the
+        request cancels the LLM call, and the campaign keeps no copy (FR-CNT-09).
+      responses:
+        "200":
+          description: >-
+            The stream. Per answer an `attempt` event, its `delta`s and, for a rejected
+            answer, an `invalid` event; then one of `validated`, `failed` or `superseded`.
+          headers:
+            Cache-Control: {$ref: "#/components/headers/NoStore"}
+          content:
+            text/event-stream:
+              schema: {type: string}
+              x-events:
+                attempt: ContentAttemptEvent
+                delta: ContentDeltaEvent
+                invalid: ContentInvalidEvent
+                validated: ContentValidatedEvent
+                failed: ContentFailedEvent
+                superseded: ContentSupersededEvent
+        "404": {$ref: "#/components/responses/CampaignNotFound"}
+        "409":
+          description: The campaign has no usable audience yet, or it is approved.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Error"
+                  - properties:
+                      code: {enum: [audience_required, audience_blocked, campaign_approved, brief_changed]}
+        "422":
+          description: >-
+            The audience's longest name leaves too little room in the SMS (FR-CNT-03).
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ErrorSMSBudgetTooSmall"}
+        "500": {$ref: "#/components/responses/Internal"}
+
+  /api/campaigns/{id}/content:
+    parameters:
+      - $ref: "#/components/parameters/CampaignID"
+    get:
+      tags: [content]
+      operationId: showContent
+      summary: Show the copy and the context its counters count with
+      responses:
+        "200":
+          description: The copy, if any, and its render context.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ContentView"}
+        "404": {$ref: "#/components/responses/CampaignNotFound"}
+        "409":
+          description: The campaign has no usable audience yet.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Error"
+                  - properties:
+                      code: {enum: [audience_required, audience_blocked]}
+        "500": {$ref: "#/components/responses/Internal"}
+    put:
+      tags: [content]
+      operationId: editContent
+      summary: Save copy the marketer edited
+      description: >-
+        The copy is checked like generated copy, except for rule A (FR-CNT-17), against
+        the audience's longest name now. It saves only over `base_content_hash`, the copy
+        the marketer started from (FR-CNT-11).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/EditContentRequest"}
+      responses:
+        "200":
+          description: The campaign with the saved copy.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Campaign"}
+        "400": {$ref: "#/components/responses/InvalidBody"}
+        "404": {$ref: "#/components/responses/CampaignNotFound"}
+        "409":
+          description: >-
+            The copy changed meanwhile, the campaign was approved, or it has no copy or no
+            usable audience. `content_changed` and `campaign_approved` carry the campaign
+            as it is now in `details.campaign`.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Error"
+                  - properties:
+                      code: {enum: [content_changed, campaign_approved, content_required, audience_required, audience_blocked]}
+        "422":
+          description: The copy breaks a rule; nothing was saved. `details.errors` lists each problem.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Error"
+                  - properties:
+                      code: {enum: [invalid_content]}
+        "500": {$ref: "#/components/responses/Internal"}
+
+  /api/campaigns/{id}/approve:
+    parameters:
+      - $ref: "#/components/parameters/CampaignID"
+    post:
+      tags: [approval]
+      operationId: approveCampaign
+      summary: Approve the copy and the channels, and freeze the audience
+      description: >-
+        Approves by content hash, once (D-06): a repeat with the same hash returns the
+        same approval. The audience is counted again and frozen; it may narrow, never
+        widen (D-07). The deliveries are queued, and the worker sends them. Nothing is
+        sent without this call (FR-APR-01).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ApproveRequest"}
+      responses:
+        "200":
+          description: The approval and the approved campaign.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ApproveAnswer"}
+        "400": {$ref: "#/components/responses/InvalidBody"}
+        "404": {$ref: "#/components/responses/CampaignNotFound"}
+        "409":
+          description: >-
+            The campaign is not ready or changed meanwhile (with `details.campaign`), or the
+            audience grew since it was counted (`audience_changed`, with both counts).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Error"
+                  - properties:
+                      code: {enum: [content_changed, campaign_approved, audience_required, audience_blocked, content_required, audience_changed]}
+        "422":
+          description: >-
+            No channel selected, nobody to send to in the selected channels, or a longer
+            name in the frozen audience takes the copy over a limit. Nothing was approved.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Error"
+                  - properties:
+                      code: {enum: [channels_required, empty_audience, content_too_long]}
+        "500": {$ref: "#/components/responses/Internal"}
+
+  /api/campaigns/{id}/approval:
+    parameters:
+      - $ref: "#/components/parameters/CampaignID"
+    get:
+      tags: [approval]
+      operationId: showApproval
+      summary: Show the approval, for a page reloaded after it
+      responses:
+        "200":
+          description: The approval.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Approval"}
+        "404": {$ref: "#/components/responses/NotApproved"}
+        "500": {$ref: "#/components/responses/Internal"}
+
+  /api/campaigns/{id}/stats:
+    parameters:
+      - $ref: "#/components/parameters/CampaignID"
+    get:
+      tags: [send]
+      operationId: sendStats
+      summary: The send's state, once
+      responses:
+        "200":
+          description: The send's state.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SendStats"}
+        "404": {$ref: "#/components/responses/NotApproved"}
+        "500": {$ref: "#/components/responses/Internal"}
+
+  /api/campaigns/{id}/events:
+    parameters:
+      - $ref: "#/components/parameters/CampaignID"
+    get:
+      tags: [send]
+      operationId: sendEvents
+      summary: The send's state as a stream, for the live dashboard
+      description: >-
+        A `stats` event on connect, then one on each change, until the campaign completed
+        (D-26). A comment keeps an idle stream open; the stream ends after 10 minutes, and
+        the browser connects again after `retry`.
+      responses:
+        "200":
+          description: The stream.
+          headers:
+            Cache-Control: {$ref: "#/components/headers/NoStore"}
+          content:
+            text/event-stream:
+              schema: {type: string}
+              x-events:
+                stats: SendStats
+        "404": {$ref: "#/components/responses/NotApproved"}
+        "500": {$ref: "#/components/responses/Internal"}
+
+  /api/segment/catalog:
+    get:
+      tags: [audience]
+      operationId: segmentCatalog
+      summary: The whitelisted fields and the cities
+      description: What a rule can use, shown when a brief asks for more (FR-AUD-05).
+      responses:
+        "200":
+          description: The catalog.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Catalog"}
+        "500": {$ref: "#/components/responses/Internal"}
+
+  /r/{code}:
+    parameters:
+      - name: code
+        in: path
+        required: true
+        description: The campaign's code (A-13).
+        schema: {type: string, pattern: "^[0-9A-Za-z]{8}$"}
+    get:
+      tags: [recipient pages]
+      operationId: shortLink
+      summary: The SMS link
+      description: >-
+        Redirects only to the link stored on the campaign, which approval built from
+        CAMPAIGN_BASE_URL; nothing in the request takes part in the answer (NFR-SEC-05).
+      responses:
+        "302":
+          description: To the campaign's link.
+          headers:
+            Location:
+              required: true
+              schema: {type: string, format: uri}
+        "404": {$ref: "#/components/responses/LinkNotFoundPage"}
+        "500": {$ref: "#/components/responses/Internal"}
+
+  /api/unsubscribe/{token}:
+    parameters:
+      - $ref: "#/components/parameters/UnsubscribeToken"
+    get:
+      tags: [recipient pages]
+      operationId: unsubscribePage
+      summary: The page that asks to unsubscribe
+      description: >-
+        Changes nothing: mail software and link scanners open links on their own, so the
+        page asks, and only its POST unsubscribes (RFC 8058 §1).
+      responses:
+        "200": {$ref: "#/components/responses/RecipientPage"}
+        "404": {$ref: "#/components/responses/LinkNotFoundPage"}
+        "500": {$ref: "#/components/responses/Internal"}
+    post:
+      tags: [recipient pages]
+      operationId: unsubscribe
+      summary: Unsubscribe from email
+      description: >-
+        Revokes the holder's email consent, again and again with the same answer. It takes
+        the page's form and the one-click request a mailbox sends from the
+        List-Unsubscribe header alike (RFC 8058 §3.1); the body is read and not needed,
+        since the token names the recipient. The answer is a page, never a redirect.
+      requestBody:
+        required: false
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: "#/components/schemas/OneClickForm"}
+          multipart/form-data:
+            schema: {$ref: "#/components/schemas/OneClickForm"}
+      responses:
+        "200": {$ref: "#/components/responses/RecipientPage"}
+        "404": {$ref: "#/components/responses/LinkNotFoundPage"}
+        "500": {$ref: "#/components/responses/Internal"}
+
+  /api/status:
+    get:
+      tags: [operations]
+      operationId: status
+      summary: What the status page shows
+      description: >-
+        200 when the database answers and the migrations are current, 503 otherwise, with
+        the same shape: a 503 here is a health report, not a failed request.
+      responses:
+        "200":
+          description: Healthy.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/StatusReport"}
+        "503":
+          description: The database is unreachable or the migrations are not current.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/StatusReport"}
+
+  /healthz:
+    get:
+      tags: [operations]
+      operationId: healthz
+      summary: Liveness
+      description: The process is up. It checks nothing else.
+      responses:
+        "200":
+          description: Up.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status]
+                properties:
+                  status: {const: ok}
+
+  /readyz:
+    get:
+      tags: [operations]
+      operationId: readyz
+      summary: Readiness
+      description: >-
+        Runs every check. The body names a failed check but never carries its error,
+        which is logged instead.
+      responses:
+        "200":
+          description: Ready.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Readiness"}
+        "503":
+          description: A check failed.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Readiness"}
+
+  /metrics:
+    get:
+      tags: [operations]
+      operationId: metrics
+      summary: Prometheus metrics
+      description: The HTTP and LLM series (FR-OBS-02), in the Prometheus text format.
+      responses:
+        "200":
+          description: The metrics.
+          content:
+            text/plain:
+              schema: {type: string}
+
+components:
+  parameters:
+    CampaignID:
+      name: id
+      in: path
+      required: true
+      description: The campaign's id. Any other shape is 404, without a query.
+      schema: {type: string, format: uuid}
+    UnsubscribeToken:
+      name: token
+      in: path
+      required: true
+      description: The recipient's unsubscribe token (A-40). Any other shape is the not-found page.
+      schema: {type: string, pattern: "^[A-Za-z0-9_-]{22}$"}
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Printable ASCII, 1 to 200 characters (A-37). The web app sends one per form.
+      schema: {type: string, minLength: 1, maxLength: 200, pattern: "^[!-~]+$"}
+
+  headers:
+    NoStore:
+      schema: {const: no-store}
+
+  requestBodies:
+    Brief:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [brief]
+            properties:
+              brief:
+                type: string
+                minLength: 1
+                description: >-
+                  1 to 2000 characters after trimming (FR-BRF-01). Line breaks and tabs
+                  are allowed; other control and format characters are not.
+                examples: ["İstanbul'da son 30 günde sepete ürün ekleyip almayanlara %20 indirim, SMS ve e-posta"]
+
+  responses:
+    Internal:
+      description: >-
+        An unexpected error. The error text stays in the log; the answer carries only the
+        request id.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Error"
+              - properties:
+                  code: {enum: [internal]}
+    CampaignNotFound:
+      description: No campaign with this id.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Error"
+              - properties:
+                  code: {enum: [not_found]}
+    NotApproved:
+      description: No campaign with this id, or it is not approved yet.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Error"
+              - properties:
+                  code: {enum: [not_found, no_approval]}
+    InvalidBody:
+      description: The body is not the JSON this operation takes.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Error"
+              - properties:
+                  code: {enum: [invalid_body]}
+    BadRequestCreate:
+      description: 'The Idempotency-Key is missing or malformed, or the body is not `{"brief": "..."}`.'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Error"
+              - properties:
+                  code: {enum: [idempotency_key_required, invalid_body]}
+    InvalidBrief:
+      description: The brief is empty or longer than 2000 characters after trimming.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Error"
+              - properties:
+                  code: {enum: [invalid_brief]}
+    LLMRejected:
+      description: >-
+        The LLM API rejected our request: a key, a model or a setting is wrong, so a retry
+        gets the same answer.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Error"
+              - properties:
+                  code: {enum: [llm_rejected]}
+    LLMUnavailable:
+      description: The LLM service cannot be reached now.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Error"
+              - properties:
+                  code: {enum: [llm_unavailable]}
+    LLMTimeout:
+      description: No answer within the stage's time limit.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Error"
+              - properties:
+                  code: {enum: [llm_timeout]}
+    RecipientPage:
+      description: A page for the recipient, in Turkish.
+      headers:
+        Cache-Control: {$ref: "#/components/headers/NoStore"}
+      content:
+        text/html:
+          schema: {type: string}
+    LinkNotFoundPage:
+      description: A page that says the link does not exist, and what the recipient can do.
+      headers:
+        Cache-Control: {$ref: "#/components/headers/NoStore"}
+      content:
+        text/html:
+          schema: {type: string}
+
+  schemas:
+    Error:
+      type: object
+      description: The envelope of every error (NFR-REL-01). It never carries a stack trace, SQL or personal data.
+      additionalProperties: false
+      required: [code, message, details]
+      properties:
+        code: {type: string}
+        message: {type: string}
+        details: {$ref: "#/components/schemas/ErrorDetails"}
+    ErrorDetails:
+      type: object
+      description: What the code needs beyond the message; empty for most codes.
+      additionalProperties: false
+      properties:
+        request_id: {type: string, description: "internal: the id the log keeps the error under."}
+        attempts: {type: integer, minimum: 0, description: "The LLM codes: how many answers were asked for."}
+        campaign: {$ref: "#/components/schemas/Campaign"}
+        errors:
+          type: array
+          description: "invalid_content, content_too_long: each problem of the copy."
+          items: {$ref: "#/components/schemas/FieldError"}
+        lengths:
+          type: object
+          description: "content_too_long: the worst-case length of each selected field."
+          additionalProperties: {type: integer}
+        preview_counts: {$ref: "#/components/schemas/ChannelCounts"}
+        frozen_counts: {$ref: "#/components/schemas/ChannelCounts"}
+        counted_at: {type: string, format: date-time}
+        budget_without_link: {type: integer, description: "sms_budget_too_small: the room the longest name leaves."}
+        min: {type: integer, description: "sms_budget_too_small: the room the copy needs."}
+        max_runes: {type: integer, description: "invalid_brief: the longest brief."}
+    ErrorIdempotencyKeyReused:
+      allOf:
+        - $ref: "#/components/schemas/Error"
+        - properties:
+            code: {enum: [idempotency_key_reused]}
+    ErrorCampaignApproved:
+      allOf:
+        - $ref: "#/components/schemas/Error"
+        - properties:
+            code: {enum: [campaign_approved]}
+    ErrorLLMUnprocessable:
+      allOf:
+        - $ref: "#/components/schemas/Error"
+        - properties:
+            code: {enum: [generation_failed, llm_refused]}
+    ErrorSMSBudgetTooSmall:
+      allOf:
+        - $ref: "#/components/schemas/Error"
+        - properties:
+            code: {enum: [sms_budget_too_small]}
+
+    Campaign:
+      type: object
+      additionalProperties: false
+      required: [id, brief, status, brief_revision, rule, requested_channels, content, content_edited, created_at, updated_at, audience_stage_seconds]
+      properties:
+        id: {type: string, format: uuid}
+        brief: {type: string}
+        status: {$ref: "#/components/schemas/CampaignStatus"}
+        brief_revision: {type: integer, minimum: 0, description: "Counts brief edits; a generation saves only over the revision it started from."}
+        rule:
+          description: The last validated audience rule, or null.
+          oneOf:
+            - $ref: "#/components/schemas/Rule"
+            - type: "null"
+        requested_channels:
+          type: array
+          items: {$ref: "#/components/schemas/Channel"}
+        content:
+          description: The last validated copy, or null.
+          oneOf:
+            - $ref: "#/components/schemas/Content"
+            - type: "null"
+        content_hash: {type: string, description: "Names the copy (FR-CNT-11); absent without copy."}
+        content_edited: {type: boolean, description: "The marketer edited the copy after it was generated."}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        audience_stage_seconds: {type: integer, description: "How long an audience run may take (LLM_STAGE_TIMEOUT)."}
+    CampaignStatus:
+      type: string
+      description: SPEC §4.2.
+      enum: [draft, audience_ready, content_ready, approved, sending, completed]
+    Channel:
+      type: string
+      enum: [sms, email]
+
+    Rule:
+      type: object
+      description: A flat, versioned AND list of whitelisted conditions (D-02).
+      additionalProperties: false
+      required: [version, conditions, requested_channels, unsupported_criteria]
+      properties:
+        version: {const: 1}
+        conditions:
+          type: array
+          items: {$ref: "#/components/schemas/Condition"}
+        requested_channels:
+          type: array
+          items: {$ref: "#/components/schemas/Channel"}
+        unsupported_criteria:
+          type: array
+          description: What the brief asks for that the whitelist cannot express.
+          items: {type: string}
+    Condition:
+      type: object
+      description: >-
+        One AND term. Which parameters it takes depends on the field and the operator:
+        city eq `value`, city in `values`; age gte `min`, lte `max`, between both; an
+        event at_least `count` and `within_days`, none `within_days`.
+      additionalProperties: false
+      required: [field, op]
+      properties:
+        field: {$ref: "#/components/schemas/Field"}
+        op: {$ref: "#/components/schemas/Op"}
+        value: {type: string}
+        values:
+          type: array
+          items: {type: string}
+        min: {type: integer}
+        max: {type: integer}
+        count: {type: integer}
+        within_days: {type: integer}
+    Field:
+      type: string
+      enum: [city, age, cart_add, purchase, product_view]
+    Op:
+      type: string
+      enum: [eq, in, gte, lte, between, at_least, none]
+
+    AudiencePreview:
+      type: object
+      description: >-
+        A blocked rule lists what the whitelist cannot express and the catalog; a ready
+        one has the description, the counts and the windows.
+      additionalProperties: false
+      required: [campaign, attempts, blocked, unsupported_criteria, zone]
+      properties:
+        campaign: {$ref: "#/components/schemas/Campaign"}
+        attempts: {type: integer, minimum: 0, maximum: 3, description: "How many answers the rule needed; 0 when shown again."}
+        blocked: {type: boolean}
+        unsupported_criteria:
+          type: array
+          items: {type: string}
+        catalog:
+          type: array
+          items: {$ref: "#/components/schemas/FieldInfo"}
+        description: {$ref: "#/components/schemas/Description"}
+        counts: {$ref: "#/components/schemas/Counts"}
+        as_of: {type: string, format: date-time, description: "When it was counted, in the display zone."}
+        zone: {type: string, description: "The display zone (DISPLAY_TZ)."}
+        windows:
+          type: array
+          items: {$ref: "#/components/schemas/Window"}
+        approval: {$ref: "#/components/schemas/Approval"}
+    Description:
+      type: object
+      description: The rule in plain Turkish, written by code from the rule alone (FR-AUD-09).
+      additionalProperties: false
+      required: [sentence, conditions]
+      properties:
+        sentence: {type: string}
+        conditions:
+          type: array
+          items: {type: string}
+    Counts:
+      type: object
+      description: The audience per channel, with consent and a contact for it.
+      additionalProperties: false
+      required: [sms, email]
+      properties:
+        sms: {type: integer, minimum: 0}
+        email: {type: integer, minimum: 0}
+    Window:
+      type: object
+      description: One rolling window of the rule, in the display zone.
+      additionalProperties: false
+      required: [days, start, end]
+      properties:
+        days: {type: integer}
+        start: {type: string, format: date-time}
+        end: {type: string, format: date-time}
+    Catalog:
+      type: object
+      additionalProperties: false
+      required: [fields, cities]
+      properties:
+        fields:
+          type: array
+          items: {$ref: "#/components/schemas/FieldInfo"}
+        cities:
+          type: array
+          items: {type: string}
+    FieldInfo:
+      type: object
+      additionalProperties: false
+      required: [field, label, ops, description]
+      properties:
+        field: {$ref: "#/components/schemas/Field"}
+        label: {type: string}
+        ops:
+          type: array
+          items: {$ref: "#/components/schemas/Op"}
+        description: {type: string}
+
+    Content:
+      type: object
+      description: >-
+        One set of copy, without the legal footers, which the backend appends. Bodies may
+        use {{first_name}} and {{campaign_url}}; the subject only {{first_name}} (FR-CNT-02).
+      additionalProperties: false
+      required: [sms, email]
+      properties:
+        sms:
+          type: object
+          additionalProperties: false
+          required: [body]
+          properties:
+            body: {type: string}
+        email:
+          type: object
+          additionalProperties: false
+          required: [subject, body]
+          properties:
+            subject: {type: string}
+            body: {type: string}
+    RenderContext:
+      type: object
+      description: Everything a worst-case render needs (FR-CNT-03), so the counters count as the backend does.
+      additionalProperties: false
+      required: [longest_name, sms_link, email_link, sms_footer, email_footer]
+      properties:
+        longest_name: {type: string, description: "The audience's longest first name; empty when it has none."}
+        sms_link: {type: string}
+        email_link: {type: string}
+        sms_footer: {type: string}
+        email_footer: {type: string}
+    ContentView:
+      type: object
+      additionalProperties: false
+      required: [content, render_context]
+      properties:
+        content:
+          oneOf:
+            - $ref: "#/components/schemas/Content"
+            - type: "null"
+        content_hash: {type: string}
+        render_context: {$ref: "#/components/schemas/RenderContext"}
+    EditContentRequest:
+      type: object
+      additionalProperties: false
+      required: [base_content_hash, content]
+      properties:
+        base_content_hash: {type: string, minLength: 1, description: "The hash of the copy the edit started from."}
+        content: {$ref: "#/components/schemas/Content"}
+    FieldError:
+      type: object
+      description: >-
+        One problem of a copy field. The screen shows a sentence for its code (D-21);
+        the message is the repair note written for the model.
+      additionalProperties: false
+      required: [field, code, message]
+      properties:
+        field: {type: string}
+        code: {type: string}
+        message: {type: string}
+    ContentAttemptEvent:
+      type: object
+      description: "`attempt`: answer n of `of` starts."
+      additionalProperties: false
+      required: [n, of, stage_seconds, render_context]
+      properties:
+        n: {type: integer, minimum: 1}
+        of: {type: integer, minimum: 1}
+        stage_seconds: {type: integer}
+        render_context: {$ref: "#/components/schemas/RenderContext"}
+    ContentDeltaEvent:
+      type: object
+      description: "`delta`: more text of one field, as Claude writes it."
+      additionalProperties: false
+      required: [field, text]
+      properties:
+        field: {type: string, enum: [sms.body, email.subject, email.body]}
+        text: {type: string}
+    ContentInvalidEvent:
+      type: object
+      description: "`invalid`: answer n broke a rule; the next answer is asked for."
+      additionalProperties: false
+      required: [n, errors]
+      properties:
+        n: {type: integer, minimum: 1}
+        errors:
+          type: array
+          items: {$ref: "#/components/schemas/FieldError"}
+    ContentValidatedEvent:
+      type: object
+      description: "`validated`: the copy passed and is saved."
+      additionalProperties: false
+      required: [content, content_hash, attempts, campaign]
+      properties:
+        content: {$ref: "#/components/schemas/Content"}
+        content_hash: {type: string}
+        attempts: {type: integer, minimum: 1}
+        campaign: {$ref: "#/components/schemas/Campaign"}
+    ContentFailedEvent:
+      type: object
+      description: "`failed`: the run ended without copy. The screen has its own sentence for each code."
+      additionalProperties: false
+      required: [code, message, attempts, errors]
+      properties:
+        code: {type: string, enum: [generation_failed, llm_refused, llm_timeout, llm_unavailable, llm_rejected, brief_changed, campaign_approved, internal]}
+        message: {type: string}
+        attempts: {type: integer, minimum: 0}
+        errors:
+          type: array
+          items: {$ref: "#/components/schemas/FieldError"}
+    ContentSupersededEvent:
+      type: object
+      description: "`superseded`: a newer generation of the same campaign took over."
+      additionalProperties: false
+
+    ChannelCounts:
+      type: object
+      description: One count per selected channel; a channel that was not selected has none.
+      additionalProperties: false
+      properties:
+        sms: {type: integer, minimum: 0}
+        email: {type: integer, minimum: 0}
+    ApproveRequest:
+      type: object
+      description: The copy the marketer saw, by its hash, the channels, and the count they saw for each (FR-APR-05).
+      additionalProperties: false
+      required: [content_hash, channels, preview_counts]
+      properties:
+        content_hash: {type: string}
+        channels:
+          type: array
+          minItems: 1
+          items: {$ref: "#/components/schemas/Channel"}
+        preview_counts: {$ref: "#/components/schemas/ChannelCounts"}
+    Approval:
+      type: object
+      additionalProperties: false
+      required: [id, approved_at, zone, channels, preview_counts, frozen_counts, content_hash, rule_hash, content]
+      properties:
+        id: {type: string, format: uuid}
+        approved_at: {type: string, format: date-time, description: "In the display zone."}
+        zone: {type: string}
+        channels:
+          type: array
+          items: {$ref: "#/components/schemas/Channel"}
+        preview_counts: {$ref: "#/components/schemas/ChannelCounts"}
+        frozen_counts: {$ref: "#/components/schemas/ChannelCounts"}
+        content_hash: {type: string}
+        rule_hash: {type: string}
+        content: {$ref: "#/components/schemas/Content"}
+    ApproveAnswer:
+      type: object
+      additionalProperties: false
+      required: [approval, campaign]
+      properties:
+        approval: {$ref: "#/components/schemas/Approval"}
+        campaign: {$ref: "#/components/schemas/Campaign"}
+
+    SendStats:
+      type: object
+      description: The send's state; also the data of the stream's `stats` event.
+      additionalProperties: false
+      required: [status, channels, zone, now, approved_at, last_sent_at, completed_at, worker]
+      properties:
+        status: {$ref: "#/components/schemas/CampaignStatus"}
+        channels:
+          type: array
+          items: {$ref: "#/components/schemas/ChannelStats"}
+        zone: {type: string}
+        now: {type: string, format: date-time, description: "The server's time, so the screen counts waits on its clock."}
+        approved_at: {type: string, format: date-time}
+        last_sent_at: {type: [string, "null"], format: date-time}
+        completed_at: {type: [string, "null"], format: date-time}
+        worker: {$ref: "#/components/schemas/Worker"}
+    ChannelStats:
+      type: object
+      description: One channel's deliveries, each state apart (SPEC §4.3).
+      additionalProperties: false
+      required: [channel, frozen, queued, retrying, sending, accepted, failed, failed_validation, skipped_no_consent, unknown, throughput, rate_limited, paused_until, ahead]
+      properties:
+        channel: {$ref: "#/components/schemas/Channel"}
+        frozen: {type: integer, minimum: 0}
+        queued: {type: integer, minimum: 0}
+        retrying: {type: integer, minimum: 0}
+        sending: {type: integer, minimum: 0}
+        accepted: {type: integer, minimum: 0}
+        failed: {type: integer, minimum: 0}
+        failed_validation: {type: integer, minimum: 0}
+        skipped_no_consent: {type: integer, minimum: 0}
+        unknown: {type: integer, minimum: 0, description: "Ended without an answer that settled whether it went out (FR-SND-06)."}
+        sms_sent: {type: integer, minimum: 0, description: "SMS only: the parts of the accepted messages (FR-SND-05)."}
+        throughput: {type: number, minimum: 0, description: "Accepted messages a second over the last 10 s."}
+        rate_limited: {type: integer, minimum: 0, description: "429 answers the campaign's messages got (FR-SND-07)."}
+        paused_until: {type: [string, "null"], format: date-time}
+        ahead: {type: integer, minimum: 0, description: "Other campaigns' messages the queue takes first (D-26)."}
+    Worker:
+      type: object
+      description: The worker's heartbeat (FR-OBS-01, A-23).
+      additionalProperties: false
+      required: [last_beat_at, age_seconds, stale]
+      properties:
+        last_beat_at: {type: [string, "null"], format: date-time}
+        age_seconds: {type: [integer, "null"]}
+        stale: {type: boolean}
+
+    OneClickForm:
+      type: object
+      properties:
+        List-Unsubscribe: {type: string, examples: [One-Click]}
+
+    StatusReport:
+      type: object
+      additionalProperties: false
+      required: [database, migrations, seeded_users, llm_provider, worker]
+      properties:
+        database: {type: string, enum: [ok, unavailable]}
+        migrations: {type: string, enum: [current, pending, unknown]}
+        seeded_users: {type: integer, minimum: 0}
+        llm_provider: {type: string, enum: [mock, anthropic]}
+        worker:
+          description: Null until the migrations are current.
+          oneOf:
+            - $ref: "#/components/schemas/Worker"
+            - type: "null"
+    Readiness:
+      type: object
+      additionalProperties: false
+      required: [status, checks]
+      properties:
+        status: {type: string, enum: [ready, not_ready]}
+        checks:
+          type: object
+          additionalProperties: {type: string, enum: [ok, failing]}

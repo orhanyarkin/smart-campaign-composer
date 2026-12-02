@@ -38,7 +38,7 @@ check_coverage() {
   grep -qxF "github-actions	/" <<<"$list" || fail "no github-actions update for /"
 }
 
-# Covers: NFR-SEC-08
+# Covers: NFR-SEC-08, NFR-OPS-07
 test_dependabot_covers_every_ecosystem_and_dockerfile() {
   [[ -f "$dependabot" ]] || fail "missing $dependabot"
   assert_contains "$(<"$dependabot")" "version: 2"

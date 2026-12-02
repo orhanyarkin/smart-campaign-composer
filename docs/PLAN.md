@@ -82,6 +82,7 @@ order the work is done, what each slice closes, and when a slice counts as done.
 | S6 | Failures and recovery: merged into S5 (the user's decision, 2026-12-01) | — | — |
 | S7 | Live dashboard | `09-dashboard` | 5 IDs |
 | S8 | Delivery check | `10-delivery` | 3 IDs |
+| — | Developer tools, after S8 | `10b-dev-tools` | NFR-OPS-06, NFR-OPS-07 |
 | B-1 | Scheduled send | `11-bonus-schedule` | B-1 |
 | B-2 | Content in the user's language | `12-bonus-language` | B-2 |
 | B-3 | A/B variants | `13-bonus-ab` | B-3 |
@@ -580,6 +581,24 @@ order the work is done, what each slice closes, and when a slice counts as done.
 - **Closes:** DEL-03, TOOL-04, NFR-OPS-05.
 - **Done when:** the core gate (SPEC §10) is met, and the README steps pass
   `readme-smoke` from a clean clone.
+
+### After S8: developer tools (`10b-dev-tools`, branch `dev-tools`)
+- **Why:** the user asked for an API document that cannot drift from the code, with a
+  page to try the API in, and for database access from a client such as DBeaver: both
+  optional, on localhost only, with any new image pinned and scanned (2026-12-02). Not
+  a bonus of the CASE, and no slice: work of its own, with its own pull request.
+- **Builds:**
+  - `backend/api/openapi.yaml` (OpenAPI 3.1) and `internal/openapitest`: the route
+    test, the check of every test answer, the walk over every operation (D-27).
+  - The `devtools` profile: `api-docs` (Swagger UI, 127.0.0.1:8088) and `db-proxy`
+    (Postgres, 127.0.0.1:5433), one image built on the web image's nginx, scanned by
+    Trivy and updated by Dependabot; `make devtools-check` in `make smoke` (D-28).
+  - README "Developer tools", D-27 and D-28, and the D-11, D-12, D-15 and A-31 changes.
+- **Closes:** NFR-OPS-06, NFR-OPS-07.
+- **Done when:** `make verify` and `make security` are green, the `slice-reviewer`'s
+  findings are posted on the pull request (no screen of the app changes, so no
+  `ux-reviewer`), the user has connected DBeaver to the database, and the user merges
+  it.
 
 ### Bonuses (after the core gate only)
 - B-1 scheduled send (`11-bonus-schedule`), B-2 content in the user's language

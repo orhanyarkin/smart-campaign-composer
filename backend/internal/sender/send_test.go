@@ -15,6 +15,7 @@ import (
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/campaign"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/content"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/mockprovider"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/openapitest"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/provider"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/queue"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/sender"
@@ -812,7 +813,7 @@ func TestSend_UnsubscribeDuringSendSkipsRemainingEmail(t *testing.T) {
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/unsubscribe/"+token, strings.NewReader(content.OneClickBody))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
+	openapitest.Handler(t, mux).ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("unsubscribe: %d", rec.Code)
 	}

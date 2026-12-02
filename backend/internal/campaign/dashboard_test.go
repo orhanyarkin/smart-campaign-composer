@@ -20,6 +20,7 @@ import (
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/clock"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/httpapi"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/obs"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/openapitest"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/sendtest"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/store/pgtest"
 )
@@ -46,7 +47,8 @@ func newBoard(t *testing.T) *board {
 	}
 	mux := http.NewServeMux()
 	api.Register(mux)
-	b.handler = httpapi.Wrap(mux, logger, obs.NewMetrics(), b.clk)
+	// Every answer is checked against the OpenAPI document (D-27).
+	b.handler = openapitest.Handler(t, httpapi.Wrap(mux, logger, obs.NewMetrics(), b.clk))
 	b.srv = httptest.NewServer(b.handler)
 	t.Cleanup(b.srv.Close)
 	return b

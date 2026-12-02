@@ -15,8 +15,9 @@ x-db-env: &db-env
   POSTGRES_PORT: ${POSTGRES_PORT:-5432}
   POSTGRES_DB: ${POSTGRES_DB:-scc}
   POSTGRES_USER: ${POSTGRES_USER:-scc}
-  # Local development only (D-12): the database is not published, and the app refuses
-  # this value when APP_ENV=production.
+  # Local development only (D-12): the database is not published (only the opt-in
+  # db-proxy publishes it, on 127.0.0.1, D-28), and the app refuses this value when
+  # APP_ENV=production.
   POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-scc-local-dev-only}
   POSTGRES_SSLMODE: ${POSTGRES_SSLMODE:-disable}
   POSTGRES_CONNECT_TIMEOUT: ${POSTGRES_CONNECT_TIMEOUT:-5s}
@@ -42,6 +43,19 @@ x-backend: &backend
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   stop_grace_period: 15s
+
+# The developer tools' image (tools/devtools, D-28): unprivileged nginx on a read-only
+# root, writing only to its tmpfs.
+x-devtools: &devtools
+  image: scc-devtools:local
+  build:
+    context: tools/devtools
+  profiles: [devtools]
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
 
 x-healthcheck: &healthcheck
   interval: 3s
@@ -179,6 +193,41 @@ services:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
     depends_on:
       api:
+        condition: service_healthy
+
+  # The developer tools (D-28), off unless asked for: `docker compose --profile devtools
+  # up -d` starts both, `docker compose up -d api-docs` (or db-proxy) one of them. Each
+  # publishes on 127.0.0.1 only. Local development only.
+  #
+  # Swagger UI for backend/api/openapi.yaml at http://localhost:8088. Its nginx proxies
+  # every api route to the api, so "Try it out" works on one origin. Requests made there
+  # change the local data like the app does.
+  api-docs:
+    <<: *devtools
+    ports:
+      - "127.0.0.1:${API_DOCS_PORT:-8088}:8080"
+    volumes:
+      - ./backend/api/openapi.yaml:/srv/spec/openapi.yaml:ro
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/openapi.yaml"]
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # The database for a client such as DBeaver, at localhost:5433 by default (a developer
+  # may run a Postgres of their own on 5432), with the POSTGRES_* credentials above. The
+  # db service itself publishes nothing.
+  db-proxy:
+    <<: *devtools
+    command: ["-c", "/etc/nginx/db-proxy.conf"]
+    ports:
+      - "127.0.0.1:${DB_PROXY_PORT:-5433}:5432"
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "nc", "-z", "127.0.0.1", "5432"]
+    depends_on:
+      db:
         condition: service_healthy
 
   # The web toolchain (vitest, ESLint, Prettier, vue-tsc) with the sources built in.

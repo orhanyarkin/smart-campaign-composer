@@ -8,10 +8,10 @@ COMPOSE ?= docker compose
 TOOLS := $(COMPOSE) --profile test run --rm tools
 GO := $(COMPOSE) --profile test run --rm -w /src/backend tools
 WEB := $(COMPOSE) --profile test run --rm web-dev
-# Every image compose runs outside the test profile.
-SCAN_IMAGES := scc-backend:local scc-web:local scc-db:local
+# Every image compose runs outside the test profile, the devtools profile's included.
+SCAN_IMAGES := scc-backend:local scc-web:local scc-db:local scc-devtools:local
 
-.PHONY: help tools-image web-image test test-go test-web test-shell lint lint-go lint-web lint-shell typecheck trace security gitleaks npm-audit govulncheck trivy test-down status e2e screenshots smoke verify eval eval-report
+.PHONY: help tools-image web-image test test-go test-web test-shell lint lint-go lint-web lint-shell typecheck trace security gitleaks npm-audit govulncheck trivy test-down status e2e devtools-check screenshots smoke verify eval eval-report
 
 verify: lint typecheck test trace smoke ## Run before saying a task is done: everything CI checks
 
@@ -71,6 +71,19 @@ status: ## Ask the running stack for /api/status through nginx, from inside the 
 	echo "status: no 2xx answer from /api/status through nginx after 5 attempts" >&2; \
 	exit 1
 
+# The developer tools (D-28, NFR-OPS-07), against the running stack, from inside the
+# containers, so the host needs no curl or psql: Swagger UI's page and the document,
+# served unchanged from the repo's file; the api through Swagger UI's proxy; and
+# Postgres through db-proxy. That both publish on 127.0.0.1 only is checked in
+# compose.yaml by the shell tests.
+devtools-check: ## Check the running devtools: Swagger UI, its proxy to the api, the database proxy
+	$(COMPOSE) --profile devtools exec -T api-docs sh -c \
+	  'wget -q -O - http://127.0.0.1:8080/openapi.yaml | cmp - /srv/spec/openapi.yaml'
+	$(COMPOSE) --profile devtools exec -T api-docs wget -q -O /dev/null http://127.0.0.1:8080/
+	$(COMPOSE) --profile devtools exec -T api-docs wget -q -O - http://127.0.0.1:8080/api/status
+	@echo
+	$(COMPOSE) exec -T db pg_isready -h db-proxy -p 5432
+
 trace: tools-image ## Every SPEC ID is proven or listed in README "Not done"
 	$(TOOLS) scripts/trace-check
 
@@ -129,12 +142,16 @@ eval-report: ## Grade a recorded eval run again, with no API call: RUN=eval/resu
 	@test -n "$(RUN)" || { echo "eval-report: give RUN=eval/results/<date>-<label>.jsonl" >&2; exit 1; }
 	$(EVAL) report -run "/$(RUN)"
 
-# The smoke run: a fresh stack, the API happy path through nginx, the browser test, then
-# down. The stack is stopped even when a check fails; the data volume is kept.
-smoke: ## Compose up, API happy path, e2e, down
-	trap '$(COMPOSE) down' EXIT; \
+# The smoke run: a fresh stack, the API happy path through nginx, the developer tools
+# started on demand, the browser test, then down. The stack is stopped even when a check
+# fails, the devtools with it (a plain `down` leaves a profile's services running); the
+# data volume is kept.
+smoke: ## Compose up, API happy path, the devtools, e2e, down
+	trap '$(COMPOSE) --profile devtools down' EXIT; \
 	  $(COMPOSE) up --build --detach --wait --wait-timeout 300 && \
 	  $(MAKE) --no-print-directory status && \
+	  $(COMPOSE) --profile devtools up --build --detach --wait --wait-timeout 120 api-docs db-proxy && \
+	  $(MAKE) --no-print-directory devtools-check && \
 	  $(MAKE) --no-print-directory e2e
 
 # HIGH and CRITICAL findings fail, unless .trivyignore.yaml limits one to a path with a
@@ -143,6 +160,7 @@ smoke: ## Compose up, API happy path, e2e, down
 # mounted read-only, never the Docker socket.
 trivy: ## Scan every image compose runs for known vulnerabilities (Trivy)
 	$(COMPOSE) build --quiet api web db
+	$(COMPOSE) --profile devtools build --quiet api-docs
 	$(COMPOSE) --profile test build --quiet trivy
 	dir="$$(mktemp -d)"; trap 'rm -rf "$$dir"' EXIT; \
 	for image in $(SCAN_IMAGES); do \

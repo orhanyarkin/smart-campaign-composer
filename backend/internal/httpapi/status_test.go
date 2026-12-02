@@ -13,6 +13,7 @@ import (
 
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/config"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/httpapi"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/openapitest"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/seed"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/store"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/store/migrate"
@@ -46,7 +47,7 @@ func statusAt(t *testing.T, pool *pgxpool.Pool, ms []migrate.Migration) (int, ht
 			LLMProvider: string(config.LLMMock),
 		})
 	})
-	rec := do(t, h, http.MethodGet, "/api/status")
+	rec := do(t, openapitest.Handler(t, h), http.MethodGet, "/api/status")
 	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
 		t.Fatalf("Content-Type = %q", ct)
 	}

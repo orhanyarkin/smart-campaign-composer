@@ -23,6 +23,7 @@ import (
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm/llmtest"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/obs"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/openapitest"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/segment"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/store/pgtest"
 )
@@ -105,7 +106,8 @@ func newHarness(t *testing.T, o options, steps ...llmtest.Step) *harness {
 	h.clock = clk
 	mux := http.NewServeMux()
 	api.Register(mux)
-	h.h = httpapi.Wrap(mux, logger, obs.NewMetrics(), clk)
+	// Every answer is checked against the OpenAPI document (D-27).
+	h.h = openapitest.Handler(t, httpapi.Wrap(mux, logger, obs.NewMetrics(), clk))
 	h.fixture()
 	return h
 }

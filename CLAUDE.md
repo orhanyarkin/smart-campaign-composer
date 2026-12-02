@@ -75,6 +75,12 @@ Everything runs in containers; `make help` lists the targets.
   `test`, `trace` and `smoke`, the same checks as CI.
 - `docker compose up` starts the app (UI at http://localhost:8080); `make status` and
   `make e2e` check a running stack; `docker compose down` stops it.
+- `docker compose --profile devtools up -d` adds the developer tools (D-28): Swagger UI
+  at http://localhost:8088 and Postgres for a client at localhost:5433, on 127.0.0.1
+  only; `make devtools-check` checks them; `docker compose --profile devtools down`
+  stops everything (a plain `down` leaves them running).
+- An api route or answer changes together with `backend/api/openapi.yaml` (D-27): the
+  Go tests check every answer against it and fail on any difference.
 - `make test` (Go with `-race` against the test Postgres, vitest, shell tests),
   `make test-go`, `make test-web`, `make test-shell`; `make test-down` removes the test
   containers.
@@ -117,6 +123,8 @@ Everything runs in containers; `make help` lists the targets.
 - `backend/`: one Go module.
   - `cmd/{api,worker,mockprovider,migrate,seed,eval}`: one binary each, built into one
     image.
+  - `api/openapi.yaml`: the api's OpenAPI 3.1 document (D-27);
+    `internal/openapitest` checks the tests' answers against it (tests only).
   - `internal/eval`: the eval's cases (`cases.json`), graders, runner, report and
     ledger; `eval/` at the repo root holds `prices.json` and the committed `results/`.
   - `internal/config` (env, validation, `Secret`), `internal/clock` (the only wall-time
@@ -138,12 +146,14 @@ Everything runs in containers; `make help` lists the targets.
   `scripts/test/` holds the shell tests and their runner.
 - `tools/Dockerfile`: the toolbox image for tests, lint and scripts;
   `tools/trivy/Dockerfile`: the pinned image scanner; `tools/gitleaks-tree.toml`: the
-  working-tree secret scan, which skips the local env files git ignores.
+  working-tree secret scan, which skips the local env files git ignores;
+  `tools/devtools/`: the developer tools' image (Swagger UI and the database proxy,
+  D-28).
 - `db/Dockerfile`: the local-development Postgres (upstream plus `apk upgrade`).
 - `.trivyignore.yaml`: image-scan exceptions, each with a path, a reason and an expiry.
 - `compose.yaml`: the app services, plus the `test` profile (`tools`, `test-db`,
-  `web-dev`, `e2e`, `trivy`) and the `eval` profile (`eval`, which may write only
-  under `eval/`). `compose.ci.yaml`: CI only, the toolbox's Go cache
+  `web-dev`, `e2e`, `trivy`), the `eval` profile (`eval`, which may write only
+  under `eval/`) and the `devtools` profile (`api-docs`, `db-proxy`). `compose.ci.yaml`: CI only, the toolbox's Go cache
   mounts for the lint and test jobs (D-17).
 - `.github/workflows/ci.yml`: the jobs `lint`, `test`, `security`, `image-scan`,
   `trace` and `readme-smoke`. `.github/dependabot.yml`: weekly dependency updates.

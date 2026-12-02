@@ -15,6 +15,7 @@ import (
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/content"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/httpapi"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/obs"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/segment"
 )
 
@@ -34,8 +35,9 @@ type API struct {
 // maxBodyBytes bounds a request body. A brief is at most 2000 runes, 8 KB in UTF-8.
 const maxBodyBytes = 64 << 10
 
-// Register adds the campaign routes and the catalog to mux.
-func (a *API) Register(mux *http.ServeMux) {
+// Register adds the campaign routes and the catalog to mux. backend/api/openapi.yaml
+// describes each of them; a test keeps the two equal (D-27).
+func (a *API) Register(mux obs.Mux) {
 	mux.HandleFunc("POST /api/campaigns", a.create)
 	mux.HandleFunc("GET /api/campaigns/{id}", a.get)
 	mux.HandleFunc("PUT /api/campaigns/{id}/brief", a.updateBrief)

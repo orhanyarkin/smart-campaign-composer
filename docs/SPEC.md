@@ -2040,6 +2040,62 @@ attempts.**
 - Code: `.claude/settings.json`, `.claude/hooks/`, `.claude/agents/`,
   `.claude/skills/ui-taste/`, `.claude/claude-security-guidance.md`
 
+**NFR-OPS-06 The API document says what the api does, and tests keep it so (D-27).**
+Added after S8 at the user's request (`ai-sessions/10b-dev-tools`).
+- Accept:
+  - `backend/api/openapi.yaml` is an OpenAPI 3.1 document of every route the api
+    process serves, and of no other: the same method and path, both ways, taken from
+    the api's own route wiring, not from a list kept by hand. The worker's and the mock
+    provider's routes are internal and not in it.
+  - Every answer the api's tests get is checked against it: the status must be one the
+    operation lists, the body and the listed headers must match the schema for that
+    status, and an error's `code` must be one that status lists. A stream's events
+    must be the ones the operation lists, each with a `data` that matches its schema.
+    A request the api accepts (2xx) must match the document too. A request that
+    matches no operation must get the router's 404 or 405 envelope.
+  - One test calls every operation of the document at least once through the api's
+    real wiring, on the demo LLM.
+  - The check rejects each kind of drift it is meant to catch (a field the document
+    does not list, a missing or mistyped field, an unlisted status or error code, a
+    wrong content type, an unknown route, an unlisted or malformed event, a success
+    for a request the document does not allow).
+  - The OpenAPI library runs in tests only and is linked into no binary.
+- Tests: `TestOpenAPI_DocumentListsExactlyTheRoutesTheAPIServes`,
+  `TestOpenAPI_EveryOperationAnswersAsDocumented`,
+  `TestOpenAPI_RejectsAnswersTheDocumentDoesNotAllow`
+- Code: `backend/api/openapi.yaml`, `backend/api/api.go`,
+  `backend/internal/openapitest`, `backend/cmd/api/main.go` (`register`),
+  `backend/cmd/api/openapi_test.go`; the check wraps the handlers of
+  `internal/campaign`, `internal/httpapi`, `internal/sender` and `cmd/api` tests.
+
+**NFR-OPS-07 Developer tools are opt-in and reachable from this machine only (D-28).**
+Added after S8 at the user's request (`ai-sessions/10b-dev-tools`).
+- Accept:
+  - The `devtools` compose profile holds two services, off unless asked for:
+    `api-docs`, Swagger UI for `backend/api/openapi.yaml` on `127.0.0.1:8088`, whose
+    nginx proxies every api route to the api, so its "Try it out" works on one origin
+    without CORS; and `db-proxy`, a TCP proxy to Postgres on `127.0.0.1:5433`, for a
+    client such as DBeaver. `API_DOCS_PORT` and `DB_PROXY_PORT` move them.
+  - Every port compose publishes binds `127.0.0.1`; no service shares the host's
+    network; the database services publish nothing.
+  - Swagger UI shows the file the tests check, mounted read-only, and sends nothing
+    off the machine (no validator badge; its CSP allows only its own origin).
+  - Their image is built from the web image's nginx, with its Alpine packages
+    upgraded, runs unprivileged on a read-only root, and is scanned by `make trivy`
+    like every runtime image; the Swagger UI files it copies come from an image pinned
+    by digest, which is never run. Dependabot proposes updates for both.
+  - `make smoke` starts them on a running stack and checks them from inside the
+    containers: the page and the document, the api through the proxy, and Postgres
+    through `db-proxy`. README "Developer tools" says how to start, use and stop them.
+- Tests: `test_compose_publishes_only_on_localhost_and_never_the_database`,
+  `test_compose_dev_tools_start_only_behind_their_profile`,
+  `test_trivy_scans_every_image_compose_runs`,
+  `test_dependabot_covers_every_ecosystem_and_dockerfile`. Proof:
+  `Makefile#devtools-check:`, `README.md#Developer tools`
+- Code: `compose.yaml` (`x-devtools`, `api-docs`, `db-proxy`), `tools/devtools/`,
+  `Makefile` (`devtools-check`, `smoke`, `trivy`), `.github/dependabot.yml`,
+  `scripts/test/compose_test.sh`
+
 ### 7.6 Accessibility (NFR-A11Y)
 **NFR-A11Y-01 Keyboard, focus, live regions, contrast and motion.**
 - Accept:
@@ -2750,7 +2806,9 @@ the generated copy (2026-12-01).
   - `REPEAT=1` throughout. With 26 samples, p95 latency is noisy, and the report says so.
     `REPEAT=3` stays possible only if the budget allows.
 - **A-31 Ports:** web 8080 (UI plus the `/api` and `/r/` proxy), api 8081, worker 8082
-  (health/metrics), mock provider 8090. Postgres is not published.
+  (health/metrics), mock provider 8090, all on 127.0.0.1. Postgres is not published.
+  The opt-in `devtools` profile adds Swagger UI on 8088 and a proxy to Postgres on 5433,
+  also on 127.0.0.1 only (D-28, NFR-OPS-07).
 - **A-32 Spec location:** the spec lives at `docs/SPEC.md`.
 - **A-33 Screenshots:**
   - Playwright `toHaveScreenshot` runs in the pinned Playwright image.

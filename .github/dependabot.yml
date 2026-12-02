@@ -38,6 +38,7 @@ updates:
       - /backend
       - /db
       - /tools
+      - /tools/devtools
       - /tools/trivy
       - /web
     schedule:

@@ -16,6 +16,7 @@ import (
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/clock"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/config"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/obs"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/openapitest"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/store"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/store/migrate"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/store/pgtest"
@@ -154,5 +155,6 @@ func mustHandler(t *testing.T, cfg config.Config, logger *slog.Logger, pool *pgx
 	if err != nil {
 		t.Fatalf("newHandler: %v", err)
 	}
-	return h
+	// Every answer is checked against the OpenAPI document (D-27).
+	return openapitest.Handler(t, h)
 }
