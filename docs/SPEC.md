@@ -2723,11 +2723,14 @@ the generated copy (2026-12-01).
      `SendDashboard cancels a scheduled send only after a confirmation`, vitest
      `SendDashboard shows a cancelled send with nothing sent`, e2e
      `a scheduled campaign shows its start time and can be cancelled`
-   - Code: `internal/campaign/schedule.go`, `internal/campaign/approve.go`,
-     `internal/segment/compile.go` (`FreezeQuery`), `internal/queue/queue.go` (the
-     claim), `internal/sender/heartbeat.go` (the queue depth),
-     `internal/store/migrate/sql/0010_schedule.sql`,
-     `web/src/components/ApprovalPanel.vue`, `web/src/components/SendDashboard.vue`
+   - Code: `internal/campaign/schedule.go` (the cancel), `internal/campaign/approve.go`
+     (the time, its window and zone), `internal/campaign/stats.go` and `events.go` (the
+     send time, the cancel, the stream's end), `internal/segment/compile.go`
+     (`FreezeQuery`), `internal/queue/queue.go` (the claim), `internal/sender/heartbeat.go`
+     (the queue depth), `internal/store/migrate/sql/0010_schedule.sql`,
+     `internal/clock/clock.go` (`Shifted`, for the tests), `backend/api/openapi.yaml`,
+     `web/src/components/ApprovalPanel.vue`, `web/src/components/SendDashboard.vue`,
+     `web/src/composables/useSchedule.ts`
 2. **B-2 Content in the user's language.**
    - Add `users.language` (tr, en). One content set per language in the audience, each
      validated on its own. Name casing follows the language. A user without a language

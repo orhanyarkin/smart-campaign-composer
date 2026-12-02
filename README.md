@@ -71,10 +71,11 @@ requirement IDs):
 | A seed of a few thousand users | 5,000 deterministic users with names, contacts, cities, consents and shopping events |
 | A mock provider with errors, latency and 429 | Random 5xx, slow and dropped answers, its own rate limit with 429, and dedupe by key |
 | `docker compose up`, `make test` | One command each, with no `.env`; CI runs this README's commands on a fresh checkout |
-| `README.md`, `DECISIONS.md`, `ai-sessions/` | This page; 26 decisions with their options and costs; every session, scrubbed |
+| `README.md`, `DECISIONS.md`, `ai-sessions/` | This page; 29 decisions with their options and costs; every session, scrubbed |
 | Scope note: say what is not done | [Not done](#not-done) |
 | Bonus: CI pipeline | Done: six GitHub Actions jobs on every pull request |
-| Bonus: scheduled send, A/B variants, content in the user's language | Not started ([Not done](#not-done)) |
+| Bonus: scheduled send | Done: on approval the marketer picks "Hemen" or a date and time in Türkiye time, 5 minutes to 7 days ahead; the audience freezes at approval and consent is checked again at send; the time lives in the queue, so a restarted worker still sends on time; the dashboard shows when it starts, says when it is late, and cancels it until the first message is taken (D-29) |
+| Bonus: A/B variants, content in the user's language | Not started ([Not done](#not-done)) |
 | Beyond the case | The legal footer, one-click unsubscribe and an SMS short link; SMS parts counted with the Turkish table; an eval that chose the models; light and dark themes and keyboard use; every change through a pull request the user merges, with a reviewer agent for each slice and one for each screen change |
 
 ## Setup
@@ -284,6 +285,8 @@ that fails when the behaviour breaks (every test names its requirement with
 | A second worker on the same database, or a worker whose lock session ends | Only the lock holder sends | `TestSend_SecondWorkerSendsNothingWhileTheFirstHoldsTheLock`, `TestSend_WorkerThatLosesTheLockStopsSendingUntilItTakesItAgain` | FR-SND-02 |
 | The database goes away, the provider never answers, the worker is stopped | The worker stops claiming and resumes; the call times out; a stop finishes the calls in flight | `TestWorker_ResumesAfterDatabaseOutage`, `TestProvider_CallToStalledServerTimesOut`, `TestWorker_GracefulShutdownFinishesInFlightAndStopsClaiming` | NFR-REL-05, NFR-REL-01, NFR-REL-03 |
 | The worker stalls, or another campaign is ahead in the queue | The dashboard tells the two apart | `TestCampaignStats_MarksAStaleHeartbeat`, `TestCampaignStats_CountsOtherCampaignsMessagesAhead`, vitest `Dashboard shows a banner when the worker heartbeat is stale` | FR-OBS-01 |
+| A scheduled send waits while the worker runs, or the worker restarts while it waits | Not one request reaches the provider before the time; at the time the send runs as any other | `TestSchedule_NoMessageGoesOutBeforeTheSendTime`, `TestSchedule_WorkerRestartedWhileWaitingSendsOnTime`, `TestSchedule_SendStartsAtTheSendTimeAndCompletes` | B-1 |
+| The marketer cancels at the moment the worker takes the first message | Either every delivery is cancelled and none sent, or the cancel is refused and everything is sent | `TestSchedule_CancelRacingTheFirstClaimCancelsAllOrSendsAll`, `TestSchedule_CancelledSendDeliversNothing` | B-1 |
 | A link in a message is rewritten to point elsewhere; a mail scanner opens the unsubscribe link | The short link goes only to the stored target; opening the page unsubscribes no one | `TestShortLink_IgnoresTargetInQueryOrHeaders`, `TestUnsubscribe_GetShowsConfirmationWithoutRevoking` | NFR-SEC-05, FR-CNT-15 |
 | Logs and errors along a whole campaign | No name, email or phone in any log; the API key never in a log or a response | `TestLogs_FullCampaignFlowLeaksNoPII`, `TestConfig_APIKeyNeverAppearsInLogsOrResponses` | NFR-SEC-03, NFR-SEC-04 |
 
@@ -315,8 +318,9 @@ What the app leaves out on purpose, each with what a real system would do, is in
 SSO or four-eyes approval; mock providers only, with no delivery reports, İYS, DKIM or
 registered sender ID; one sending worker at a time, so scaling out needs a distributed
 limiter first, and a broker such as RabbitMQ or Kafka only later (the thresholds are
-assumptions); our own short link; no pause, resend or frequency cap; one tenant, a
-Turkish UI; and Turkish grammar caught at approval, not by a check. The same page
+assumptions); our own short link; no pause, resend or frequency cap; a scheduled send
+that can be cancelled but not moved, and that never expires by itself when late; one
+tenant, a Turkish UI; and Turkish grammar caught at approval, not by a check. The same page
 holds the notes on scale, İYS, the link shortener and idempotency at real providers,
 with their sources, and the code tour's findings that stay.
 
@@ -329,6 +333,7 @@ The commands run from the repository's root. The ports are those of [Run](#run)
 | A service is not healthy after `docker compose up` | `docker compose ps`, then `docker compose logs <service>` | Fix what the log says and run `docker compose up` again; every service waits for the ones it needs |
 | The status page (http://localhost:8080/durum) shows a red row | `make status` prints the same check as JSON | The row names the part: the database, the migrations, the seed or the worker; `docker compose logs <service>` says why |
 | The dashboard says "Durdu" (the worker's heartbeat is older than 15 s) | `docker compose ps worker`, `docker compose logs --tail 50 worker` | `docker compose restart worker`. Leases run out after 30 s and the deliveries are claimed again; the idempotency keys keep anything from going out twice |
+| The dashboard says "Gecikti": a scheduled send's time passed and nothing went | `docker compose ps worker`, `docker compose logs --tail 50 worker` | Nothing expires by itself (D-29): if late is too late, "Gönderimi iptal et" first; then `docker compose restart worker`, and the send starts at once |
 | The dashboard says "Bekliyor", with retries | `docker compose logs --tail 50 mock-provider`, and the worker's `scc_provider_requests_total` at http://127.0.0.1:8082/metrics | The provider is failing or slow; the worker keeps retrying for up to 5 attempts per message |
 | The dashboard says "Sırada" | The count of messages ahead | Nothing: other campaigns' messages go first |
 | A second worker was started (`docker compose run worker`, or on another host) | Its own log says "another worker holds the send lock; standing by": `docker compose ps -a` names it (`scc-worker-run-…`), and `docker logs <name>` shows the log; `docker compose logs worker` shows only the first | Nothing: it takes over when the first stops |
@@ -402,10 +407,10 @@ when an open requirement is missing from this list. The core (SPEC §6-§9) is d
 
 Of the CASE's four optional bonuses, the CI pipeline is done: it was made part of the
 core (DEL-07), and GitHub Actions runs six jobs on every pull request, `lint`, `test`,
-`security`, `image-scan`, `trace` and `readme-smoke`. The other three were not started,
+`security`, `image-scan`, `trace` and `readme-smoke`. Scheduled send (B-1) is done too
+([How the case is met](#how-the-case-is-met), D-29). The other two were not started,
 since PLAN §1 starts a bonus only after the core gate:
 
-- B-1 (CASE bonus, not started): scheduled send
 - B-2 (CASE bonus, not started): content in the user's language
 - B-3 (CASE bonus, not started): A/B variants
 
