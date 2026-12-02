@@ -13,8 +13,8 @@ runs in Docker.
 > backend's checks before approval opens. The eval compared the three Claude models on
 > 26 briefs and chose the models in D-09. Once approved, the messages go through the
 > queue to the mock provider, with its failures, and the send step is a live
-> dashboard. Of the CASE's bonuses the CI pipeline is done; "Not done" at the end lists
-> the other three, and one idea of the user's own.
+> dashboard. Of the CASE's bonuses the CI pipeline and the scheduled send are done;
+> "Not done" at the end lists the other two, and one idea of the user's own.
 
 - Requirements: [`docs/SPEC.md`](docs/SPEC.md) (the case brief is
   [`docs/CASE.md`](docs/CASE.md)); decisions: [`DECISIONS.md`](DECISIONS.md);
@@ -84,10 +84,11 @@ requirement IDs):
 ## Setup
 You need Docker (with compose v2), make and git. Running and testing the app needs
 nothing else on the host: every build and test runs in containers. CI runs every `sh`
-block below, in order, on a fresh checkout (`scripts/readme-commands`). Two blocks
-are not run there: `git clone`, because CI is already a checkout, and `make test`, which
+block below, in order, on a fresh checkout (`scripts/readme-commands`). Four blocks
+are not run there: `git clone`, because CI is already a checkout; `make test`, which
 the CI `test` job already runs on the same checkout, with its Go caches warm, so the
-README run leaves it to that job instead of running it twice (D-17).
+README run leaves it to that job instead of running it twice (D-17); and the two
+`make eval` blocks, which need a real API key and spend money.
 
 Two repo scripts run on the host instead, because they drive Docker or rewrite files in
 the repo: `scripts/readme-commands` needs bash and jq, and `scripts/scrub-sessions`
@@ -131,7 +132,8 @@ no message delivered twice. With no API key a demo LLM of keyword rules answers;
 
 http://localhost:8080/durum shows whether the UI reaches the api through nginx, whether
 the api reaches the database, whether the migrations are current, how many users the
-seed loaded, and which LLM provider is active. The same check from a terminal:
+seed loaded, whether the send service (the worker) runs, and which LLM provider is
+active. The same check from a terminal:
 
 ```sh
 make status
@@ -193,7 +195,7 @@ Every target runs in containers. `make help` lists them all.
 
 | Command | What it runs |
 |---|---|
-| `make verify` | Everything CI checks: `lint`, `typecheck`, `test`, `trace` and `smoke`. Run it before calling a change done. |
+| `make verify` | What CI checks, except the security scans (`make security`, and `scripts/scrub-sessions --check`) and the README run (`scripts/readme-commands`): `lint`, `typecheck`, `test`, `trace` and `smoke`. Run it before calling a change done. |
 | `make lint` | gofmt, go vet, golangci-lint (gosec, forbidigo), ESLint, Prettier, shellcheck |
 | `make typecheck` | vue-tsc over the app, its tests and the Playwright and Vite configs |
 | `make trace` | `scripts/trace-check`: every SPEC requirement is proven or listed in "Not done" |
@@ -311,13 +313,15 @@ on one worker ([details](docs/MEASUREMENTS.md)):
 |---|---|---|
 | Slice 5, 2026-12-01 (pull request #9) | 97.8 to 98.5 | 0 |
 | Slice 8, 2026-12-01, after the send lock, three runs | 97.5 to 97.8 | 0 |
+| After B-1, 2026-12-02, whose claim also reads the approval's send time, three runs | 97.4 to 98.1 | 0 |
 
 The limit, not the database, sets the speed. A send of 2,502 with the worker killed
 mid-send delivered every accepted message exactly once; the sample campaign of 532
 messages ended 7.7 to 10.2 s after approval on a clean clone.
 
 ## Security
-Secrets come only from the environment, with no default; logs show them as
+Secrets come only from the environment, with no default except the local database
+password, which production refuses (D-12); logs show them as
 `[redacted]`. CI runs gitleaks, the session scrub check, govulncheck, `npm audit` and
 Trivy, with image-scan exceptions only in `.trivyignore.yaml`, each with a reason and an
 expiry; Dependabot proposes weekly updates. The short link goes only to its stored
@@ -347,7 +351,7 @@ The commands run from the repository's root. The ports are those of [Run](#run)
 | A service is not healthy after `docker compose up` | `docker compose ps`, then `docker compose logs <service>` | Fix what the log says and run `docker compose up` again; every service waits for the ones it needs |
 | The status page (http://localhost:8080/durum) shows a red row | `make status` prints the same check as JSON | The row names the part: the database, the migrations, the seed or the worker; `docker compose logs <service>` says why |
 | The dashboard says "Durdu" (the worker's heartbeat is older than 15 s) | `docker compose ps worker`, `docker compose logs --tail 50 worker` | `docker compose restart worker`. Leases run out after 30 s and the deliveries are claimed again; the idempotency keys keep anything from going out twice |
-| The dashboard says "Gecikti": a scheduled send's time passed and nothing went | `docker compose ps worker`, `docker compose logs --tail 50 worker` | Nothing expires by itself (D-29): if late is too late, "Gönderimi iptal et" first; then `docker compose restart worker`, and the send starts at once |
+| The dashboard says "Gecikti": a scheduled send's time passed and nothing went | `docker compose ps worker`, `docker compose logs --tail 50 worker` | Nothing expires by itself (D-29). If late is too late, "Gönderimi iptal et" first, so the send does not go out when the worker is back. Then `docker compose restart worker`: a send that was not cancelled starts at once |
 | The dashboard says "Bekliyor", with retries | `docker compose logs --tail 50 mock-provider`, and the worker's `scc_provider_requests_total` at http://127.0.0.1:8082/metrics | The provider is failing or slow; the worker keeps retrying for up to 5 attempts per message |
 | The dashboard says "Sırada" | The count of messages ahead | Nothing: other campaigns' messages go first |
 | A second worker was started (`docker compose run worker`, or on another host) | Its own log says "another worker holds the send lock; standing by": `docker compose ps -a` names it (`scc-worker-run-…`), and `docker logs <name>` shows the log; `docker compose logs worker` shows only the first | Nothing: it takes over when the first stops |
@@ -384,8 +388,9 @@ foundation in slice 1, which no session ever loaded.
 
 Not in `.claude/`, so not in the table: Claude Code's advisor, a second model
 (Fable 5.2) that the working agent consulted before it committed to an approach and
-before it called work done, 46 times in 19 of the 20 sessions. It is set in the user's
-own settings, so a clone does not get it ([the sessions' note](ai-sessions/README.md#the-advisor)).
+before it called work done: 41 answers in 19 of the 20 sessions up to B-1. It is set
+in the user's own settings, so a clone does not get it
+([the sessions' note](ai-sessions/README.md#the-advisor)).
 
 The hooks run on the contributor's machine, so they need host tools that the app itself
 does not (NFR-OPS-03): bash, jq, Go (for gofmt) and `npm ci` in `web/` (for prettier).
@@ -429,8 +434,8 @@ when an open requirement is missing from this list. The core (SPEC §6-§9) is d
 Of the CASE's four optional bonuses, the CI pipeline is done: it was made part of the
 core (DEL-07), and GitHub Actions runs six jobs on every pull request, `lint`, `test`,
 `security`, `image-scan`, `trace` and `readme-smoke`. Scheduled send (B-1) is done too
-([How the case is met](#how-the-case-is-met), D-29). The other two were not started,
-since PLAN §1 starts a bonus only after the core gate:
+([How the case is met](#how-the-case-is-met), D-29). The other two were not started:
+PLAN §1 starts a bonus only after the core gate, and after it the user chose B-1:
 
 - B-2 (CASE bonus, not started): content in the user's language
 - B-3 (CASE bonus, not started): A/B variants

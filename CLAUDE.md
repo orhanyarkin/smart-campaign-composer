@@ -72,7 +72,8 @@ runs in Docker.
 ## Commands
 Everything runs in containers; `make help` lists the targets.
 - **Run `make verify` before saying a task is done.** It runs `lint`, `typecheck`,
-  `test`, `trace` and `smoke`, the same checks as CI.
+  `test`, `trace` and `smoke`: what CI checks, except the security scans (`make security`)
+  and the README run (`scripts/readme-commands`).
 - `docker compose up` starts the app (UI at http://localhost:8080); `make status` and
   `make e2e` check a running stack; `docker compose down` stops it.
 - `docker compose --profile devtools up -d` adds the developer tools (D-28): Swagger UI

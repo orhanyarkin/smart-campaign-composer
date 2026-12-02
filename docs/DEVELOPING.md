@@ -95,13 +95,23 @@ what it lists, and only fixed SQL fragments reach the database. A new field or
 operator is a change to D-02's whitelist and to FR-AUD-02 in SPEC, made in the same
 change as the code.
 
+An event field (one more kind in `user_events`, such as `product_view`) reuses the
+event operators and their SQL. A field on the user row, or a new operator, takes the
+longer path through steps 2 and 3.
+
 1. `segment/rule.go`: the `Field` (or `Op`) constant, in `Fields` (or `Ops`). An event
    field also goes in `IsEvent`.
 2. `segment/validate.go`: its entry in `whitelist`, with the parameters each operator
-   takes (`params`). An event field uses `eventOps`.
+   takes (`params`). An event field uses `eventOps`. A parameter of a new kind (not a
+   city, an age, a count or a day window) also needs its field in `Condition` and
+   `conditionKeys` (`rule.go`), its bounds in `validateParams`, its place in
+   `conditionShapes` (`schema.go`) and in the `Condition` schema of
+   `backend/api/openapi.yaml`.
 3. `segment/compile.go`: its SQL fragment in `fragments`, a constant with `?` for
-   every value. Never put a value into the text. An event field uses
-   `eventFragments`.
+   every value, and its bound values, in the fragment's order, in `arguments`. Never
+   put a value into the text. An event field uses `eventFragments`, and `arguments`
+   already binds it through `IsEvent`. Without a case there, a new pair compiles to
+   `ErrNotCompilable`.
 4. `segment/describe.go`: how the rule reads in plain Turkish (`events` for an event
    field, a `case` in the switch otherwise).
 5. `segment/catalog.go`: the label and description the screen shows when a brief asks
@@ -109,23 +119,32 @@ change as the code.
    the catalog from the api.
 6. The data: a new user column or event kind is a new migration in
    `store/migrate/sql/` (an event kind changes the `CHECK` on `user_events.kind` in
-   `0002`, so it needs a new file that alters it), and `seed/generate.go` fills it.
+   `0002`, so it needs a new file that alters it). `seed/generate.go` fills it, and a
+   user column also goes in the `User` struct and in the `CopyFrom` column list of
+   `seed/load.go`. The seed loads users only into an empty database, so a running
+   stack gets the new data after `docker compose down -v` (which deletes the local
+   data).
 7. The LLM: the field list in the system prompt (`llm/prompts/audience.go`) is written
-   by hand. The JSON schema (`segment/schema.go`) comes from the whitelist by itself.
-   Add the demo LLM's keywords (`llm/mock/demo.go`), so the app without a key finds
-   the field too.
+   by hand. The JSON schema (`segment/schema.go`) builds its shapes from the whitelist
+   by itself. Add the demo LLM's keywords (`llm/mock/demo.go`), so the app without a
+   key finds the field too.
 8. `backend/api/openapi.yaml`: the `field` and `op` enums of the rule.
-9. Tests: the cases of `TestDescribeRule_CoversEveryWhitelistedFieldOperatorPair` and
-   `TestSegmentRule_AcceptsEveryWhitelistedFieldOperatorPair`. The first fails until
-   the new pair has a description case. `TestCompileRule_UsesOnlyWhitelistedIdentifiers`,
-   the schema tests and the SQL guard (`store/sqlguard_test.go`) then check it as they
-   check every pair. Add a query test with the seed's data in `segment/query_test.go`.
+9. Tests. Three lists of every pair are kept by hand:
+   - the cases of `TestDescribeRule_CoversEveryWhitelistedFieldOperatorPair`, which
+     fails until the new pair has one;
+   - the cases of `TestSegmentRule_AcceptsEveryWhitelistedFieldOperatorPair`;
+   - `everyPair` in `segment/compile_test.go`, which feeds
+     `TestCompileRule_UsesOnlyWhitelistedIdentifiers` and the freeze and consent
+     tests. A new column or table name also goes in that file's `allowedWords`.
+
+   The schema tests derive their cases from the whitelist. Add a query test with the
+   seed's data in `segment/query_test.go`.
 10. The eval: briefs that use the field in `internal/eval/cases.json`. The
     prompt changed, so the eval's numbers in `eval/results/` are for the old prompt.
     `make eval` calls the real API and costs money, so the user runs it.
 
 ## Add an endpoint
-1. Register the route in `campaign/http.go` (`Register`, Go 1.22 patterns such as
+1. Register the route in `campaign/http.go` (`Register`, a method and a path such as
    `"POST /api/campaigns/{id}/approve"`), and write the handler. Errors go through
    `httpapi.WriteError` with a `code` and a Turkish `message`, which FR-UI-03's check
    reads for semicolons. When the screen must say more than the message, it words the
@@ -161,7 +180,8 @@ they run everything:
 - `PKG` is a package path from `backend/`, `FILE` a path from `web/` (vitest) or from
   the repository root (shell).
 - `TEST` is a regular expression for Go (`-run`) and Playwright (`-g`), a pattern for
-  vitest (`-t`), and a plain substring for the shell runner (`-k`). Avoid quotes in it.
+  vitest (`-t`), and a plain substring of the `test_` function's name for the shell
+  runner (`-k`). Avoid quotes in it.
 - `make test-go` starts the test Postgres first, and each test gets a database of its
   own. `make test-down` removes it.
 - `make test-web` rebuilds the `web-dev` image first, since the image holds a copy of
@@ -169,4 +189,5 @@ they run everything:
 - A new test carries `Covers:` with its requirement and a name that states it.
   [`CLAUDE.md`](../CLAUDE.md) has the conventions, and `make trace` checks them.
 
-Before calling a change done, `make verify` runs everything CI runs.
+Before calling a change done, run `make verify`: everything CI checks except the security
+scans (`make security`) and the run of the README's commands.

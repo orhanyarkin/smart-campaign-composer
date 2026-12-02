@@ -1,11 +1,13 @@
 # Session exports
 
 One Claude Code session per slice step, exported with `/export` as `NN-<name>.txt`. A
-letter after the number (`03b`, `05c`) continues the session before it, with two
-exceptions: `09b` is a read-only code tour (below), and `10b-dev-tools` is work of its
-own after slice 8, the API document and the developer tools (D-27, D-28). Every file is
-scrubbed with `scripts/scrub-sessions --fix`, then `--check`, before it is committed
-(DEL-06).
+letter after the number marks a session between the numbered ones. `03b`, `04b`, `05b`
+and `06b` continue the slice of the session before them. The others are work of their
+own: `05c-marketer-ux` and `07b-marketing-copy` are pull requests between slices,
+`09b` is a read-only code tour (below), `10b-dev-tools` the API document and the
+developer tools after slice 8 (D-27, D-28), and `11b-copy-and-docs` the copy and docs
+work after B-1. Every file is scrubbed with `scripts/scrub-sessions --fix`, then
+`--check`, before it is committed (DEL-06).
 
 ## A note from the author
 
@@ -79,8 +81,10 @@ answers with advice. The agent called it before it committed to an approach and 
 it called a piece of work done. It was Fable 5.2 throughout, set in the user's own
 Claude Code settings, not in this repository, so a clone does not get it. Each call
 shows in the exports as "Advising using Fable 5.2", and its answer as "Advisor has
-reviewed the conversation": 46 calls in 19 of the 20 sessions. `07-approval`'s export
-shows none. Most of it was rendered from the raw transcript by a script (below).
+reviewed the conversation". The 20 sessions up to `11-bonus-schedule` hold 41 such
+answers, in 19 of them. A few calls show their first line twice, or were interrupted,
+so the answers are counted, not the first lines. `07-approval`'s export shows none:
+most of that export was rendered from the raw transcript by a script (below).
 
 Its advice reaches the agent alone, and the export's next lines show what the agent
 did with it. Three examples:

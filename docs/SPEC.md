@@ -2160,7 +2160,7 @@ Added after S8 at the user's request (`ai-sessions/10b-dev-tools`).
   `scripts/test/compose_test.sh`
 
 **NFR-OPS-08 A clone works the same on Linux, macOS and Windows.**
-Added after B-1 at the user's request (`ai-sessions/12-copy-and-docs`): a clone made
+Added after B-1 at the user's request (`ai-sessions/11b-copy-and-docs`): a clone made
 with Git for Windows checked the shell scripts out with CRLF, which breaks `make test`.
 - Accept:
   - Every text file is checked out with LF line endings whatever the clone's

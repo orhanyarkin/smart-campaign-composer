@@ -9,7 +9,9 @@ Code give before delivery, answering its questions section by section
 and `DECISIONS.md`. Every mistake below cites the export line where it shows. Four
 read-only agents swept the exports for them, and each cited line was opened again
 before it went in here. The sweep followed keywords, reviewer reports and the user's
-turns, and read no export end to end, so the list is a sample, not a census.
+turns, and read no export end to end, so the list is a sample, not a census. One
+section came later: [What would be split next](#what-would-be-split-next), from the
+user's note after B-1.
 
 ## What held up
 The tour's list (`09b-code-tour.txt:1703`):
@@ -52,9 +54,9 @@ are, since the risk of touching them before delivery was larger than the gain
   (`09b-code-tour.txt:398`).
 
 ## What would be split next
-Not from the tour: the user's note after B-1 (2026-12-02, `12-copy-and-docs`) named the
-first two, and the user took Claude's suggestion to add the third. The three grew with
-each slice and each review round, and stayed large. Line counts on
+Not from the tour: the user's note after B-1 (2026-12-02, `11b-copy-and-docs`) named
+the first two, and the user took Claude's suggestion to add the third. The three grew
+with each slice and each review round, and stayed large. Line counts on
 2026-12-02, after this pull request's copy changes:
 - **`SendDashboard.vue`, 912 lines** (683 of them script). Most of the script turns the
   stats and the clock into what the page says: the phase, the time line, the progress

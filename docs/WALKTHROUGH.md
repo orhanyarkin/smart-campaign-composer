@@ -47,9 +47,10 @@ the attempt and the elapsed time against the 3-minute limit beside it in words, 
 messages carry one plain label, "Yapay zekâ ile hazırlandı". Once the copy has passed
 the checks, the SMS says how many messages it goes out as for the longest name ("En
 uzun isimle 2 SMS olarak gidecek."), and its "SMS ayrıntıları" holds the worst-case
-length against the limit (SMS 160, subject 80) and why: Turkish letters cost two units
-with the Turkish character table (155 in one part, 149 per part when split), and a
-character outside the table turns the SMS into Unicode (70 and 67). These numbers come
+length against the limit (SMS 160, subject 80) and why: with the Turkish character
+table, seven Turkish letters (ç, ğ, ı, ş, Ğ, İ, Ş) cost two units and ö, ü, Ö, Ü and Ç
+one (155 units in one part, 149 per part when split), and a character outside the
+table turns the SMS into Unicode (70 and 67). These numbers come
 from 3GPP TS 23.038 as Android's `GsmAlphabet.java` implements it, and Turkish networks
 turn that table on; the sources, checked 2026-11-29, are in SPEC §13 ("SMS encoding").
 The count is information: operators may bill differently (SPEC S-10). The backend
@@ -130,20 +131,22 @@ letters, digits and spaces), not `SENDER_NAME`, which signs the email (D-25).
 **The dashboard** (FR-OBS-01, D-26). Once approved, the "Gönderim" step is the
 "Gönderim panosu". It follows `GET /api/campaigns/{id}/events`, an event stream that
 sends the send's state on connect and each change within a second, and ends once the
-campaign completed. A table holds the counts, a column per channel: approved, sent (for
-SMS with the SMS that went out, each counted on the text sent), still to send (with the
-retries), outcome unknown, and not sent (each kind apart); below it the throughput over
-the last 10 s, how many 429 answers the provider's rate limit gave (each pauses the
-channel; answers to calls in flight together share one pause), and a pause that lasts.
-The status word says what the send waits for: "Durdu" with a banner when the worker's
-heartbeat (written every 5 s) is more than 15 s old; "Gönderiliyor" while messages go
-out; "Sırada" while other campaigns' messages go first, with their count; "Bekliyor",
-with the cause, when none went out for a minute. At the end one line per channel says
-the result ("SMS: onaylanan 246 kişiden 240 kişiye 251 SMS gönderildi, 6 kişiye
-gönderilmedi."). "Gönderildi" means the provider accepted the message; no delivery
-report says it reached the phone (§2.2 of the spec). The status page shows the
-heartbeat too. There is no frequency cap yet (S-04): a new campaign is a new send, so
-people who got an earlier campaign get the new one too.
+campaign completed or was cancelled. A table holds the counts, a column per channel:
+approved, sent (for SMS with the SMS that went out, each counted on the text sent),
+still to send (with the retries), outcome unknown, and not sent (each kind apart);
+below it the throughput over the last 10 s, how many 429 answers the provider's rate
+limit gave (each pauses the channel; answers to calls in flight together share one
+pause), and a pause that lasts. The status word says what the send waits for: "Durdu"
+with a banner when the worker's heartbeat (written every 5 s) is more than 15 s old;
+"Gönderiliyor" while messages go out; "Sırada" while other campaigns' messages go
+first, with their count; "Bekliyor", with the cause, when none went out for a minute.
+A scheduled send shows "Zamanlandı" until its time and "Gecikti" when the time passed
+and nothing went (above). The end is "Tamamlandı" or "İptal edildi". At the end one
+line per channel says the result ("SMS: onaylanan 246 kişiden 240 kişiye 251 SMS
+gönderildi, 6 kişiye gönderilmedi."). "Gönderildi" means the provider accepted the
+message; no delivery report says it reached the phone (§2.2 of the spec). The status
+page shows the heartbeat too. There is no frequency cap yet (S-04): a new campaign is a
+new send, so people who got an earlier campaign get the new one too.
 
 ## Demo mode
 **Demo mode.** With no API key the app uses a demo LLM. It reads the brief with keyword
@@ -173,7 +176,8 @@ proxy to Postgres on `5433`, also on 127.0.0.1 (README "Developer tools", D-28).
 process counts its HTTP requests
 (`scc_http_requests_total`); the api's `/metrics` adds the LLM calls
 (`scc_llm_attempts_total`, `scc_llm_request_duration_seconds`), and the worker's the send:
-`scc_deliveries_total` (each delivery's end), `scc_provider_requests_total` and
-`scc_provider_request_duration_seconds` (each provider call and what its answer meant),
+`scc_deliveries_total` (each delivery the worker ends: a cancel is the api's, and not
+counted), `scc_provider_requests_total` and `scc_provider_request_duration_seconds`
+(each provider call and what its answer meant),
 `scc_queue_depth` and `scc_channel_paused` (FR-OBS-02). Labels come from fixed sets
 (channel, state, answer class, route pattern), never a campaign, a user or a path.
