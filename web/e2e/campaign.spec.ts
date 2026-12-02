@@ -301,17 +301,17 @@ test('a scheduled campaign shows its start time and can be cancelled', async ({ 
   await page.getByRole('button', { name: 'Onaya geç' }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Onay')
 
-  // "Hemen" is the default; a later time is a date and time in Türkiye time.
-  await expect(page.getByRole('button', { name: 'Hemen' })).toHaveAttribute('aria-pressed', 'true')
-  await page.getByRole('button', { name: 'İleri bir tarihte' }).click()
+  // "Hemen" is the default. A later time is a date and time in Türkiye time.
+  await expect(page.getByRole('radio', { name: 'Hemen' })).toBeChecked()
+  await page.getByRole('radio', { name: 'İleri bir tarihte' }).check()
   const when = page.getByLabel('Gönderim zamanı')
   const picked = await when.inputValue()
   expect(picked).toMatch(/^\d{4}-\d{2}-\d{2}T10:00$/)
   await expect(
-    page.getByText('Türkiye saati. En erken 5 dakika, en geç 7 gün sonrası.'),
+    page.getByText('Türkiye saati ile en az 5 dakika, en çok 7 gün sonrası seçilebilir.'),
   ).toBeVisible()
   await expect(
-    page.getByText(/itibarıyla başlar \(Türkiye saati\)\. Kitle şimdi, onay anında belirlenir/),
+    page.getByText(/10:00'da \(Türkiye saati\) başlar\. .* Kitle şimdi belirlenir/),
   ).toBeVisible()
   await page.getByRole('button', { name: 'Onayla', exact: true }).click()
 
@@ -321,7 +321,7 @@ test('a scheduled campaign shows its start time and can be cancelled', async ({ 
   await expect(status).toContainText(/(gün|saat).* sonra/)
   await expect(
     page.getByText(
-      /gönderilmek üzere onaylandı; gönderim .* 10:00 itibarıyla başlayacak \(Türkiye saati\)\./,
+      /gönderilmek üzere onaylandı\. Gönderim .* 10:00'da \(Türkiye saati\) başlayacak\./,
     ),
   ).toBeVisible()
   const id = new URL(page.url()).pathname.split('/').pop()
@@ -338,7 +338,7 @@ test('a scheduled campaign shows its start time and can be cancelled', async ({ 
   await page.getByRole('button', { name: 'Gönderimi iptal et' }).click()
   await expect(status).toContainText('İptal edildi')
   await expect(
-    page.getByText('Gönderim başlamadan iptal edildi; hiçbir mesaj gönderilmedi.'),
+    page.getByText('Gönderim başlamadan iptal edildi. Hiçbir mesaj gönderilmedi.'),
   ).toBeVisible()
   await expect(page.getByRole('button', { name: 'Gönderimi iptal et' })).toHaveCount(0)
 

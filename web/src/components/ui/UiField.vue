@@ -98,6 +98,11 @@ const describedBy = computed(
   transition: border-color var(--dur-fast) var(--ease-out);
 }
 
+/* A date and time needs no more than this; its error and hint keep the full width. */
+.ui-field-control[type='datetime-local'] {
+  max-width: var(--datetime-width);
+}
+
 .ui-field-control--multiline {
   resize: vertical;
 }

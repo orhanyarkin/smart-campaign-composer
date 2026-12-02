@@ -30,7 +30,7 @@
 // expires by itself. Until the worker takes the first message, "Gönderimi iptal et"
 // cancels it, after a question that says what a cancel means. A cancelled send says
 // that nothing was sent.
-import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vue'
 import {
   ApiError,
   cancelSend,
@@ -42,7 +42,7 @@ import {
 } from '../api/campaigns'
 import { formatElapsed, formatLasting } from '../composables/useElapsed'
 import { pieces } from '../composables/pieces'
-import { formatAhead, formatSendAt, zoneName } from '../composables/useSchedule'
+import { formatAhead, formatWallAt, wallTime, zoneName } from '../composables/useSchedule'
 import { useSendStream } from '../composables/useSendStream'
 import UiBanner from './ui/UiBanner.vue'
 import UiButton from './ui/UiButton.vue'
@@ -242,9 +242,6 @@ const time = computed(() => {
   if (phase.value === 'scheduled' && s.send_at) {
     return `${formatAhead(secondsUntil(s.send_at))} sonra`
   }
-  if (phase.value === 'late' && s.send_at) {
-    return `${formatAhead(secondsSince(s.send_at))} gecikti`
-  }
   if (phase.value === 'stopped' && s.worker.last_beat_at) {
     // How long the worker has been silent; the banner says what that means.
     return formatLasting(secondsSince(s.worker.last_beat_at))
@@ -256,7 +253,7 @@ const time = computed(() => {
     // A scheduled send counts from its time, not from the approval days before.
     return secondsSince(s.send_at) < 5
       ? 'az önce'
-      : `gönderim zamanından bu yana ${formatElapsed(secondsSince(s.send_at))}`
+      : `gönderim zamanından bu yana ${formatAhead(secondsSince(s.send_at))}`
   }
   return secondsSince(s.approved_at) < 5
     ? 'az önce'
@@ -273,17 +270,18 @@ const waitingLines = computed(() => {
   if (!s?.send_at) {
     return []
   }
-  const when = formatSendAt(s.send_at, s.zone)
+  // "3 Aralık Perşembe 09:30'da", in short sentences (the user's rule: no semicolon).
+  const when = formatWallAt(wallTime(Date.parse(s.send_at), s.zone))
   const zone = zoneName(s.zone)
   if (phase.value === 'scheduled') {
     return [
-      `${approvedPeople.value} gönderilmek üzere onaylandı; gönderim ${when} itibarıyla başlayacak (${zone}).`,
-      'Kitle onay anında belirlendi; o zamana kadar yalnızca izni geri alanlar çıkarılır.',
+      `${approvedPeople.value} gönderilmek üzere onaylandı. Gönderim ${when} (${zone}) başlayacak.`,
+      'Kitle onay anında belirlendi. O zamana kadar yalnızca izni geri alanlar çıkarılır.',
     ]
   }
   if (phase.value === 'late') {
     return [
-      `${approvedPeople.value} gönderilmek üzere onaylandı; gönderimin başlama zamanı geçti (${when}, ${zone}), ama gönderim servisi çalışmadığı için henüz hiçbir şey gönderilmedi.`,
+      `${approvedPeople.value} gönderilmek üzere onaylandı. Gönderim ${when} (${zone}) başlayacaktı, ama gönderim servisinden haber alınamadığı için henüz hiçbir şey gönderilmedi.`,
       'Geç gitmesini istemiyorsanız gönderimi iptal edin.',
     ]
   }
@@ -374,11 +372,17 @@ const waitReason = computed(() => {
 })
 
 /** The banner of a worker that stopped (A-23), with the one thing to do (round 1's U3). */
-const stoppedTitle = computed(() =>
-  stats.value?.worker.last_beat_at
-    ? 'Gönderim servisinden haber alınamıyor.'
-    : 'Gönderim servisi çalışmıyor.',
-)
+const stoppedTitle = computed(() => {
+  const at = stats.value?.worker.last_beat_at
+  if (!at) {
+    return 'Gönderim servisi çalışmıyor.'
+  }
+  // A send that has not started shows its own time beside the word, so the silence,
+  // which "two minutes" counts from, goes in the title (the ux-reviewer's U6, B-1).
+  return waitsToStart.value
+    ? `Gönderim servisinden ${formatLasting(secondsSince(at))} haber alınamıyor.`
+    : 'Gönderim servisinden haber alınamıyor.'
+})
 
 /**
  * How long a silence may last before the banner asks outright for the technical team: a
@@ -394,10 +398,10 @@ const ASK_AFTER_SECONDS = 120
  */
 const stoppedText = computed(() => {
   if (phase.value === 'scheduled') {
-    return 'Gönderim zamanına kadar düzelmezse gönderim gecikir; servis yeniden çalışınca başlar ve bu pano kendiliğinden güncellenir.'
+    return 'Gönderim zamanına kadar düzelmezse gönderim gecikir. Servis yeniden çalışınca gönderim başlar ve bu pano kendiliğinden güncellenir.'
   }
   return waitsToStart.value
-    ? 'Sırada bekleyen mesajlar kaybolmaz; servis yeniden çalışınca gönderim başlar ve bu pano kendiliğinden güncellenir.'
+    ? 'Sırada bekleyen mesajlar kaybolmaz. Servis yeniden çalışınca gönderim başlar ve bu pano kendiliğinden güncellenir.'
     : 'Sırada bekleyen mesajlar kaybolmaz; servis yeniden çalışınca gönderim kaldığı yerden sürer ve bu pano kendiliğinden güncellenir.'
 })
 
@@ -406,6 +410,23 @@ const stoppedText = computed(() => {
 const confirming = shallowRef(false)
 const cancelling = shallowRef(false)
 const cancelError = shallowRef<{ tone: 'info' | 'danger'; text: string } | null>(null)
+/**
+ * The server said the send started meanwhile: the cancel is gone at once, before the
+ * stream brings the sending state, so the screen never offers what it just refused (U2).
+ */
+const startedMeanwhile = shallowRef(false)
+/** The cancel can be offered: the send waits to start, and the server did not say otherwise. */
+const cancellable = computed(() => waitsToStart.value && !startedMeanwhile.value)
+const keepButton = useTemplateRef<InstanceType<typeof UiButton>>('keep')
+
+/** Opens the question, and takes the focus to its safe answer, in view on a phone too. */
+async function askCancel() {
+  confirming.value = true
+  await nextTick()
+  const el = keepButton.value?.$el as HTMLElement | undefined
+  el?.scrollIntoView?.({ block: 'nearest' })
+  el?.focus()
+}
 
 async function doCancel() {
   cancelling.value = true
@@ -418,9 +439,10 @@ async function doCancel() {
     cancelling.value = false
     confirming.value = false
     if (e instanceof ApiError && e.code === 'send_started') {
+      startedMeanwhile.value = true
       cancelError.value = {
         tone: 'info',
-        text: 'Gönderim bu sırada başladı; artık iptal edilemez.',
+        text: 'Gönderim bu sırada başladığı için iptal edilemedi.',
       }
     } else {
       cancelError.value = {
@@ -734,7 +756,7 @@ onBeforeUnmount(() => clearTimeout(announceTimer))
         <!-- Cancelled before the start (B-1): the result, then what it means. -->
         <template v-else-if="phase === 'cancelled'">
           <p class="t-lead send-board-line">
-            Gönderim başlamadan iptal edildi; hiçbir mesaj gönderilmedi.
+            Gönderim başlamadan iptal edildi. Hiçbir mesaj gönderilmedi.
           </p>
           <p class="t-body send-board-line">Bu kampanya yeniden onaylanamaz.</p>
         </template>
@@ -761,30 +783,38 @@ onBeforeUnmount(() => clearTimeout(announceTimer))
             >
           </p>
         </template>
-        <p v-if="!unreachable && phase !== 'cancelled'" class="t-sm t-muted send-board-line">
+        <!-- What "Gönderildi" means, once something can have been sent: before the start
+             it would stand between the late send's instruction and its button (U7). -->
+        <p
+          v-if="!unreachable && phase !== 'cancelled' && !waitsToStart"
+          class="t-sm t-muted send-board-line"
+        >
           {{ note }}
         </p>
       </div>
 
       <!-- A send the worker has not started can be cancelled (B-1): the question and what
            a cancel means come before the buttons that answer it. -->
-      <div v-if="waitsToStart && !unreachable" class="send-board-cancel">
+      <div v-if="cancellable && !unreachable" class="send-board-cancel">
         <template v-if="confirming">
           <UiBanner tone="warning" title="Gönderim iptal edilsin mi?">
             <p>
-              İptal ederseniz hiçbir mesaj gönderilmez ve bu kampanya yeniden onaylanamaz; göndermek
-              isterseniz yeni bir kampanya başlatmanız gerekir.
+              İptal ederseniz hiçbir mesaj gönderilmez ve bu kampanya yeniden onaylanamaz. Göndermek
+              isterseniz yeni bir kampanya başlatıp brief'i yeniden yazmanız ve mesajları yeniden
+              üretmeniz gerekir.
             </p>
           </UiBanner>
           <div class="send-board-cancel-actions">
             <UiButton variant="primary" :disabled="cancelling" @click="doCancel">{{
               cancelling ? 'İptal ediliyor…' : 'Gönderimi iptal et'
             }}</UiButton>
-            <UiButton :disabled="cancelling" @click="confirming = false">Vazgeç</UiButton>
+            <UiButton ref="keep" :disabled="cancelling" @click="confirming = false"
+              >Vazgeç</UiButton
+            >
           </div>
         </template>
         <p v-else>
-          <UiButton @click="confirming = true">Gönderimi iptal et</UiButton>
+          <UiButton @click="askCancel">Gönderimi iptal et</UiButton>
         </p>
       </div>
       <UiBanner v-if="cancelError" :tone="cancelError.tone" :title="cancelError.text" />

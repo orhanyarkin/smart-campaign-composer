@@ -93,6 +93,15 @@ function checkbox(wrapper: VueWrapper, label: string) {
   return row.get('input').element as HTMLInputElement
 }
 
+/** The radio of a choice, by its label: its input, to read or check. */
+function radio(wrapper: VueWrapper, label: string) {
+  const row = wrapper.findAll('label.ui-radio').find((l) => l.text() === label)
+  if (!row) {
+    throw new Error(`no radio "${label}"`)
+  }
+  return row.get<HTMLInputElement>('input')
+}
+
 afterEach(() => {
   mounted?.unmount()
   mounted = undefined
@@ -393,8 +402,8 @@ it('ApprovalPanel approves for now by default, as before', async () => {
     return approvedAnswer(null)
   })
   const wrapper = await render([])
-  expect(button(wrapper, 'Hemen').attributes('aria-pressed')).toBe('true')
-  expect(button(wrapper, 'İleri bir tarihte').attributes('aria-pressed')).toBe('false')
+  expect(radio(wrapper, 'Hemen').element.checked).toBe(true)
+  expect(radio(wrapper, 'İleri bir tarihte').element.checked).toBe(false)
   expect(sendAtField(wrapper).exists()).toBe(false)
   // The sentence and the request are the ones the approval always had.
   expect(wrapper.text()).toContain(
@@ -417,19 +426,26 @@ it('ApprovalPanel sends the chosen date and time as typed, in Türkiye time', as
       return approvedAnswer('2026-12-03T09:30:00+03:00')
     })
     const wrapper = await render([])
-    await button(wrapper, 'İleri bir tarihte').trigger('click')
+    await radio(wrapper, 'İleri bir tarihte').setValue()
     const field = sendAtField(wrapper)
     // A time comes suggested, the next day at 10:00, with the window as its bounds.
     expect((field.element as HTMLInputElement).value).toBe('2026-12-01T10:00')
     expect(field.attributes('min')).toBe('2026-11-30T14:10')
     expect(field.attributes('max')).toBe('2026-12-07T14:05')
-    expect(wrapper.text()).toContain('Türkiye saati. En erken 5 dakika, en geç 7 gün sonrası.')
+    expect(wrapper.text()).toContain(
+      'Türkiye saati ile en az 5 dakika, en çok 7 gün sonrası seçilebilir.',
+    )
     expect(wrapper.text()).not.toContain('Europe/Istanbul')
 
     await field.setValue('2026-12-03T09:30')
+    // The time leads, and the sentence says that neither it nor a cancel can be undone.
     expect(wrapper.text()).toContain(
-      'gönderilmek üzere sıraya alınır ve gönderim 3 Aralık Perşembe 09:30 itibarıyla başlar (Türkiye saati). Kitle şimdi, onay anında belirlenir; o zamana kadar yalnızca izni geri alanlar çıkarılır. Sonra brief, kitle ve mesajlar değiştirilemez; gönderim başlayana kadar iptal edilebilir.',
+      "Onaylarsanız gönderim 3 Aralık Perşembe 09:30'da (Türkiye saati) başlar. 312 kişiye SMS (en uzun isimle kişi başı 1, yaklaşık 312 SMS) ve 280 kişiye birer e-posta gider. Kitle şimdi belirlenir ve o zamana kadar yalnızca izni geri alanlar çıkarılır. Onaydan sonra gönderim zamanı da dahil hiçbir şey değiştirilemez. Gönderim başlayana kadar iptal edebilirsiniz, ama iptal geri alınamaz.",
     )
+    // The moment stays on one line, and so does "e-posta" (U3, U12).
+    const kept = wrapper.findAll('.approval-keep').map((s) => s.text())
+    expect(kept).toContain("3 Aralık Perşembe 09:30'da")
+    expect(kept).toContain('e-posta')
     await button(wrapper, 'Onayla').trigger('click')
     await flushPromises()
     expect(bodies[0]).toMatchObject({ content_hash: 'h1', send_at: '2026-12-03T09:30' })
@@ -444,7 +460,7 @@ it("ApprovalPanel shows the server's refusal of the chosen time", async () => {
     calls++
     return json(422, {
       code: 'send_at_too_soon',
-      message: 'Gönderim zamanı en erken 5 dakika sonrası olabilir; hiçbir şey onaylanmadı.',
+      message: 'Gönderim zamanı en erken 5 dakika sonrası olabilir. Hiçbir şey onaylanmadı.',
       details: {
         earliest: '2026-11-30T14:26:00+03:00',
         latest: '2026-12-07T14:21:00+03:00',
@@ -453,19 +469,22 @@ it("ApprovalPanel shows the server's refusal of the chosen time", async () => {
     })
   })
   const wrapper = await render([])
-  await button(wrapper, 'İleri bir tarihte').trigger('click')
+  await radio(wrapper, 'İleri bir tarihte').setValue()
   const onayla = () => button(wrapper, 'Onayla')
 
-  // A past time, or one too far ahead, is said under the field before any request.
-  await sendAtField(wrapper).setValue('2026-11-30T13:00')
+  // A past time, one too close, or one too far ahead, is said under the field before
+  // any request, each as what it is.
+  await sendAtField(wrapper).setValue('2026-11-30T14:08')
   expect(wrapper.text()).toContain(
-    'Bu zaman geçti ya da 5 dakikadan yakın. En erken 30 Kasım Pazartesi 14:10 seçilebilir.',
+    'Bu zamana 5 dakikadan az kaldı. En erken 30 Kasım Pazartesi 14:10 seçilebilir.',
   )
+  await sendAtField(wrapper).setValue('2026-11-30T13:00')
+  expect(wrapper.text()).toContain('Bu zaman geçti. En erken 30 Kasım Pazartesi 14:10 seçilebilir.')
   expect(sendAtField(wrapper).attributes('aria-invalid')).toBe('true')
   expect(onayla().attributes('disabled')).toBeDefined()
   expect(wrapper.text()).toContain('Önce gönderim zamanını düzeltin.')
   await sendAtField(wrapper).setValue('2026-12-09T10:00')
-  expect(wrapper.text()).toContain('En geç 7 Aralık Pazartesi 14:05 seçilebilir;')
+  expect(wrapper.text()).toContain('En geç 7 Aralık Pazartesi 14:05 seçilebilir. Kitle onay anında')
   expect(calls).toBe(0)
 
   // The time passed while the step was open: the server refuses it, the field says
@@ -474,13 +493,14 @@ it("ApprovalPanel shows the server's refusal of the chosen time", async () => {
   await onayla().trigger('click')
   await flushPromises()
   expect(calls).toBe(1)
+  // The earliest time it names is later than the refused one (U1).
   expect(wrapper.text()).toContain(
-    'Bu zaman geçti ya da 5 dakikadan yakın; hiçbir şey onaylanmadı. En erken 30 Kasım Pazartesi 14:26 seçilebilir.',
+    'Bu zamana 5 dakikadan az kaldı. Hiçbir şey onaylanmadı. En erken 30 Kasım Pazartesi 14:26 seçilebilir.',
   )
   expect(onayla().attributes('disabled')).toBeDefined()
   expect(wrapper.emitted('approved')).toBeUndefined()
   // A new time clears it.
   await sendAtField(wrapper).setValue('2026-11-30T15:00')
-  expect(wrapper.text()).not.toContain('hiçbir şey onaylanmadı. En erken')
+  expect(wrapper.text()).not.toContain('Hiçbir şey onaylanmadı. En erken')
   expect(onayla().attributes('disabled')).toBeUndefined()
 })

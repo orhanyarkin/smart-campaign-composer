@@ -208,7 +208,7 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpapi.WriteError(w, http.StatusUnprocessableEntity, "channels_required", "En az bir kanal seçin.", nil)
 	case errors.Is(err, errBadApproveRequest):
 		httpapi.WriteError(w, http.StatusBadRequest, "invalid_body",
-			"İstek gövdesi content_hash, channels ve seçili her kanal için preview_counts taşımalı; "+
+			"İstek gövdesi content_hash, channels ve seçili her kanal için preview_counts taşımalı. "+
 				"send_at verilirse YYYY-AA-GGTSS:DD biçiminde bir saat olmalı.", nil)
 	case errors.Is(err, ErrNotFound):
 		httpapi.WriteError(w, http.StatusNotFound, "not_found", "Kampanya bulunamadı.", nil)
@@ -262,15 +262,15 @@ var conflictMessages = map[string]string{
 	codeAudienceBlocked:  "Kitle, uygulamanın hedefleyemediği ölçütler içeriyor. Önce brief'i düzenleyin.",
 	codeContentRequired:  "Önce mesajları üretin.",
 	// The cancel of a scheduled send, and an approval after it (B-1).
-	codeSendStarted:       "Gönderim başladı; artık iptal edilemez.",
+	codeSendStarted:       "Gönderim başladığı için artık iptal edilemez.",
 	codeNotScheduled:      "Bu kampanyanın başlamayı bekleyen zamanlanmış bir gönderimi yok.",
-	codeCampaignCancelled: "Bu kampanyanın gönderimi iptal edildi; yeniden onaylanamaz.",
+	codeCampaignCancelled: "Bu kampanyanın gönderimi iptal edildi. Kampanya yeniden onaylanamaz.",
 }
 
 // sendAtMessages say why a send time was refused (B-1, D-29).
 var sendAtMessages = map[string]string{
-	codeSendAtTooSoon: "Gönderim zamanı en erken 5 dakika sonrası olabilir; hiçbir şey onaylanmadı.",
-	codeSendAtTooLate: "Gönderim zamanı en geç 7 gün sonrası olabilir; hiçbir şey onaylanmadı.",
+	codeSendAtTooSoon: "Gönderim zamanı en erken 5 dakika sonrası olabilir. Hiçbir şey onaylanmadı.",
+	codeSendAtTooLate: "Gönderim zamanı en geç 7 gün sonrası olabilir. Hiçbir şey onaylanmadı.",
 }
 
 // withLimits fills the fields of a campaign that come from the configuration.

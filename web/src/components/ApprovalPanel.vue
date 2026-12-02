@@ -43,9 +43,11 @@ import { LIMITS, smsCost } from '../composables/useLimits'
 import { pieces } from '../composables/pieces'
 import {
   formatWall,
+  formatWallAt,
   sendWindow,
   suggestedTime,
   zoneName,
+  wallTime,
   type WallTime,
 } from '../composables/useSchedule'
 import ApprovalSummary from './ApprovalSummary.vue'
@@ -56,7 +58,7 @@ import UiBanner from './ui/UiBanner.vue'
 import UiButton from './ui/UiButton.vue'
 import UiField from './ui/UiField.vue'
 import UiSection from './ui/UiSection.vue'
-import UiSegmented from './ui/UiSegmented.vue'
+import UiRadioGroup from './ui/UiRadioGroup.vue'
 import UiSkeleton from './ui/UiSkeleton.vue'
 
 const { campaign } = defineProps<{ campaign: Campaign }>()
@@ -193,18 +195,26 @@ const sendAtError = computed(() => {
     return 'Tarih ve saat seçin.'
   }
   if (sendAt.value < earliest) {
-    return `Bu zaman geçti ya da 5 dakikadan yakın. En erken ${formatWall(earliest)} seçilebilir.`
+    return `${tooSoon(sendAt.value)} En erken ${formatWall(earliest)} seçilebilir.`
   }
   if (sendAt.value > latest) {
-    return `En geç ${formatWall(latest)} seçilebilir; kitle onay anında belirlendiği için 7 günden ileri bir zaman seçilemez.`
+    return `En geç ${formatWall(latest)} seçilebilir. Kitle onay anında belirlendiği için 7 günden ileri bir zaman seçilemez.`
   }
   return ''
 })
+
+/** Which of the two a time before the earliest is: already past, or too close (U4). */
+function tooSoon(wall: WallTime): string {
+  return wall <= wallTime(clock.value + skew, zone.value)
+    ? 'Bu zaman geçti.'
+    : 'Bu zamana 5 dakikadan az kaldı.'
+}
+
 /** A sentence's first letter in capitals, the Turkish way. */
 const capital = (s: string) => `${s.charAt(0).toLocaleUpperCase('tr')}${s.slice(1)}`
 
 const sendAtHint = computed(
-  () => `${capital(zoneName(zone.value))}. En erken 5 dakika, en geç 7 gün sonrası.`,
+  () => `${capital(zoneName(zone.value))} ile en az 5 dakika, en çok 7 gün sonrası seçilebilir.`,
 )
 
 /** The approval counted again: its counts replace the ones on screen, which stay beside. */
@@ -236,18 +246,19 @@ function tooLong(details: Record<string, unknown>): { channel: Channel; notice: 
   }
 }
 
-/** Why the server refused the time, with the bound it missed, as of the approval. */
-function refusedTime(code: string, details: Record<string, unknown>): string {
+/**
+ * Why the server refused the time, with the bound it missed as of the approval: which
+ * is later than the refused time, since that is why it was refused (U1).
+ */
+function refusedTime(code: string, refused: WallTime, details: Record<string, unknown>): string {
   const bound = code === 'send_at_too_soon' ? details.earliest : details.latest
   const at = typeof bound === 'string' ? formatWall(wallOf(bound)) : ''
   if (code === 'send_at_too_soon') {
-    return at
-      ? `Bu zaman geçti ya da 5 dakikadan yakın; ${nothing.toLocaleLowerCase('tr')} En erken ${at} seçilebilir.`
-      : `Bu zaman geçti ya da 5 dakikadan yakın; ${nothing.toLocaleLowerCase('tr')}`
+    const why = `${tooSoon(refused)} ${nothing}`
+    return at ? `${why} En erken ${at} seçilebilir.` : why
   }
-  return at
-    ? `Bu zaman 7 günden ileride; ${nothing.toLocaleLowerCase('tr')} En geç ${at} seçilebilir.`
-    : `Bu zaman 7 günden ileride; ${nothing.toLocaleLowerCase('tr')}`
+  const why = `Bu zaman 7 günden ileride. ${nothing}`
+  return at ? `${why} En geç ${at} seçilebilir.` : why
 }
 
 /** The wall time of an RFC 3339 time the server gave in the display zone. */
@@ -318,7 +329,7 @@ async function doApprove() {
       case 'send_at_too_soon':
       case 'send_at_too_late':
         // The time passed while the step was open: the field says which times it takes.
-        sendAtRefused.value = refusedTime(e.code, d)
+        sendAtRefused.value = refusedTime(e.code, sendAt.value, d)
         break
       case 'campaign_approved':
       case 'campaign_cancelled':
@@ -371,9 +382,10 @@ const outcome = computed(() => {
       : `${number.format(counts.value.email ?? 0)} kişiye birer e-posta`,
   )
   if (when.value === 'later') {
-    // The time and what waiting means for the audience (D-07, D-29): it is frozen now,
-    // and only those who revoke consent drop out by the send.
-    return `Onaylarsanız ${parts.join(' ve ')} gönderilmek üzere sıraya alınır ve gönderim ${formatWall(sendAt.value)} itibarıyla başlar (${zoneName(zone.value)}). Kitle şimdi, onay anında belirlenir; o zamana kadar yalnızca izni geri alanlar çıkarılır. Sonra brief, kitle ve mesajlar değiştirilemez; gönderim başlayana kadar iptal edilebilir.`
+    // The time leads, since it is part of what is approved; then what waiting means for
+    // the audience (D-07, D-29), and that neither the time nor a cancel can be undone
+    // (the ux-reviewer's U3). Short sentences, no semicolon (the user's rule).
+    return `Onaylarsanız gönderim ${formatWallAt(sendAt.value)} (${zoneName(zone.value)}) başlar. ${capital(parts.join(' ve '))} gider. Kitle şimdi belirlenir ve o zamana kadar yalnızca izni geri alanlar çıkarılır. Onaydan sonra gönderim zamanı da dahil hiçbir şey değiştirilemez. Gönderim başlayana kadar iptal edebilirsiniz, ama iptal geri alınamaz.`
   }
   return `Onaylarsanız ${parts.join(' ve ')} gönderilmek üzere sıraya alınır. Sonra brief, kitle ve mesajlar değiştirilemez.`
 })
@@ -488,7 +500,12 @@ const approvedChannels = computed(() => approval.value?.channels ?? [])
       <!-- When the send starts (B-1): "Hemen" leaves the approval as it always was. -->
       <UiSection title="Ne zaman gönderilsin?">
         <div class="approval-when">
-          <UiSegmented v-model="when" label="Ne zaman gönderilsin?" :options="WHEN_OPTIONS" />
+          <UiRadioGroup
+            v-model="when"
+            legend="Ne zaman gönderilsin?"
+            hide-legend
+            :options="WHEN_OPTIONS"
+          />
           <div v-if="when === 'later'" class="approval-when-field">
             <UiField
               v-model="sendAt"
@@ -546,7 +563,8 @@ const approvedChannels = computed(() => approval.value?.channels ?? [])
   max-width: var(--measure);
 }
 
-/* The choice and its field are one group; the field is as wide as a date and time. */
+/* The choice and its field are one group; the field's error and hint take the
+   column's measure, its control only the width of a date and time (U4). */
 .approval-when {
   display: grid;
   gap: var(--space-6);
@@ -554,7 +572,8 @@ const approvedChannels = computed(() => approval.value?.channels ?? [])
 }
 
 .approval-when-field {
-  width: min(100%, var(--datetime-width));
+  width: 100%;
+  max-width: var(--measure);
 }
 
 .approval-actions-block {

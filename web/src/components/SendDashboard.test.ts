@@ -817,24 +817,27 @@ it('SendDashboard shows when a scheduled send starts, in Türkiye time', async (
     expect(statusWord(wrapper)).toBe('Zamanlandı')
     expect(wrapper.text()).toContain('1 gün 22 saat sonra')
     expect(wrapper.text()).toContain(
-      'SMS 246 kişiye, e-posta 286 kişiye gönderilmek üzere onaylandı; gönderim 3 Aralık Perşembe 09:30 itibarıyla başlayacak (Türkiye saati).',
+      "SMS 246 kişiye, e-posta 286 kişiye gönderilmek üzere onaylandı. Gönderim 3 Aralık Perşembe 09:30'da (Türkiye saati) başlayacak.",
     )
     // The audience was frozen at the approval (D-07, D-29).
     expect(wrapper.text()).toContain(
-      'Kitle onay anında belirlendi; o zamana kadar yalnızca izni geri alanlar çıkarılır.',
+      'Kitle onay anında belirlendi. O zamana kadar yalnızca izni geri alanlar çıkarılır.',
     )
     expect(button(wrapper, 'Gönderimi iptal et').exists()).toBe(true)
     expect(wrapper.find('.ui-banner').exists()).toBe(false)
     // Nothing waits in the queue yet: no zone id, no "Sırada".
     expect(wrapper.text()).not.toContain('Europe/Istanbul')
     expect(wrapper.text()).not.toContain('Sırada')
+    // What "Gönderildi" means waits until something can be sent (U7).
+    expect(wrapper.text()).not.toContain('sağlayıcının mesajı kabul ettiği')
 
-    // The worker stops before the time: the send will be late unless it is back.
+    // The worker stops before the time: the send will be late unless it is back, and the
+    // banner says how long it has been silent (U6).
     await send(waiting('2026-12-03T09:30:00+03:00', stale))
     expect(statusWord(wrapper)).toBe('Zamanlandı')
-    expect(wrapper.get('.ui-banner').text()).toContain(
-      'Gönderim zamanına kadar düzelmezse gönderim gecikir',
-    )
+    const banner = wrapper.get('.ui-banner').text()
+    expect(banner).toContain('Gönderim servisinden 1 saattir haber alınamıyor.')
+    expect(banner).toContain('Gönderim zamanına kadar düzelmezse gönderim gecikir.')
   })
 })
 
@@ -843,12 +846,12 @@ it('SendDashboard says plainly that a scheduled send is late and why', async () 
   const wrapper = render()
   await send(waiting('2026-12-01T10:30:00+03:00', stale))
   expect(statusWord(wrapper)).toBe('Gecikti')
-  expect(wrapper.text()).toContain('28 dk gecikti')
+  expect(wrapper.text()).toContain('gönderim zamanından bu yana 28 dk')
   expect(wrapper.text()).toContain(
-    'gönderimin başlama zamanı geçti (1 Aralık Salı 10:30, Türkiye saati), ama gönderim servisi çalışmadığı için henüz hiçbir şey gönderilmedi.',
+    "Gönderim 1 Aralık Salı 10:30'da (Türkiye saati) başlayacaktı, ama gönderim servisinden haber alınamadığı için henüz hiçbir şey gönderilmedi.",
   )
   expect(wrapper.get('.ui-banner').text()).toContain(
-    'servis yeniden çalışınca gönderim başlar ve bu pano kendiliğinden güncellenir.',
+    'Servis yeniden çalışınca gönderim başlar ve bu pano kendiliğinden güncellenir.',
   )
   // Nothing expires by itself: the marketer decides, and the cancel is still open.
   expect(wrapper.text()).toContain('Geç gitmesini istemiyorsanız gönderimi iptal edin.')
@@ -901,7 +904,7 @@ it('SendDashboard cancels a scheduled send only after a confirmation', async () 
   const question = wrapper.get('.ui-banner')
   expect(question.text()).toContain('Gönderim iptal edilsin mi?')
   expect(question.text()).toContain(
-    'İptal ederseniz hiçbir mesaj gönderilmez ve bu kampanya yeniden onaylanamaz',
+    "İptal ederseniz hiçbir mesaj gönderilmez ve bu kampanya yeniden onaylanamaz. Göndermek isterseniz yeni bir kampanya başlatıp brief'i yeniden yazmanız ve mesajları yeniden üretmeniz gerekir.",
   )
   await button(wrapper, 'Vazgeç').trigger('click')
   expect(wrapper.find('.ui-banner').exists()).toBe(false)
@@ -932,7 +935,7 @@ it('SendDashboard cancels a scheduled send only after a confirmation', async () 
     new Response(
       JSON.stringify({
         code: 'send_started',
-        message: 'Gönderim başladı; artık iptal edilemez.',
+        message: 'Gönderim başladığı için artık iptal edilemez.',
         details: {},
       }),
       { status: 409, headers: { 'Content-Type': 'application/json' } },
@@ -944,8 +947,10 @@ it('SendDashboard cancels a scheduled send only after a confirmation', async () 
   await button(again, 'Gönderimi iptal et').trigger('click')
   await flushPromises()
   const said = again.get('.ui-banner')
-  expect(said.text()).toBe('Gönderim bu sırada başladı; artık iptal edilemez.')
+  expect(said.text()).toBe('Gönderim bu sırada başladığı için iptal edilemedi.')
   expect(said.classes()).toContain('ui-banner--info')
+  // The refused cancel is gone at once, before the stream says the send started (U2).
+  expect(again.findAll('button').some((b) => b.text() === 'Gönderimi iptal et')).toBe(false)
 })
 
 // Covers: B-1
@@ -964,7 +969,7 @@ it('SendDashboard shows a cancelled send with nothing sent', async () => {
   )
   expect(statusWord(wrapper)).toBe('İptal edildi')
   expect(wrapper.text()).toContain('1 Aralık 2026 10:59')
-  expect(wrapper.text()).toContain('Gönderim başlamadan iptal edildi; hiçbir mesaj gönderilmedi.')
+  expect(wrapper.text()).toContain('Gönderim başlamadan iptal edildi. Hiçbir mesaj gönderilmedi.')
   expect(wrapper.text()).toContain('Bu kampanya yeniden onaylanamaz.')
   expect(row(wrapper, 'Gönderildi')?.cells).toEqual(['0', '0'])
   expect(row(wrapper, 'Gönderilmedi')?.cells).toEqual(['246', '286'])

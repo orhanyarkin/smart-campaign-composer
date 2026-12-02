@@ -58,9 +58,25 @@ export function formatWall(wall: WallTime): string {
   return `${day} ${time}`
 }
 
-/** An instant the server gave (RFC 3339), in words in zone: "5 Aralık Cumartesi 09:00". */
-export function formatSendAt(at: string, zone: string): string {
-  return formatWall(wallTime(Date.parse(at), zone))
+/**
+ * A time with the locative suffix it takes when read out ("10:00'da", "15:00'te",
+ * "09:30'da"): the last word read decides, the minutes', or the hour's on the hour.
+ */
+export function locative(time: string): string {
+  const [h = 0, m = 0] = time.split(':').map(Number)
+  const n = m === 0 ? h : m
+  // bir iki üç dört beş altı yedi sekiz dokuz, then sıfır on yirmi otuz kırk elli.
+  const UNITS = ['', 'de', 'de', 'te', 'te', 'te', 'da', 'de', 'de', 'da']
+  const TENS = ['da', 'da', 'de', 'da', 'ta', 'de']
+  const suffix = n % 10 !== 0 ? UNITS[n % 10] : TENS[Math.floor(n / 10)]
+  return `${time}'${suffix ?? 'da'}`
+}
+
+/** A wall time as "at" in a sentence: "5 Aralık Cumartesi 09:00'da". */
+export function formatWallAt(wall: WallTime): string {
+  const words = formatWall(wall)
+  const at = words.lastIndexOf(' ')
+  return `${words.slice(0, at)} ${locative(words.slice(at + 1))}`
 }
 
 /** The zone in the marketer's words, never its id: "Türkiye saati". */

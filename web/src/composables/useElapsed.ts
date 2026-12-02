@@ -41,11 +41,22 @@ export function formatElapsed(totalSeconds: number): string {
 }
 
 /**
- * How long something has lasted: 44 -> "44 sn'dir", 120 -> "2 dk'dır". The suffix follows
- * the unit as it is read out (saniyedir, dakikadır).
+ * How long something has lasted: 44 -> "44 sn'dir", 120 -> "2 dk'dır", and from an hour
+ * on in hours and days, 3600 -> "1 saattir", 5400 -> "1 saat 30 dk'dır", 90000 ->
+ * "1 gündür" (a send scheduled days ahead can wait that long, B-1). The suffix follows
+ * the unit as it is read out (saniyedir, dakikadır, saattir, gündür).
  */
 export function formatLasting(totalSeconds: number): string {
-  const d = formatElapsed(totalSeconds)
+  const s = Math.max(0, Math.floor(totalSeconds))
+  if (s >= 86400) {
+    return `${Math.floor(s / 86400)} gündür`
+  }
+  if (s >= 3600) {
+    const h = Math.floor(s / 3600)
+    const m = Math.floor((s % 3600) / 60)
+    return m === 0 ? `${h} saattir` : `${h} saat ${m} dk'dır`
+  }
+  const d = formatElapsed(s)
   return d.endsWith('dk') ? `${d}'dır` : `${d}'dir`
 }
 
