@@ -13,13 +13,16 @@ runs in Docker.
 > backend's checks before approval opens. The eval compared the three Claude models on
 > 26 briefs and chose the models in D-09. Once approved, the messages go through the
 > queue to the mock provider, with its failures, and the send step is a live
-> dashboard. Of the CASE's bonuses the CI pipeline is done; "Not done" at the end lists
-> the other three, and one idea of the user's own.
+> dashboard. Of the CASE's bonuses the CI pipeline and the scheduled send are done;
+> "Not done" at the end lists the other two, and one idea of the user's own.
 
 - Requirements: [`docs/SPEC.md`](docs/SPEC.md) (the case brief is
   [`docs/CASE.md`](docs/CASE.md)); decisions: [`DECISIONS.md`](DECISIONS.md);
   delivery order: [`docs/PLAN.md`](docs/PLAN.md)
 - The Claude Code sessions that built it: [`ai-sessions/`](ai-sessions/README.md)
+- New to the code: [the developer guide](docs/DEVELOPING.md), with the editor setup,
+  the map of the packages, how to add a segment field or an endpoint, and how to run
+  one test
 - The long forms of this page's sections: [how the app works](docs/WALKTHROUGH.md),
   [the eval](docs/EVAL.md), [measurements](docs/MEASUREMENTS.md),
   [security](docs/SECURITY.md), [known limitations](docs/LIMITATIONS.md),
@@ -81,14 +84,27 @@ requirement IDs):
 ## Setup
 You need Docker (with compose v2), make and git. Running and testing the app needs
 nothing else on the host: every build and test runs in containers. CI runs every `sh`
-block below, in order, on a fresh checkout (`scripts/readme-commands`). Two blocks
-are not run there: `git clone`, because CI is already a checkout, and `make test`, which
+block below, in order, on a fresh checkout (`scripts/readme-commands`). Four blocks
+are not run there: `git clone`, because CI is already a checkout; `make test`, which
 the CI `test` job already runs on the same checkout, with its Go caches warm, so the
-README run leaves it to that job instead of running it twice (D-17).
+README run leaves it to that job instead of running it twice (D-17); and the two
+`make eval` blocks, which need a real API key and spend money.
 
 Two repo scripts run on the host instead, because they drive Docker or rewrite files in
 the repo: `scripts/readme-commands` needs bash and jq, and `scripts/scrub-sessions`
 needs bash and perl. Contributors and CI use them; running the app does not.
+
+The repository is meant to run the same on Linux, macOS and Windows (NFR-OPS-08). It
+was built and is tested on Linux, under WSL 2 and in CI; on the other two, what is
+written below was checked by reading, not run:
+- **macOS:** the Makefile uses nothing newer than GNU make 3.81 (read from it, not run
+  on 3.81). Apple Silicon should run every image natively, since each base image is
+  also built for linux/arm64 (the registries, checked 2026-12-02).
+- **Windows:** run the commands in WSL 2, with Docker Desktop's WSL integration on. A
+  clone made with Git for Windows works too: `.gitattributes` keeps every text file
+  LF, whatever `core.autocrlf` says (a test clones the way Git for Windows does). A
+  clone made before that file existed has CRLF scripts, and `make test` fails on them.
+  Clone it again.
 
 <!-- ci-skip: CI is already a checkout of the repo -->
 ```sh
@@ -119,7 +135,8 @@ no message delivered twice. With no API key a demo LLM of keyword rules answers;
 
 http://localhost:8080/durum shows whether the UI reaches the api through nginx, whether
 the api reaches the database, whether the migrations are current, how many users the
-seed loaded, and which LLM provider is active. The same check from a terminal:
+seed loaded, whether the send service (the worker) runs, and which LLM provider is
+active. The same check from a terminal:
 
 ```sh
 make status
@@ -181,7 +198,7 @@ Every target runs in containers. `make help` lists them all.
 
 | Command | What it runs |
 |---|---|
-| `make verify` | Everything CI checks: `lint`, `typecheck`, `test`, `trace` and `smoke`. Run it before calling a change done. |
+| `make verify` | What CI checks, except the security scans (`make security`, and `scripts/scrub-sessions --check`) and the README run (`scripts/readme-commands`): `lint`, `typecheck`, `test`, `trace` and `smoke`. Run it before calling a change done. |
 | `make lint` | gofmt, go vet, golangci-lint (gosec, forbidigo), ESLint, Prettier, shellcheck |
 | `make typecheck` | vue-tsc over the app, its tests and the Playwright and Vite configs |
 | `make trace` | `scripts/trace-check`: every SPEC requirement is proven or listed in "Not done" |
@@ -190,6 +207,7 @@ Every target runs in containers. `make help` lists them all.
 | `make screenshots` | Against the running stack, on linux/amd64: rewrites the README images in `web/e2e/screenshots/` (A-33) |
 | `make security` | gitleaks (tree and history), govulncheck, `npm audit --audit-level=high`, and `make trivy` |
 | `make trivy` | Trivy over every image compose runs (backend, web, db, devtools); HIGH and CRITICAL fail |
+| `make test-go`, `make test-web`, `make test-shell` | One part of `make test`. `PKG` (a Go package), `FILE` (a vitest or shell test file) and `TEST` (part of the test names) run less: `make test-go PKG=./internal/segment TEST=TestCompileRule`. `make e2e TEST=…` does the same for the browser tests ([one test](docs/DEVELOPING.md#run-one-test)) |
 | `make test-down` | Removes the test containers |
 | `make eval` | The eval on the real Claude API (below); without `YES=1` it only prints the plan and the estimate |
 | `make eval-report RUN=<file>` | Grades a recorded eval run again from its record, with no API call |
@@ -298,13 +316,15 @@ on one worker ([details](docs/MEASUREMENTS.md)):
 |---|---|---|
 | Slice 5, 2026-12-01 (pull request #9) | 97.8 to 98.5 | 0 |
 | Slice 8, 2026-12-01, after the send lock, three runs | 97.5 to 97.8 | 0 |
+| After B-1, 2026-12-02, whose claim also reads the approval's send time, three runs | 97.4 to 98.1 | 0 |
 
 The limit, not the database, sets the speed. A send of 2,502 with the worker killed
 mid-send delivered every accepted message exactly once; the sample campaign of 532
 messages ended 7.7 to 10.2 s after approval on a clean clone.
 
 ## Security
-Secrets come only from the environment, with no default; logs show them as
+Secrets come only from the environment, with no default except the local database
+password, which production refuses (D-12); logs show them as
 `[redacted]`. CI runs gitleaks, the session scrub check, govulncheck, `npm audit` and
 Trivy, with image-scan exceptions only in `.trivyignore.yaml`, each with a reason and an
 expiry; Dependabot proposes weekly updates. The short link goes only to its stored
@@ -320,7 +340,8 @@ registered sender ID; one sending worker at a time, so scaling out needs a distr
 limiter first, and a broker such as RabbitMQ or Kafka only later (the thresholds are
 assumptions); our own short link; no pause, resend or frequency cap; a scheduled send
 that can be cancelled but not moved, and that never expires by itself when late; one
-tenant, a Turkish UI; and Turkish grammar caught at approval, not by a check. The same page
+tenant, a Turkish UI; metrics ready for Prometheus but no Prometheus server, Grafana,
+alerts or tracing; and Turkish grammar caught at approval, not by a check. The same page
 holds the notes on scale, İYS, the link shortener and idempotency at real providers,
 with their sources, and the code tour's findings that stay.
 
@@ -333,7 +354,7 @@ The commands run from the repository's root. The ports are those of [Run](#run)
 | A service is not healthy after `docker compose up` | `docker compose ps`, then `docker compose logs <service>` | Fix what the log says and run `docker compose up` again; every service waits for the ones it needs |
 | The status page (http://localhost:8080/durum) shows a red row | `make status` prints the same check as JSON | The row names the part: the database, the migrations, the seed or the worker; `docker compose logs <service>` says why |
 | The dashboard says "Durdu" (the worker's heartbeat is older than 15 s) | `docker compose ps worker`, `docker compose logs --tail 50 worker` | `docker compose restart worker`. Leases run out after 30 s and the deliveries are claimed again; the idempotency keys keep anything from going out twice |
-| The dashboard says "Gecikti": a scheduled send's time passed and nothing went | `docker compose ps worker`, `docker compose logs --tail 50 worker` | Nothing expires by itself (D-29): if late is too late, "Gönderimi iptal et" first; then `docker compose restart worker`, and the send starts at once |
+| The dashboard says "Gecikti": a scheduled send's time passed and nothing went | `docker compose ps worker`, `docker compose logs --tail 50 worker` | Nothing expires by itself (D-29). If late is too late, "Gönderimi iptal et" first, so the send does not go out when the worker is back. Then `docker compose restart worker`: a send that was not cancelled starts at once |
 | The dashboard says "Bekliyor", with retries | `docker compose logs --tail 50 mock-provider`, and the worker's `scc_provider_requests_total` at http://127.0.0.1:8082/metrics | The provider is failing or slow; the worker keeps retrying for up to 5 attempts per message |
 | The dashboard says "Sırada" | The count of messages ahead | Nothing: other campaigns' messages go first |
 | A second worker was started (`docker compose run worker`, or on another host) | Its own log says "another worker holds the send lock; standing by": `docker compose ps -a` names it (`scc-worker-run-…`), and `docker logs <name>` shows the log; `docker compose logs worker` shows only the first | Nothing: it takes over when the first stops |
@@ -368,6 +389,12 @@ for, and how it is checked (NFR-OPS-05).
 Removed before delivery (TOOL-04): the plugin `frontend-design`, planned for the UI
 foundation in slice 1, which no session ever loaded.
 
+Not in `.claude/`, so not in the table: Claude Code's advisor, a second model
+(Fable 5.2) that the working agent consulted before it committed to an approach and
+before it called work done: 41 answers in 19 of the 20 sessions up to B-1. It is set
+in the user's own settings, so a clone does not get it
+([the sessions' note](ai-sessions/README.md#the-advisor)).
+
 The hooks run on the contributor's machine, so they need host tools that the app itself
 does not (NFR-OPS-03): bash, jq, Go (for gofmt) and `npm ci` in `web/` (for prettier).
 
@@ -375,8 +402,10 @@ does not (NFR-OPS-03): bash, jq, Go (for gofmt) and `npm ci` in `web/` (for pret
 At delivery the user had Claude give a tour of the code and answered its questions
 (`ai-sessions/09b-code-tour.txt`). It found no correctness bug; three of its findings
 are fixed in slice 8 and four are known limitations. [The long form](docs/LOOKING-BACK.md)
-holds what held up, what is more than it needs to be, and the full list of where the
-agent was wrong, each with the session line that shows it. The most striking:
+holds what held up, what is more than it needs to be, the three components that would be
+split next (`SendDashboard.vue`, `ContentEditor.vue`, `ApprovalPanel.vue`), and the full
+list of where the agent was wrong, each with the session line that shows it. The most
+striking:
 - **A changed discount got through.** The number check let `%  35` pass against a
   brief's %30, the content error D-04 calls the most dangerous; the slice-reviewer
   found it (`05b-content.txt:3544`).
@@ -408,8 +437,8 @@ when an open requirement is missing from this list. The core (SPEC §6-§9) is d
 Of the CASE's four optional bonuses, the CI pipeline is done: it was made part of the
 core (DEL-07), and GitHub Actions runs six jobs on every pull request, `lint`, `test`,
 `security`, `image-scan`, `trace` and `readme-smoke`. Scheduled send (B-1) is done too
-([How the case is met](#how-the-case-is-met), D-29). The other two were not started,
-since PLAN §1 starts a bonus only after the core gate:
+([How the case is met](#how-the-case-is-met), D-29). The other two were not started:
+PLAN §1 starts a bonus only after the core gate, and after it the user chose B-1:
 
 - B-2 (CASE bonus, not started): content in the user's language
 - B-3 (CASE bonus, not started): A/B variants

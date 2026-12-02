@@ -26,6 +26,7 @@ import {
   type RenderContext,
 } from '../api/campaigns'
 import { editProblemSentence, type FieldProblem } from '../api/problems'
+import { pieces } from '../composables/pieces'
 import {
   LIMITS,
   smsCost,
@@ -72,7 +73,7 @@ const error = shallowRef('')
 const number = new Intl.NumberFormat('tr-TR')
 
 const HINT_BODY =
-  '{{first_name}} alıcının adıyla değişir; adı kayıtlı değilse virgülüyle birlikte kalkar. {{campaign_url}} kampanya bağlantısıyla değişir. Yasal metin gönderilirken otomatik eklenir.'
+  '{{first_name}} alıcının adıyla değişir. Adı kayıtlı değilse virgülüyle birlikte kalkar. {{campaign_url}} kampanya bağlantısıyla değişir. Yasal metin gönderilirken otomatik eklenir.'
 
 // The counts name the longest name when the audience has one; the length is the longer
 // of that render and the one without a name (D-23). A computed, so it follows the prop.
@@ -90,10 +91,13 @@ function lengthLine(what: string, field: ContentField, text: string) {
   const length = worstLength(field, text, renderContext)
   const limit = LIMITS[field]
   const over = length > limit
+  // The instruction names what to shorten, so "160. 77" never reads as one number (the
+  // ux-reviewer's U3, 11b).
+  const shorten = field === 'email.subject' ? 'Konuyu' : 'Metni'
   return {
     over,
     text: over
-      ? `${what} ${number.format(length)} karakter; sınır ${number.format(limit)}, ${number.format(length - limit)} karakter kısaltın.`
+      ? `${what} ${number.format(length)} karakter, sınır ${number.format(limit)}. ${shorten} ${number.format(length - limit)} karakter kısaltın.`
       : `${what} ${number.format(length)} karakter, sınır ${number.format(limit)}.`,
   }
 }
@@ -199,7 +203,12 @@ onMounted(() => root.value?.querySelector<HTMLElement>('textarea, input')?.focus
               :class="sms.length.over ? 'message-edit-over' : 't-muted'"
               data-testid="sms-length"
             >
-              {{ sms.length.text }}
+              <span
+                v-for="(p, i) in pieces(sms.length.text)"
+                :key="i"
+                :class="{ 'message-edit-keep': p.keep }"
+                >{{ p.text }}</span
+              >
             </p>
           </div>
         </template>
@@ -210,12 +219,17 @@ onMounted(() => root.value?.querySelector<HTMLElement>('textarea, input')?.focus
         <UiField
           v-model="subject"
           label="Konu"
-          hint="{{first_name}} alıcının adıyla değişir; adı kayıtlı değilse virgülüyle birlikte kalkar."
+          hint="{{first_name}} alıcının adıyla değişir. Adı kayıtlı değilse virgülüyle birlikte kalkar."
           :error="fieldError('email.subject')"
         >
           <template #status>
             <p class="t-sm t-num" :class="email.subject.over ? 'message-edit-over' : 't-muted'">
-              {{ email.subject.text }}
+              <span
+                v-for="(p, i) in pieces(email.subject.text)"
+                :key="i"
+                :class="{ 'message-edit-keep': p.keep }"
+                >{{ p.text }}</span
+              >
             </p>
           </template>
         </UiField>
@@ -229,7 +243,12 @@ onMounted(() => root.value?.querySelector<HTMLElement>('textarea, input')?.focus
         >
           <template #status>
             <p class="t-sm t-num" :class="email.body.over ? 'message-edit-over' : 't-muted'">
-              {{ email.body.text }}
+              <span
+                v-for="(p, i) in pieces(email.body.text)"
+                :key="i"
+                :class="{ 'message-edit-keep': p.keep }"
+                >{{ p.text }}</span
+              >
             </p>
           </template>
         </UiField>
@@ -240,7 +259,7 @@ onMounted(() => root.value?.querySelector<HTMLElement>('textarea, input')?.focus
          than the next message (the ux-reviewer, 07b). -->
     <div class="message-edit-end">
       <p v-if="problems.length > 0" class="t-sm message-edit-over" role="alert">
-        Değişikliğiniz kaydedilmedi; işaretli yerleri düzeltin.
+        Değişikliğiniz kaydedilmedi. İşaretli yerleri düzeltin.
       </p>
       <p v-if="error" class="t-sm message-edit-over" role="alert">{{ error }}</p>
       <div class="message-edit-actions">
@@ -283,6 +302,10 @@ onMounted(() => root.value?.querySelector<HTMLElement>('textarea, input')?.focus
 }
 
 /* Over a limit: the marketer has to shorten it before it can be saved. */
+.message-edit-keep {
+  white-space: nowrap;
+}
+
 .message-edit-over {
   color: var(--danger);
 }

@@ -276,7 +276,7 @@ function failure(code: FailureCode, message: string): Failure {
     case 'brief_changed':
       return {
         title: 'Brief bu sırada değişti.',
-        body: `${nothingSaved} Yeni brief'in kitlesi henüz çıkarılmadı; güncel durumu yükleyin.`,
+        body: `${nothingSaved} Yeni brief'in kitlesi henüz çıkarılmadı. Güncel durumu yükleyin.`,
         primary: 'reload',
       }
     case 'audience_blocked':
@@ -351,7 +351,8 @@ const current = computed<{ content: ContentCopy; hash: string } | null>(() => {
 // While a message is being edited, its own buttons save or drop it; the step's actions
 // wait.
 const editingMessage = shallowRef(false)
-// The marketer's edit was saved in this visit.
+// The marketer's edit was saved in this visit. A conflict shows another tab's copy
+// and says the edit was not saved, so the status then names no save (attemptsNote).
 const justEdited = shallowRef(false)
 // "Yeniden üret" asked first, since it deletes the edit (A-26).
 const confirming = shallowRef(false)
@@ -395,7 +396,7 @@ function onConflict(campaign: Campaign, code: string) {
   }
   showCopy(
     campaign,
-    'Mesajlar bu sırada başka bir yerde değişti. Değişikliğiniz kaydedilmedi; güncel hali gösteriliyor.',
+    'Mesajlar bu sırada başka bir yerde değişti. Değişikliğiniz kaydedilmedi. Güncel hâli gösteriliyor.',
   )
 }
 
@@ -426,6 +427,11 @@ const attemptsNote = computed(() => {
   if (s.kind === 'validated') {
     return `${s.attempts}. denemede geçti ve kaydedildi.`
   }
+  // Under a conflict the banner says what is shown and that the change was not saved, so
+  // the status adds no save word (the ux-reviewer's round 2 on U1).
+  if (conflict.value) {
+    return ''
+  }
   return justEdited.value ? 'Değişikliğiniz kaydedildi.' : 'Kaydedildi.'
 })
 </script>
@@ -447,14 +453,14 @@ const attemptsNote = computed(() => {
         </template>
         <template v-else>
           <UiStatus tone="success">Kontrolden geçti</UiStatus>
-          <span class="t-sm t-muted">{{ attemptsNote }}</span>
+          <span v-if="attemptsNote" class="t-sm t-muted">{{ attemptsNote }}</span>
         </template>
       </div>
       <UiDetails v-if="validated" summary="Neler kontrol edildi?">
         <ul class="content-checks">
           <li>Karakter sınırları, en uzun isim, bağlantı ve yasal metin dahil.</li>
           <li>Brief'te olmayan bir oran, tutar ya da tarih yazılmadığı.</li>
-          <li>Kendi yazdığı bir bağlantı ya da adres olmadığı; bağlantıyı uygulama ekler.</li>
+          <li>Kendi yazdığı bir bağlantı ya da adres olmadığı (bağlantıyı uygulama ekler).</li>
           <li v-if="!isEdited">SMS sayısını artıran karakterler (emoji, şapkalı harf) olmadığı.</li>
           <li>İsmin yalnızca hitap olarak kullanıldığı.</li>
         </ul>
@@ -474,9 +480,9 @@ const attemptsNote = computed(() => {
       </section>
     </div>
     <p v-else-if="state.kind === 'idle' && !texts" class="t-body t-muted content-intro">
-      Brief'e ve kitleye göre bir SMS ve bir e-posta yazılır. Mesajlar kurallara uygunluk için
-      kontrol edilir; kontrolden geçmeden onaya geçilemez. Bu en fazla
-      {{ formatLimit(stageSeconds) }} sürer.
+      Brief'e ve kitleye göre bir SMS ile bir e-posta yazılır ve kurallara uygunluk için kontrol
+      edilir. Bu en fazla {{ formatLimit(stageSeconds) }} sürer. Kontrolden geçmeden onaya
+      geçilemez.
     </p>
     <p v-if="state.kind === 'failed' && state.code === 'canceled'" class="t-sm t-muted">
       Durduruldu. Hiçbir şey kaydedilmedi.
@@ -500,7 +506,7 @@ const attemptsNote = computed(() => {
       <p v-if="loading">Kampanyanın güncel durumu yükleniyor.</p>
       <p v-else-if="stored?.content">Kampanyanın kayıtlı mesajları gösteriliyor.</p>
       <p v-else>
-        Yeni üretim başka bir sekmede sürüyor; bittiğinde sayfayı yenileyin. Bu üretimden hiçbir şey
+        Yeni üretim başka bir sekmede sürüyor. Bittiğinde sayfayı yenileyin. Bu üretimden hiçbir şey
         kaydedilmedi.
       </p>
     </UiBanner>
@@ -528,7 +534,7 @@ const attemptsNote = computed(() => {
         tone="warning"
         title="Yeniden üretirseniz elle düzenlediğiniz mesajlar silinir."
       >
-        <p>Yeni mesajlar yazılır; kontrolden geçmezlerse kayıtlı mesaj kalmaz.</p>
+        <p>Yeni mesajlar yazılır. Kontrolden geçmezlerse kayıtlı mesaj kalmaz.</p>
       </UiBanner>
       <div class="content-actions">
         <template v-if="fail">
@@ -554,8 +560,8 @@ const attemptsNote = computed(() => {
       <p v-if="validated && !confirming" class="t-sm t-muted content-warning">
         {{
           isEdited
-            ? 'Yeniden üretirseniz elle düzenlediğiniz mesajlar silinir; önce sorulur.'
-            : 'Yeniden üretirseniz kayıtlı mesajlar silinir; yenileri kontrolden geçmezse mesaj kalmaz.'
+            ? 'Yeniden üretirseniz elle düzenlediğiniz mesajlar silinir. Silinmeden önce size sorulur.'
+            : 'Yeniden üretirseniz kayıtlı mesajlar silinir. Yeni mesajlar kontrolden geçmezse hiç mesaj kalmaz.'
         }}
       </p>
     </div>

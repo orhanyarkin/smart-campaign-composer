@@ -26,7 +26,7 @@ func FieldCatalog() []FieldInfo {
 	itoa := strconv.Itoa
 	event := func(example string) string {
 		return "Örnek: " + example + ". Süre " + itoa(MinWithinDays) + " ile " + itoa(MaxWithinDays) +
-			" gün, sayı " + itoa(MinCount) + " ile " + itoa(MaxCount) + " arası olabilir; \"hiç\" de olur."
+			" gün arası olabilir. Sayı " + itoa(MinCount) + " ile " + itoa(MaxCount) + " arası ya da “hiç” olabilir."
 	}
 	return []FieldInfo{
 		{FieldCity, "Şehir", opNames(whitelist[FieldCity]),

@@ -618,7 +618,14 @@ func TestSend_429PausesWholeChannelForRetryAfter(t *testing.T) {
 
 // Covers: FR-SND-07
 func TestSend_429OnSMSDoesNotPauseEmail(t *testing.T) {
-	r := newRig(t, rigOptions{})
+	// The only 429 here is the one this test gives the first SMS. The mock's own limit
+	// holds a burst of 10, and requests sent 10 ms apart can reach it bunched on a slow
+	// runner, so CI once got an email 429 of the mock's own and read it as SMS's pause
+	// leaking ("email was paused too", 11b-copy-and-docs). A burst the size of the
+	// channel keeps the mock's limit out of this test; the send-rate tests keep it in.
+	profile := mockprovider.Off
+	profile.Burst = profile.RatePerChannel
+	r := newRig(t, rigOptions{profile: profile})
 	id := r.approve(sendtest.Copy, 30, "sms", "email")
 	s := r.sender()
 	s.Provider = answerFirst(s.Provider, "sms", provider.Answer{Status: http.StatusTooManyRequests, RetryAfter: 2 * time.Second})

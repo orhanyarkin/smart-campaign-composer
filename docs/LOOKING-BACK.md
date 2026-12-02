@@ -9,7 +9,9 @@ Code give before delivery, answering its questions section by section
 and `DECISIONS.md`. Every mistake below cites the export line where it shows. Four
 read-only agents swept the exports for them, and each cited line was opened again
 before it went in here. The sweep followed keywords, reviewer reports and the user's
-turns, and read no export end to end, so the list is a sample, not a census.
+turns, and read no export end to end, so the list is a sample, not a census. One
+section came later: [What would be split next](#what-would-be-split-next), from the
+user's note after B-1.
 
 ## What held up
 The tour's list (`09b-code-tour.txt:1703`):
@@ -50,6 +52,31 @@ are, since the risk of touching them before delivery was larger than the gain
 - **The consent and "not a channel" branches in the rule validator** cannot be reached
   from the LLM path, since the decoder rejects those values first
   (`09b-code-tour.txt:398`).
+
+## What would be split next
+Not from the tour: the user's note after B-1 (2026-12-02, `11b-copy-and-docs`) named
+the first two, and the user took Claude's suggestion to add the third. The three grew
+with each slice and each review round, and stayed large. Line counts on
+2026-12-02, with this pull request's copy and review fixes:
+- **`SendDashboard.vue`, 912 lines** (682 of them script). Most of the script turns the
+  stats and the clock into what the page says: the phase, the time line, the progress
+  and wait sentences, the stopped banner, the outcome lines and the per-channel lines.
+  Those are pure functions of the state, and as a module of their own they could be
+  tested without mounting the page. The cancel of a scheduled send (its question, the
+  focus, the refused cancel) and the count table's rows would each be a component.
+- **`ContentEditor.vue`, 618 lines.** About 110 lines map each failure code to its
+  title, text and actions (`failure`), a table that would read better on its own and
+  be tested as one. The regenerate question and the loading of the saved copy are the
+  next parts that could leave it.
+- **`ApprovalPanel.vue`, 590 lines.** The choice of a send time (the option, the field,
+  its window, its error and hint, about 100 lines) would be a component beside
+  `useSchedule.ts`, and the handling of the approval's answer (a content conflict, a
+  recount, a message too long for the frozen audience, a refused time) a function that
+  turns an api error into the banner and the next step.
+
+They were left as they are: each is covered by the vitests that mount it, and a split
+is a change of its own, with those tests moved along, not part of a copy and docs pull
+request.
 
 ## Where the agent was wrong
 The code was written by Claude Code and its subagents, on decisions the user made. The

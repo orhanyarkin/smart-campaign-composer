@@ -231,7 +231,7 @@ function capitalize(text: string) {
               {{ capitalize(item) }}
             </li>
           </ul>
-          <p>Brief'i aşağıdaki ölçütlerle yeniden yazın; kitle yeniden çıkarılabilir.</p>
+          <p>Brief'i aşağıdaki ölçütlerle yeniden yazın. Ardından kitle çıkarılabilir.</p>
         </UiBanner>
         <!-- The one action comes right under the banner, before the reference list. -->
         <div class="audience-actions">

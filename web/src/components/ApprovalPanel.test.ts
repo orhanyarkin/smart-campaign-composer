@@ -118,10 +118,18 @@ it('ApprovalPanel preselects requested channels', async () => {
   // Only the selected channel's message is shown as going out.
   expect(wrapper.find('[aria-label="SMS"]').exists()).toBe(true)
   expect(wrapper.find('[aria-label="E-posta"]').exists()).toBe(false)
-  expect(wrapper.text()).toContain("Brief'te istenen kanallar seçili geldi.")
-  // The counts were made when the step opened, and are made again on approval.
+  // The counts were made when the step opened, and are made again on approval: one
+  // sentence with the time, or a sentence of its own, capitalised, without one.
   expect(wrapper.text()).toContain('312')
-  expect(wrapper.text()).toContain('onaylarken yeniden sayılır.')
+  expect(wrapper.text()).toContain(
+    "Brief'te istenen kanallar seçili geldi. 14:05 itibarıyla sayıldı ve onaylarken yeniden sayılır.",
+  )
+  const untimed = mount(ApprovalSummary, {
+    props: { mode: 'select', selected: ['sms'], counts: { sms: 312, email: 280 }, countedAt: '' },
+  })
+  expect(untimed.text()).toContain('Onaylarken yeniden sayılır.')
+  expect(untimed.text()).not.toContain('itibarıyla')
+  untimed.unmount()
 
   // The marketer can change it.
   await wrapper.findAll('label.ui-checkbox input')[1]!.setValue(true)
@@ -249,7 +257,7 @@ it('ApprovalPanel opens the message edit when the frozen audience makes it too l
   const opened = wrapper.emitted('editMessage')?.[0]?.[0] as { channel: string; notice: string }
   expect(opened.channel).toBe('sms')
   expect(opened.notice).toBe(
-    'Onay anında kitlede daha uzun bir isim çıktı. Hiçbir şey onaylanmadı. SMS bu isimle 163 karakter oluyor; 3 karakter kısaltın.',
+    'Onay anında kitlede daha uzun bir isim çıktı. Hiçbir şey onaylanmadı. SMS bu isimle 163\u00a0karakter oluyor, sınır 160. Metni 3\u00a0karakter kısaltın.',
   )
   expect(wrapper.emitted('approved')).toBeUndefined()
 })
@@ -350,7 +358,7 @@ it('ApprovalSummary asks again on audience_changed and shows both counts', async
   })
   expect(wrapper.text()).toContain('Onaylandı')
   expect(wrapper.text()).toContain(
-    'SMS: gördüğünüz 312 kişi; onay anında 309 kişi olarak yeniden sayıldı.',
+    'SMS: gördüğünüz 312 kişi, onay anında 309 kişi olarak yeniden sayıldı.',
   )
   expect(wrapper.text()).not.toContain('E-posta:')
   expect(wrapper.text()).toContain('30 Kasım 2026 14:07')

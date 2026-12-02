@@ -160,7 +160,7 @@ it('Dashboard shows one line of progress while the campaign sends', async () => 
   expect(statusWord(wrapper)).toBe('Sırada')
   expect(wrapper.text()).toContain('onaydan bu yana 12 sn')
   expect(wrapper.text()).toContain(
-    'SMS 246 kişiye, e-posta 286 kişiye gönderilmek üzere sırada; henüz hiçbir şey gönderilmedi.',
+    'SMS 246 kişiye, e-posta 286 kişiye gönderilmek üzere sırada. Henüz hiçbir şey gönderilmedi.',
   )
 
   await send(
@@ -249,7 +249,9 @@ it('Dashboard shows the outcome per channel and the SMS that went out', async ()
   // A count stays on one line with its word, and "e-posta" whole (U12).
   expect(wrapper.findAll('.send-board-keep').map((k) => k.text())).toContain('251 SMS')
   // "Gönderildi" says what is known, no more; and the flow ends with its next action.
-  expect(text).toContain('alıcıya ulaşıp ulaşmadığı ayrıca bildirilmiyor.')
+  expect(text).toContain(
+    '“Gönderildi”, sağlayıcının mesajı kabul ettiği anlamına gelir. Mesajın alıcıya ulaşıp ulaşmadığı ayrıca bildirilmiyor.',
+  )
   const next = wrapper.getComponent(RouterLinkStub)
   expect(next.props('to')).toBe('/')
   expect(next.text()).toBe('Yeni kampanya başlat')
@@ -275,16 +277,28 @@ it('Dashboard warns when most of a channel did not go out', async () => {
   expect(wrapper.findAll('.t-lead').map((l) => l.text())).toEqual([
     'SMS: onaylanan 246 kişiden 12 kişiye 12 SMS gönderildi, 234 kişiye gönderilmedi.',
     // Nobody is known to have got it: said first (round 1's U11).
-    'E-posta: onaylanan 286 kişiden gönderildiği bilinen kimse yok; 280 kişiye gönderilmedi, 6 kişinin sonucu bilinmiyor.',
+    'E-posta: onaylanan 286 kişiden gönderildiği bilinen kimse yok, 280 kişiye gönderilmedi ve 6 kişinin sonucu bilinmiyor.',
   ])
   // An outcome that stayed unknown may have gone out: its own row, never "gönderilmedi"
   // (FR-SND-06, the user's decision, 2026-12-01).
   expect(row(wrapper, 'Sonucu bilinmiyor')).toEqual({
     label: 'Sonucu bilinmiyor',
     cells: ['0', '6'],
-    note: 'Sağlayıcı yanıt vermedi; mesaj gitmiş olabilir.',
+    note: 'Sağlayıcı yanıt vermedi. Mesaj gitmiş olabilir.',
   })
   expect(wrapper.text()).toContain('Gönderilmeyen ya da sonucu bilinmeyen kişilere yeniden')
+
+  // Only unknown outcomes: still one sentence, joined with "ve" (the ux-reviewer's U4).
+  await send(
+    stats({
+      status: 'completed',
+      completed_at: '2026-12-01T11:00:03+03:00',
+      channels: [channel({ channel: 'email', frozen: 6, accepted: 0, unknown: 6 })],
+    }),
+  )
+  expect(wrapper.findAll('.t-lead').map((l) => l.text())).toEqual([
+    'E-posta: onaylanan 6 kişiden gönderildiği bilinen kimse yok ve 6 kişinin sonucu bilinmiyor.',
+  ])
 })
 
 // Covers: FR-SND-09
@@ -323,7 +337,7 @@ it('Dashboard says the send goes on when its state cannot be read', async () => 
   // with how old they are (U4, U13).
   expect(statusWord(wrapper)).toBe('Durum alınamıyor')
   expect(wrapper.text()).toContain('son bilgi 8 sn önce')
-  expect(wrapper.text()).toContain('Gönderim bundan etkilenmez; durum gelince burada görünür.')
+  expect(wrapper.text()).toContain('Gönderim bundan etkilenmez. Durum gelince burada görünür.')
   expect(wrapper.text()).toContain('Son bilgiye göre SMS 246 kişiden 200 kişiye gönderilmişti.')
   // Nothing claims a "now" the page cannot know (round 1's U6).
   expect(wrapper.text()).not.toContain('gönderiliyor (son 10 saniye)')
@@ -364,7 +378,7 @@ it('Dashboard says when the send has stalled', async () => {
   expect(wrapper.find('.ui-status--warning').text()).toBe('Bekliyor')
   expect(wrapper.text()).toContain('son gönderim 4 dk önce')
   expect(wrapper.text()).toContain(
-    'Mesaj gitmiyor. Sırada bekleyen mesajlar kaybolmaz; gönderim kaldığı yerden sürer.',
+    'Mesaj gitmiyor. Sırada bekleyen mesajlar kaybolmaz ve gönderim kaldığı yerden devam eder.',
   )
 })
 
@@ -532,7 +546,7 @@ it('Dashboard tells a campaign queued behind others from a stalled send', async 
   expect(wrapper.find('.ui-status--info').text()).toBe('Sırada')
   // Said once, with each channel's count (round 1's U8).
   expect(wrapper.text()).toContain(
-    'Önce başka kampanyaların mesajları gidecek (SMS 1.240, e-posta 310); sıra gelince gönderim başlar.',
+    'Önce başka kampanyaların mesajları gidecek (SMS 1.240, e-posta 310). Sıra gelince gönderim başlar.',
   )
   expect(wrapper.text().match(/başka kampanyaların/g)).toHaveLength(1)
   expect(wrapper.find('.ui-status--warning').exists()).toBe(false)
@@ -551,7 +565,7 @@ it('Dashboard tells a campaign queued behind others from a stalled send', async 
   )
   expect(statusWord(wrapper)).toBe('Gönderiliyor')
   expect(wrapper.text()).toContain(
-    'E-posta 286 kişiden 116 kişiye gönderildi; SMS sırada, önce başka kampanyaların 520 mesajı gidecek.',
+    'E-posta 286 kişiden 116 kişiye gönderildi. SMS sırada, önce başka kampanyaların 520 mesajı gidecek.',
   )
   expect(wrapper.text()).not.toContain('0 kişiye')
 
@@ -569,7 +583,22 @@ it('Dashboard tells a campaign queued behind others from a stalled send', async 
   )
   expect(statusWord(wrapper)).toBe('Gönderiliyor')
   expect(wrapper.text()).toContain(
-    'E-posta 286 kişiden 116 kişiye gönderildi; SMS henüz kimseye gönderilmedi, sağlayıcı şimdiye kadar kabul etmedi ve yeniden deneniyor.',
+    'E-posta 286 kişiden 116 kişiye gönderildi. SMS henüz kimseye gönderilmedi, sağlayıcı şimdiye kadar kabul etmedi ve yeniden deneniyor.',
+  )
+
+  // Neither channel sent yet: a sentence each, each with its capital, and no semicolon
+  // between them (ui-taste).
+  await send(
+    stats({
+      status: 'sending',
+      channels: [
+        channel({ channel: 'sms', frozen: 246, queued: 238, retrying: 8, failed: 8, sms_sent: 0 }),
+        channel({ channel: 'email', frozen: 286, queued: 280, sending: 6 }),
+      ],
+    }),
+  )
+  expect(wrapper.text()).toContain(
+    'SMS henüz kimseye gönderilmedi, sağlayıcı şimdiye kadar kabul etmedi ve yeniden deneniyor. E-posta henüz kimseye gönderilmedi.',
   )
 
   // The SMS sent some, and its rest waits behind another campaign's new messages while
@@ -593,12 +622,15 @@ it('Dashboard tells a campaign queued behind others from a stalled send', async 
   )
   expect(statusWord(wrapper)).toBe('Gönderiliyor')
   expect(wrapper.text()).toContain(
-    'SMS 246 kişiden 200 kişiye, e-posta 286 kişiden 186 kişiye gönderildi; SMS için kalanlar sırada, önce başka kampanyaların 30 mesajı gidecek.',
+    'SMS 246 kişiden 200 kişiye, e-posta 286 kişiden 186 kişiye gönderildi. SMS için kalanlar sırada, önce başka kampanyaların 30 mesajı gidecek.',
   )
 
   await send(waiting(0, 0))
   expect(wrapper.find('.ui-status--warning').text()).toBe('Bekliyor')
-  expect(wrapper.text()).toContain('Gönderim henüz başlamadı.')
+  expect(wrapper.text()).toContain(
+    'Sırada bekleyen mesajlar kaybolmaz ve gönderim başlayınca gider.',
+  )
+  expect(wrapper.text()).not.toContain('Gönderim henüz başlamadı.')
 
   // Stalled while the provider refuses: the cause the numbers show.
   await send(
@@ -619,7 +651,7 @@ it('Dashboard tells a campaign queued behind others from a stalled send', async 
     }),
   )
   expect(wrapper.find('.ui-status--warning').text()).toBe('Bekliyor')
-  expect(wrapper.text()).toContain('Sağlayıcı mesajları kabul etmiyor; yeniden deneniyor.')
+  expect(wrapper.text()).toContain('Sağlayıcı mesajları kabul etmiyor, gönderim yeniden deneniyor.')
 
   // A provider that holds every call until it times out keeps messages on their way
   // while nothing goes out: that is a stall, not a send (the slice-reviewer's finding 5).
@@ -671,7 +703,7 @@ it('Dashboard shows the throughput, the 429s and a pause per channel', async () 
   const text = wrapper.text()
   // A pause that lasts is said instead of the speed, never both (round 1's U11).
   expect(text).toContain(
-    'SMS: şu an kısa bir ara veriliyor; sağlayıcının hız sınırına 3 kez takıldı.',
+    'SMS: sağlayıcının hız sınırına 3 kez takıldı, şu an kısa bir ara veriliyor.',
   )
   expect(text).toContain('E-posta: son 10 saniyede 6 kişiye gönderildi.')
   expect(statusWord(wrapper)).toBe('Gönderiliyor')
@@ -680,7 +712,7 @@ it('Dashboard shows the throughput, the 429s and a pause per channel', async () 
   // Once the pause is over, the speed is said again.
   await vi.advanceTimersByTimeAsync(2000)
   expect(wrapper.text()).toContain(
-    'SMS: saniyede 98 kişiye gönderiliyor (son 10 saniye); sağlayıcının hız sınırına 3 kez takıldı.',
+    'SMS: saniyede 98 kişiye gönderiliyor (son 10 saniye) ve sağlayıcının hız sınırına 3 kez takıldı.',
   )
   expect(wrapper.text()).not.toContain('kısa bir ara veriliyor')
 
@@ -706,7 +738,7 @@ it('Dashboard shows the throughput, the 429s and a pause per channel', async () 
   )
   expect(wrapper.find('.ui-status--warning').text()).toBe('Bekliyor')
   expect(wrapper.text()).toContain(
-    'Sağlayıcı yavaşlama istedi; SMS gönderimi 1 dk 30 sn sonra sürer.',
+    'Sağlayıcı yavaşlama istedi. SMS gönderimi 1 dk 30 sn sonra devam eder.',
   )
   expect(wrapper.text()).toContain('SMS: sağlayıcının hız sınırına 21 kez takıldı.')
   expect(wrapper.text()).not.toContain('kısa bir ara')

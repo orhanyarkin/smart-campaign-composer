@@ -37,10 +37,10 @@ export const PROBLEM_SENTENCES: Record<string, (f: string, field: string) => str
   multiline_subject: () => 'E-posta konusu birden fazla satıra yayılmıştı.',
   control_character: (f) => `${f} görünmeyen bir karakter içeriyordu.`,
   placeholder: (f) => `${f} tanınmayan bir kişiselleştirme alanı içeriyordu.`,
-  link_in_subject: () => 'E-posta konusuna bağlantı konmuştu; bağlantı yalnızca metinde olabilir.',
-  name_suffix: (f) => `${f} isme ek getirmişti; isim yalnızca hitap olarak kullanılabilir.`,
+  link_in_subject: () => 'E-posta konusuna bağlantı konmuştu. Bağlantı yalnızca metinde olabilir.',
+  name_suffix: (f) => `${f} isme ek getirmişti. İsim yalnızca hitap olarak kullanılabilir.`,
   raw_link: (f) =>
-    `${f} kendi yazdığı bir bağlantı ya da adres içeriyordu; bağlantıyı uygulama ekler.`,
+    `${f} kendi yazdığı bir bağlantı ya da adres içeriyordu. Bağlantıyı uygulama ekler.`,
   other_digit: (f) => `${f} başka bir alfabenin rakamlarını içeriyordu.`,
   percent_not_in_brief: (f) => `${f} brief'te olmayan bir indirim oranı içeriyordu.`,
   amount_not_in_brief: (f) => `${f} brief'te olmayan bir tutar içeriyordu.`,
@@ -49,11 +49,11 @@ export const PROBLEM_SENTENCES: Record<string, (f: string, field: string) => str
     field in LIMITS
       ? `${f} ${number.format(LIMITS[field as ContentField])} karakteri aşıyordu.`
       : `${f} karakter sınırını aşıyordu.`,
-  sms_circumflex: () => "SMS'te şapkalı bir harf (â, î, û) vardı; bu, SMS sayısını artırır.",
+  sms_circumflex: () => "SMS'te şapkalı bir harf (â, î, û) vardı. Bu, SMS sayısını artırır.",
   sms_typographic_mark: () =>
-    "SMS'te kıvrık tırnak ya da üç nokta gibi bir işaret vardı; bu, SMS sayısını artırır.",
+    "SMS'te kıvrık tırnak ya da üç nokta gibi bir işaret vardı. Bu, SMS sayısını artırır.",
   sms_outside_tables: () =>
-    "SMS'te emoji ya da her SMS'e daha az karakter sığdıran bir karakter vardı; bu, SMS sayısını artırır.",
+    "SMS'te emoji ya da her SMS'e daha az karakter sığdıran bir karakter vardı. Bu, SMS sayısını artırır.",
   email_circumflex_word: (f) => `${f} brief'te geçmeyen, şapkalı harfli bir kelime içeriyordu.`,
 }
 
@@ -75,8 +75,13 @@ export const EDIT_PROBLEM_SENTENCES: Record<string, (f: string, field: string) =
     'E-posta konusuna bağlantı konamaz. {{campaign_url}} yalnızca metinde kullanılabilir.',
   name_suffix: (f) =>
     `${f} isme ek getiriyor. İsimden sonra virgül ya da boşluk gelmeli: "{{first_name}}," gibi.`,
-  raw_link: (f) =>
-    `${f} bir bağlantı ya da adres içeriyor. Bağlantı için {{campaign_url}} yazın; uygulama kampanya bağlantısını ekler.`,
+  // The subject takes no link at all, not even {{campaign_url}} (link_in_subject), so it
+  // is told to delete it, not to move it (the slice-reviewer's m10 and the ux-reviewer's
+  // R3-1, 11b).
+  raw_link: (f, field) =>
+    field === 'email.subject'
+      ? `${f} bir bağlantı ya da adres içeriyor. Adresi konudan silin. Kampanya bağlantısını yalnızca metne ekleyebilirsiniz.`
+      : `${f} bir bağlantı ya da adres içeriyor. Onun yerine {{campaign_url}} yazın.`,
   other_digit: (f) => `${f} başka bir alfabenin rakamlarını içeriyor.`,
   percent_not_in_brief: (f) => `${f} brief'te olmayan bir indirim oranı içeriyor.`,
   amount_not_in_brief: (f) => `${f} brief'te olmayan bir tutar içeriyor.`,
@@ -85,11 +90,11 @@ export const EDIT_PROBLEM_SENTENCES: Record<string, (f: string, field: string) =
     field in LIMITS
       ? `${f} en uzun isimle ${number.format(LIMITS[field as ContentField])} karakteri aşıyor.`
       : `${f} karakter sınırını aşıyor.`,
-  sms_circumflex: () => "SMS'te şapkalı bir harf (â, î, û) var; bu, SMS sayısını artırır.",
+  sms_circumflex: () => "SMS'te şapkalı bir harf (â, î, û) var. Bu, SMS sayısını artırır.",
   sms_typographic_mark: () =>
-    "SMS'te kıvrık tırnak ya da üç nokta gibi bir işaret var; bu, SMS sayısını artırır.",
+    "SMS'te kıvrık tırnak ya da üç nokta gibi bir işaret var. Bu, SMS sayısını artırır.",
   sms_outside_tables: () =>
-    "SMS'te emoji ya da her SMS'e daha az karakter sığdıran bir karakter var; bu, SMS sayısını artırır.",
+    "SMS'te emoji ya da her SMS'e daha az karakter sığdıran bir karakter var. Bu, SMS sayısını artırır.",
   email_circumflex_word: (f) => `${f} brief'te geçmeyen, şapkalı harfli bir kelime içeriyor.`,
 }
 

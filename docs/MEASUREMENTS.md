@@ -11,14 +11,16 @@ channel, both channels at once, on one worker:
 |---|---|---|
 | Slice 5, 2026-12-01 (pull request #9) | 97.8 to 98.5 | 0 |
 | Slice 8, 2026-12-01, after the send lock, three runs | 97.5 to 97.8 | 0 |
+| After B-1, 2026-12-02, whose claim also reads the approval's send time, three runs | 97.4 to 98.1 | 0 |
 
 This is the one shared run, under the race detector, of
 `TestSend_NoRateLimit429sAndAtLeast90PerSecondWithoutFailures`, which logs these
 figures and asserts at least 90 a second and no 429, and of
 `TestSend_DispatchLogAtMost100PerChannelInAnySlidingSecond`, which asserts that no
 sliding second holds more than 100; the mock answers each call in 50 to 300 ms. The
-limit, not the database, sets the speed. The slice 8 runs were on an AMD Ryzen 5 7500F
-(8 threads) under WSL2 with Docker 29.9.3.
+limit, not the database, sets the speed. The slice 8 and B-1 runs were on an AMD Ryzen
+5 7500F (8 threads) under WSL2 with Docker 29.9.3, each B-1 run a process of its own
+(`go test -v -count=1`, since the test's run is shared within a process).
 
 **Failures and recovery, by hand on the stack** (slice 5, pull request #9): a send of
 2,502 messages with the worker killed in the middle and started again ended with every

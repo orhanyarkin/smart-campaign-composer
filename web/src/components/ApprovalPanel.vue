@@ -234,10 +234,14 @@ function tooLong(details: Record<string, unknown>): { channel: Channel; notice: 
   const length = lengths[field]
   const what =
     field === 'sms.body' ? 'SMS' : field === 'email.subject' ? 'E-posta konusu' : 'E-posta metni'
+  // The instruction names what to shorten, so no sentence starts with a number (the
+  // ux-reviewer's U2, 11b). The notice is a banner's title, a plain string, so a no-break
+  // space keeps each count with its word (ui-taste, round 2's N1).
+  const shorten = field === 'email.subject' ? 'Konuyu' : 'Metni'
   const cut =
     length !== undefined && length > LIMITS[field]
-      ? ` ${what} bu isimle ${number.format(length)} karakter oluyor; ${number.format(length - LIMITS[field])} karakter kısaltın.`
-      : ` ${what} bu isimle sınırı aşıyor; kısaltın.`
+      ? ` ${what} bu isimle ${number.format(length)}\u00a0karakter oluyor, sınır ${number.format(LIMITS[field])}. ${shorten} ${number.format(length - LIMITS[field])}\u00a0karakter kısaltın.`
+      : ` ${what} bu isimle sınırı aşıyor. ${shorten} kısaltın.`
   return {
     channel: field === 'sms.body' ? 'sms' : 'email',
     notice: `Onay anında kitlede daha uzun bir isim çıktı. ${nothing}${cut}`,
@@ -320,7 +324,7 @@ async function doApprove() {
         banner.value = {
           tone: 'info',
           title,
-          text: `${nothing} Güncel hali aşağıda; okuyup yeniden onaylayın.`,
+          text: `${nothing} Güncel hâlini aşağıda okuyup yeniden onaylayın.`,
         }
         break
       }

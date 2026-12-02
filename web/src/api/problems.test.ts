@@ -51,4 +51,11 @@ it('every content problem code has a present-tense sentence for the marketer’s
   expect(editProblemSentence({ field: 'sms.body', code: 'too_long', message: 'x' })).toBe(
     'SMS en uzun isimle 160 karakteri aşıyor.',
   )
+  // The subject takes no {{campaign_url}} either, so it is never told to write one.
+  expect(editProblemSentence({ field: 'email.subject', code: 'raw_link', message: 'x' })).toBe(
+    'E-posta konusu bir bağlantı ya da adres içeriyor. Adresi konudan silin. Kampanya bağlantısını yalnızca metne ekleyebilirsiniz.',
+  )
+  expect(editProblemSentence({ field: 'email.body', code: 'raw_link', message: 'x' })).toBe(
+    'E-posta metni bir bağlantı ya da adres içeriyor. Onun yerine {{campaign_url}} yazın.',
+  )
 })

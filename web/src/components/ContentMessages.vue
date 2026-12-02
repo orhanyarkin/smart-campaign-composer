@@ -103,7 +103,7 @@ const name = computed(() =>
 const linkNote = computed(() =>
   linksFinal
     ? 'Bağlantı kampanyanın kendi bağlantısıdır. Bağlantı ve yasal metin otomatik eklenir ve sayıma dahildir.'
-    : 'Bağlantı onayda oluşturulur; şimdilik aynı uzunlukta bir örnek gösterilir. Bağlantı ve yasal metin otomatik eklenir ve sayıma dahildir.',
+    : 'Gerçek bağlantı onayda oluşturulur. O zamana kadar yerinde aynı uzunlukta bir örnek gösterilir. Bağlantı ve yasal metin otomatik eklenir ve sayıma dahildir.',
 )
 
 const preview = computed(() => {
@@ -251,11 +251,11 @@ const show = (ch: Channel) => channels.includes(ch)
             <UiDetails summary="SMS ayrıntıları">
               <p class="t-num">{{ sms.length }}</p>
               <p v-for="reason in sms.reasons" :key="reason">
-                {{ reason }} SMS sayısı kişinin ismine göre değişebilir;
+                {{ reason }} SMS sayısı kişinin ismine göre değişebilir.
                 {{
                   approved
-                    ? 'gönderilen sayı gönderimde sayılır.'
-                    : 'kesin sayı gönderimde belli olur.'
+                    ? 'Gönderilen sayı gönderimde sayılır.'
+                    : 'Kesin sayı gönderimde belli olur.'
                 }}
               </p>
               <p>{{ linkNote }}</p>

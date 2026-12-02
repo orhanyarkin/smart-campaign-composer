@@ -68,7 +68,7 @@ const recountedLines = computed(() =>
     return before === undefined || now === undefined || before === now
       ? []
       : [
-          `${NAMES[ch]}: gördüğünüz ${number.format(before)} kişi; onay anında ${number.format(now)} kişi olarak yeniden sayıldı.`,
+          `${NAMES[ch]}: gördüğünüz ${number.format(before)} kişi, onay anında ${number.format(now)} kişi olarak yeniden sayıldı.`,
         ]
   }),
 )
@@ -99,7 +99,10 @@ const countedLine = computed(() => {
     return `${time.value} itibarıyla, onay anında yeniden sayıldı.`
   }
   const brief = fromBrief ? "Brief'te istenen kanallar seçili geldi. " : ''
-  return `${brief}${time.value ? `${time.value} itibarıyla sayıldı; ` : ''}onaylarken yeniden sayılır.`
+  const counted = time.value
+    ? `${time.value} itibarıyla sayıldı ve onaylarken yeniden sayılır.`
+    : 'Onaylarken yeniden sayılır.'
+  return `${brief}${counted}`
 })
 
 const approvedAt = computed(() =>

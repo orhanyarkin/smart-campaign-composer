@@ -1,0 +1,9 @@
+# Every text file is checked out with LF line endings on every platform, whatever the
+# clone's core.autocrlf says. Git for Windows sets core.autocrlf=true by default, and a
+# CRLF checkout breaks the shell scripts (bash reads "\r" as part of each command), the
+# hooks, and the files the containers mount or build from (NFR-OPS-08).
+* text=auto eol=lf
+
+# Never converted, whatever git guesses.
+*.png binary
+*.woff2 binary

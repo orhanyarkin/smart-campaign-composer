@@ -1,11 +1,13 @@
 # Session exports
 
 One Claude Code session per slice step, exported with `/export` as `NN-<name>.txt`. A
-letter after the number (`03b`, `05c`) continues the session before it, with two
-exceptions: `09b` is a read-only code tour (below), and `10b-dev-tools` is work of its
-own after slice 8, the API document and the developer tools (D-27, D-28). Every file is
-scrubbed with `scripts/scrub-sessions --fix`, then `--check`, before it is committed
-(DEL-06).
+letter after the number marks a session between the numbered ones. `03b`, `04b`, `05b`
+and `06b` continue the slice of the session before them. The others are work of their
+own: `05c-marketer-ux` and `07b-marketing-copy` are pull requests between slices,
+`09b` is a read-only code tour (below), `10b-dev-tools` the API document and the
+developer tools after slice 8 (D-27, D-28), and `11b-copy-and-docs` the copy and docs
+work after B-1. Every file is scrubbed with `scripts/scrub-sessions --fix`, then
+`--check`, before it is committed (DEL-06).
 
 ## A note from the author
 
@@ -71,6 +73,32 @@ and the sessions after it moved up by one, so slice 7 is `09-dashboard` and slic
 | `10-delivery` | Slice 8, the delivery check |
 | `10b-dev-tools` | The API document and the developer tools, after slice 8 |
 | `11-bonus-schedule` | Bonus B-1, the scheduled send |
+| `11b-copy-and-docs` | After B-1: UI copy without semicolons (FR-UI-03), the developer guide, the same clone on every OS (NFR-OPS-08), the docs checked against the code |
+
+## The advisor
+Besides the agents in `.claude/agents/`, the sessions ran with Claude Code's advisor: a
+second model that the working agent consults, which sees the whole conversation and
+answers with advice. The agent called it before it committed to an approach and before
+it called a piece of work done. It was Fable 5.2 throughout, set in the user's own
+Claude Code settings, not in this repository, so a clone does not get it. Each call
+shows in the exports as "Advising using Fable 5.2", and its answer as "Advisor has
+reviewed the conversation". The 20 sessions up to `11-bonus-schedule` hold 41 such
+answers, in 19 of them. A few calls show their first line twice, or were interrupted,
+so the answers are counted, not the first lines. `07-approval`'s export shows none:
+most of that export was rendered from the raw transcript by a script (below).
+
+Its advice reaches the agent alone, and the export's next lines show what the agent
+did with it. Three examples:
+- `03-skeleton.txt:5821`: right after an advisor review, the agent saw that its proof
+  of gosec's SQL rules had used `database/sql`, while the project uses pgx. That led to
+  the SQL guard test and to the slice-reviewer ([LOOKING-BACK](../docs/LOOKING-BACK.md)).
+- `05-content.txt:6074`: before a push, it named failures `make verify` would hit once
+  Docker was back, and the agent fixed them first.
+- `05c-marketer-ux.txt:9440`: it found old wording that SPEC still held across a line
+  break, a status line that changed height, and a weak test.
+
+The independent reviews are the slice-reviewer's and the ux-reviewer's, each in a
+fresh context, with their findings posted on the pull requests.
 
 ## 07-approval: rendered from the raw transcript
 

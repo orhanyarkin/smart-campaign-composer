@@ -72,7 +72,8 @@ runs in Docker.
 ## Commands
 Everything runs in containers; `make help` lists the targets.
 - **Run `make verify` before saying a task is done.** It runs `lint`, `typecheck`,
-  `test`, `trace` and `smoke`, the same checks as CI.
+  `test`, `trace` and `smoke`: what CI checks, except the security scans (`make security`)
+  and the README run (`scripts/readme-commands`).
 - `docker compose up` starts the app (UI at http://localhost:8080); `make status` and
   `make e2e` check a running stack; `docker compose down` stops it.
 - `docker compose --profile devtools up -d` adds the developer tools (D-28): Swagger UI
@@ -86,7 +87,10 @@ Everything runs in containers; `make help` lists the targets.
   containers.
 - `make lint`, `make typecheck`, `make trace`, `make security` (gitleaks, govulncheck,
   npm audit, and `make trivy` for the images).
-- One shell test file: `scripts/test/run.sh scripts/test/<name>_test.sh` (`-k` filters).
+- One package, file or test: `make test-go PKG=./internal/<pkg> TEST=<name>`,
+  `make test-web FILE=src/<path>.test.ts TEST=<name>`,
+  `make test-shell FILE=scripts/test/<name>_test.sh TEST=<name>`, `make e2e TEST=<name>`
+  ([`docs/DEVELOPING.md`](docs/DEVELOPING.md#run-one-test)).
 - `make eval` calls the real Claude API and spends the user's money. Claude prepares
   the command and its estimate, and the user runs it; without `YES=1` it only prints
   the plan and the estimate. `make eval-report RUN=<file>` grades a recorded run again
@@ -115,11 +119,12 @@ Everything runs in containers; `make help` lists the targets.
   can (their deny rules still apply). Ask the user before any other Bash workaround.
 
 ## Layout
-- `docs/`: `CASE.md`, `SPEC.md`, `PLAN.md`, and the README's long forms
-  (`WALKTHROUGH.md`, `EVAL.md`, `MEASUREMENTS.md`, `SECURITY.md`, `LIMITATIONS.md`,
-  `LOOKING-BACK.md`, `SOURCES.md`). The README keeps a short summary of each, its
-  `sh` blocks (CI runs them), the AI tooling table, the table beyond the happy path,
-  the runbook and the headings SPEC's Proofs name.
+- `docs/`: `CASE.md`, `SPEC.md`, `PLAN.md`, `DEVELOPING.md` (the developer guide:
+  editor setup, the package map, adding a segment field or an endpoint, running one
+  test), and the README's long forms (`WALKTHROUGH.md`, `EVAL.md`, `MEASUREMENTS.md`,
+  `SECURITY.md`, `LIMITATIONS.md`, `LOOKING-BACK.md`, `SOURCES.md`). The README keeps
+  a short summary of each, its `sh` blocks (CI runs them), the AI tooling table, the
+  table beyond the happy path, the runbook and the headings SPEC's Proofs name.
 - `backend/`: one Go module.
   - `cmd/{api,worker,mockprovider,migrate,seed,eval}`: one binary each, built into one
     image.

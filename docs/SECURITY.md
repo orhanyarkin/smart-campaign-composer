@@ -18,7 +18,8 @@ with a data directory that is empty": the postgres image documentation,
 https://hub.docker.com/_/postgres, checked 2026-11-28.)
 
 **Checks in CI** (the `security` job, and the `image-scan` job for Trivy; locally
-`make security` runs them all):
+`make security` runs them all but the session scrub, which is `scripts/scrub-sessions
+--check`):
 
 | Check | What fails it |
 |---|---|

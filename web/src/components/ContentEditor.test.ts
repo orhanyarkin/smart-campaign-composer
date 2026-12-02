@@ -1,8 +1,9 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { RenderContext } from '../api/campaigns'
+import type { Campaign, RenderContext } from '../api/campaigns'
 import vectors from '../testdata/limits_vectors.json'
 import ContentEditor from './ContentEditor.vue'
+import ContentMessages from './ContentMessages.vue'
 import ContentPreview from './ContentPreview.vue'
 
 let mounted: VueWrapper | undefined
@@ -234,7 +235,7 @@ it('ContentEditor shows the SMS parts the shared vectors expect', async () => {
     "ç, ğ, ı ve ş gibi harfler SMS'te iki karakter yer tuttuğu için metin tek SMS'e sığmıyor.",
   )
   expect(sms.text()).toContain(
-    'SMS sayısı kişinin ismine göre değişebilir; kesin sayı gönderimde belli olur.',
+    'SMS sayısı kişinin ismine göre değişebilir. Kesin sayı gönderimde belli olur.',
   )
 })
 
@@ -288,7 +289,7 @@ it('ContentEditor offers approval only once the copy is validated', async () => 
   expect(wrapper.emitted('origin')?.at(-1)).toEqual([false])
   // Regenerating clears the saved copy at once, and the screen says so beside the button.
   expect(wrapper.get('.content-warning').text()).toBe(
-    'Yeniden üretirseniz kayıtlı mesajlar silinir; yenileri kontrolden geçmezse mesaj kalmaz.',
+    'Yeniden üretirseniz kayıtlı mesajlar silinir. Yeni mesajlar kontrolden geçmezse hiç mesaj kalmaz.',
   )
 })
 
@@ -351,7 +352,7 @@ it('ContentEditor explains each failure and clears the partial text', async () =
       ],
       problems: [
         'SMS 160 karakteri aşıyordu.',
-        "SMS'te şapkalı bir harf (â, î, û) vardı; bu, SMS sayısını artırır.",
+        "SMS'te şapkalı bir harf (â, î, û) vardı. Bu, SMS sayısını artırır.",
         'E-posta konusu bir kurala uymuyordu.',
       ],
       actions: ['Yeniden üret', "Brief'i düzenle"],
@@ -438,7 +439,8 @@ it('ContentEditor explains each failure and clears the partial text', async () =
         new Response(
           JSON.stringify({
             code: 'sms_budget_too_small',
-            message: "Kitledeki en uzun isimle SMS'e 24 karakter kalıyor; en az 30 gerekli.",
+            message:
+              "Kitledeki en uzun isimle SMS'e 24 karakter kalıyor. Mesaj için en az 30 karakter gerekli.",
             details: {},
           }),
           {
@@ -664,6 +666,56 @@ it('ContentEditor asks before regenerating edited messages', async () => {
   expect(fetchMock.mock.calls[1]![0]).toBe('/api/campaigns/c1/content/generate')
 })
 
+// The copy changed in another tab while the marketer edited it. The copy shown is then
+// edited too, by someone else, so the status no longer says the marketer's edit was
+// saved (the ux-reviewer's U1, 11b-copy-and-docs).
+// Covers: FR-CNT-11
+it('ContentEditor never says an edit was saved when the copy changed elsewhere', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({ content: copy, content_hash: 'h1', render_context: renderContext }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    ),
+  )
+  mounted = mount(ContentEditor, {
+    props: { campaignId: 'c1', stageSeconds: 180, hasContent: true, edited: false },
+  })
+  const wrapper = mounted
+  await flushPromises()
+  const campaign: Campaign = {
+    id: 'c1',
+    brief: 'b',
+    status: 'content_ready',
+    brief_revision: 1,
+    rule: null,
+    requested_channels: [],
+    content: copy,
+    content_hash: 'h2',
+    content_edited: true,
+    audience_stage_seconds: 180,
+  }
+  const messages = wrapper.findComponent(ContentMessages)
+
+  messages.vm.$emit('saved', campaign)
+  await flushPromises()
+  expect(wrapper.text()).toContain('Değişikliğiniz kaydedildi.')
+
+  messages.vm.$emit('conflict', { ...campaign, content_hash: 'h3' }, 'content_changed')
+  await flushPromises()
+  expect(wrapper.text()).toContain(
+    'Mesajlar bu sırada başka bir yerde değişti. Değişikliğiniz kaydedilmedi. Güncel hâli gösteriliyor.',
+  )
+  expect(wrapper.text()).not.toContain('Değişikliğiniz kaydedildi.')
+  // The status adds no save word at all: the banner says what is shown (round 2).
+  expect(wrapper.text()).not.toContain('Kaydedildi.')
+  expect(wrapper.get('.content-status').text()).toBe('Kontrolden geçti')
+})
+
 // Covers: FR-CNT-03
 it('ContentEditor opens the message edit the approval asks for, once', async () => {
   const stream = sse()
@@ -688,7 +740,7 @@ it('ContentEditor opens the message edit the approval asks for, once', async () 
     }),
   )
   const notice =
-    'Onay anında kitlede daha uzun bir isim çıktı. Hiçbir şey onaylanmadı. SMS bu isimle 163 karakter oluyor; 3 karakter kısaltın.'
+    'Onay anında kitlede daha uzun bir isim çıktı. Hiçbir şey onaylanmadı. SMS bu isimle 163\u00a0karakter oluyor, sınır 160. Metni 3\u00a0karakter kısaltın.'
   mounted = mount(ContentEditor, {
     props: {
       campaignId: 'c1',

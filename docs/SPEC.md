@@ -90,6 +90,7 @@ disagree, fix one of them in the same change.
 | Frequency capping | Suggestion S-04. A new campaign is a new send: people who got an earlier campaign get the new one too, and the screen does not warn (the user's decision, 2026-12-01) |
 | Multi-tenancy, UI localisation | Single tenant, Turkish UI |
 | Data retention and KVKK deletion flows | Not part of the case |
+| Monitoring, alerting and tracing | Each process serves `/metrics` in the Prometheus format, ready to be scraped (FR-OBS-02), and health endpoints (FR-OBS-03), and logs JSON with a request id. No Prometheus server, Grafana, alert or tracing runs; the dashboard and the status page are the views (the user's note, 2026-12-02) |
 | Bonuses B-2..B-4 | Start only after the core is done (§10); B-1 scheduled send is done. B-1..B-3 are three of the CASE's four bonuses (its fourth, the CI pipeline, is core: DEL-07); B-4 is the user's own idea |
 | Turkish grammar and fluency of the copy | No rule checks them, and the eval measures only the rules: a case suffix the verb does not take passes every check. The marketer reads every message before approving it, and that is where it is caught (D-09, the user's decision 2026-12-01). An LLM judge for the eval is B-4 |
 
@@ -854,6 +855,9 @@ attempts.**
     `{field, code}`), and nothing is saved. Valid -> a new hash.
   - A stale base hash -> 409 `content_changed` with the current content. After approval
     -> 409 `campaign_approved`. A campaign with no copy -> 409 `content_required`.
+  - On a 409 `content_changed` the screen shows the current copy and says the change
+    was not saved. Its status then names no save, since the copy shown may hold
+    someone else's edit (the ux-reviewer's U1, `11b-copy-and-docs`).
   - A saved edit marks the copy as edited, until a new generation replaces it:
     - the label reads "Yapay zekâ ile hazırlandı, elle düzenlendi";
     - "Neler kontrol edildi?" leaves out rule A, which an edit does not run;
@@ -867,7 +871,8 @@ attempts.**
   `TestEditContent_RejectedAfterApproval`, `TestEditContent_MarksCopyEditedUntilRegenerated`,
   `TestEditContent_RejectsCampaignWithoutCopy`,
   vitest `MessageEdit shows each problem under its field in the marketer's words`,
-  vitest `ContentEditor asks before regenerating edited messages`
+  vitest `ContentEditor asks before regenerating edited messages`, vitest
+  `ContentEditor never says an edit was saved when the copy changed elsewhere`
 - Code: `internal/campaign/edit.go`, `internal/content`, `web/src/components/MessageEdit.vue`,
   `web/src/api/problems.ts` (`EDIT_PROBLEM_SENTENCES`), `web/src/components/ContentEditor.vue`
 
@@ -1695,6 +1700,37 @@ attempts.**
   `web/src/composables/useTheme.ts`, `web/src/components/ui/ThemeToggle.vue`,
   `web/src/components/AppHeader.vue`, `web/index.html`
 
+**FR-UI-03 No semicolon inside a sentence of UI copy.**
+- Why: a semicolon inside a sentence reads as AI-written (the user's rule,
+  2026-12-02, after reading B-1's ux-reviewer round). ui-taste's "Don't" list holds the
+  rule; a check keeps the screens and the api to it.
+- Accept:
+  - The Turkish text the marketer reads, on every screen and in the `message` of every
+    api error, has no semicolon inside a sentence: two short sentences, or one joined
+    with a plain word ("için", "ama", "ve").
+  - A check over the source fails on a string literal, a part of a template literal, a
+    template's text or an attribute value that holds Turkish copy and a semicolon
+    followed by more text, and on a separator made of one (`'; '`), which joins copy
+    when the page runs. It reads the source, so it covers the states no test renders.
+  - Out of the check, each for its reason: the six files of `internal/content` that
+    write the repair notes, which go to the model and never reach the screen (D-21), so
+    changing them would change the input the eval measured (the package's footer and
+    render text reach the recipient and are checked, and so is any new file); the
+    prompts (`internal/llm/prompts`); the eval's report (`internal/eval`, English, for
+    the developer); tests, which quote what a screen must not show. Log lines are
+    English and are not copy. A listed file that no longer exists fails the check.
+  - Text is read as the page shows it: an escape (`\u00a0`, `\n`) or an entity
+    (`&nbsp;`) after a semicolon counts as a space.
+  - Copy is told by a Turkish letter inside a word ("değişti"), so a Turkish sentence
+    with none (assumption: rare in this UI) is not seen.
+  - A colon that chains two clauses is in the same rule, by review only (ui-taste, the
+    ux-reviewer): the check cannot tell it from a label ("SMS:", "Örnek:").
+- Tests: vitest `UI copy has no semicolon inside a sentence`, vitest
+  `copy check finds a semicolon in text, attributes, strings and separators`,
+  `TestCopy_APIMessagesHaveNoSemicolonInsideASentence`
+- Code: `web/src/copyRules.ts`, `backend/internal/httpapi/copy_test.go`,
+  `.claude/skills/ui-taste/SKILL.md`
+
 ## 7. Non-functional requirements
 ### 7.1 Reliability (NFR-REL)
 **NFR-REL-01 Controlled errors.**
@@ -2130,6 +2166,38 @@ Added after S8 at the user's request (`ai-sessions/10b-dev-tools`).
 - Code: `compose.yaml` (`x-devtools`, `api-docs`, `db-proxy`), `tools/devtools/`,
   `Makefile` (`devtools-check`, `smoke`, `trivy`), `.github/dependabot.yml`,
   `scripts/test/compose_test.sh`
+
+**NFR-OPS-08 A clone works the same on Linux, macOS and Windows.**
+Added after B-1 at the user's request (`ai-sessions/11b-copy-and-docs`): a clone made
+with Git for Windows checked the shell scripts out with CRLF, which breaks `make test`.
+- Accept:
+  - Every text file is checked out with LF line endings whatever the clone's
+    `core.autocrlf` says (`.gitattributes`: `* text=auto eol=lf`), and is stored with LF.
+    PNG and woff2 files are binary and never converted. A clone made with
+    `core.autocrlf=true` has no CR in a script, a Markdown or an SQL file, and its
+    scripts run.
+  - No two paths, of files or of folders, differ only in case, no path holds a character
+    or a name Windows refuses, there is no symlink, no path is over 150 characters, and
+    every file that starts with `#!` is executable. Each scan first runs on a sample of
+    what it must refuse.
+  - The Makefile needs nothing newer than GNU make 3.81 (the version macOS has carried,
+    assumption), except `.SHELLFLAGS`, which 3.81 ignores. A recipe of several commands
+    therefore stops on a failure by itself (`&&`, `|| exit 1`, an explicit exit). This
+    is read from the Makefile, not run on 3.81.
+  - Every base image has a linux/arm64 build as well as linux/amd64, so Apple Silicon
+    runs them natively. The three pinned by digest (Swagger UI, Trivy, distroless) are
+    multi-platform indexes. Checked against the registries on 2026-12-02, not by a test.
+  - The scripts that run on the host (`scripts/readme-commands`,
+    `scripts/scrub-sessions`, the hooks) use no bash 4 feature, so the bash 3.2 of
+    macOS runs them (read, not tested). On Windows the commands run in WSL 2.
+  - Only the screenshot comparison depends on the platform, and it runs in CI only
+    (A-33).
+- Tests: `test_gitattributes_keeps_lf_in_a_windows_style_clone`,
+  `test_every_tracked_file_is_lf_text_or_binary`,
+  `test_paths_work_on_windows_macos_and_linux`,
+  `test_makefile_needs_no_make_newer_than_macos_ships`
+- Code: `.gitattributes`, `.editorconfig` (editors that read it write LF too),
+  `scripts/test/portability_test.sh`, `README.md` (Setup)
 
 ### 7.6 Accessibility (NFR-A11Y)
 **NFR-A11Y-01 Keyboard, focus, live regions, contrast and motion.**
@@ -3311,7 +3379,7 @@ https://mevzuat.gov.tr/anasayfa/MevzuatFihristDetayIframe?MevzuatNo=20914&Mevzua
 | `{{first_name}}` | FR-CNT-02, FR-CNT-04, FR-CNT-05 |
 | (Beyond CASE) legal footer, unsubscribe, SMS short link | FR-CNT-14, FR-CNT-15, FR-CNT-16 |
 | (Beyond CASE) SMS parts with the Turkish table, plain characters in generated copy | FR-CNT-10, FR-CNT-17 |
-| (Beyond CASE) shared UI foundation, themes, accessibility | FR-UI-01, FR-UI-02, NFR-A11Y-01, TOOL-08 |
+| (Beyond CASE) shared UI foundation, themes, accessibility, copy without semicolons | FR-UI-01, FR-UI-02, FR-UI-03, NFR-A11Y-01, TOOL-08 |
 | (Beyond CASE) elapsed time and cancel during LLM calls | FR-AUD-11, FR-CNT-09, FR-LLM-03 |
 | Claude API key from `.env`, model choice | FR-LLM-01, EVAL-01..03 |
 | Async queue, 100/s per channel | FR-SND-01, FR-SND-02 |
@@ -3322,7 +3390,7 @@ https://mevzuat.gov.tr/anasayfa/MevzuatFihristDetayIframe?MevzuatNo=20914&Mevzua
 | `.env` / `.env.example` | DEL-05, NFR-SEC-04 |
 | Seed of a few thousand users | FR-SEED-01 |
 | Mock provider with errors, latency, 429 | FR-MCK-01..05 |
-| `docker compose up`, `make test`, README, DECISIONS, ai-sessions | DEL-01..06 |
+| `docker compose up`, `make test`, README, DECISIONS, ai-sessions | DEL-01..06; the same clone on Linux, macOS and Windows: NFR-OPS-08 |
 | Scope note (unfinished items in README) | §2.3, DEL-03 |
 | Bonus CI | DEL-07 |
 | Bonus scheduled send | B-1 |

@@ -185,17 +185,17 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpapi.WriteError(w, http.StatusConflict, conflict.Code, conflictMessages[conflict.Code],
 			map[string]any{"campaign": a.withLimits(conflict.Campaign)})
 	case errors.As(err, &invalid):
-		httpapi.WriteError(w, http.StatusUnprocessableEntity, "invalid_content", "Mesajlar kurallara uymuyor; hiçbir şey kaydedilmedi.",
+		httpapi.WriteError(w, http.StatusUnprocessableEntity, "invalid_content", "Mesajlar kurallara uymuyor. Hiçbir şey kaydedilmedi.",
 			map[string]any{"errors": problemList(invalid.Problems)})
 	case errors.As(err, &changed):
-		httpapi.WriteError(w, http.StatusConflict, "audience_changed", "Kitle onay anında yeniden sayıldı ve büyüdü; hiçbir şey onaylanmadı.",
+		httpapi.WriteError(w, http.StatusConflict, "audience_changed", "Kitle onay anında yeniden sayıldı ve büyüdü. Hiçbir şey onaylanmadı.",
 			map[string]any{"preview_counts": changed.Preview, "frozen_counts": changed.Frozen, "counted_at": changed.CountedAt})
 	case errors.As(err, &empty):
-		httpapi.WriteError(w, http.StatusUnprocessableEntity, "empty_audience", "Seçili kanallarda gönderilecek kimse yok; hiçbir şey onaylanmadı.",
+		httpapi.WriteError(w, http.StatusUnprocessableEntity, "empty_audience", "Seçili kanallarda gönderilecek kimse yok. Hiçbir şey onaylanmadı.",
 			map[string]any{"frozen_counts": empty.Frozen, "counted_at": empty.CountedAt})
 	case errors.As(err, &tooLong):
 		httpapi.WriteError(w, http.StatusUnprocessableEntity, "content_too_long",
-			"Onay anındaki kitlede daha uzun bir isim var ve mesaj bu isimle sınırı aşıyor; hiçbir şey onaylanmadı.",
+			"Onay anındaki kitlede daha uzun bir isim var ve mesaj bu isimle sınırı aşıyor. Hiçbir şey onaylanmadı.",
 			map[string]any{"errors": problemList(tooLong.Problems), "lengths": tooLong.Lengths})
 	case errors.As(err, &window):
 		httpapi.WriteError(w, http.StatusUnprocessableEntity, window.Code, sendAtMessages[window.Code],
@@ -215,7 +215,7 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, ErrApproved):
 		httpapi.WriteError(w, http.StatusConflict, "campaign_approved", "Onaylanmış bir kampanya değiştirilemez.", nil)
 	case errors.Is(err, ErrBriefChanged):
-		httpapi.WriteError(w, http.StatusConflict, "brief_changed", "Brief bu sırada değişti; kitleyi yeniden çıkarın.", nil)
+		httpapi.WriteError(w, http.StatusConflict, "brief_changed", "Brief bu sırada değişti. Kitleyi yeniden çıkarın.", nil)
 	case errors.Is(err, ErrNoAudience):
 		httpapi.WriteError(w, http.StatusNotFound, "no_audience", "Bu kampanyanın henüz bir kitle kuralı yok.", nil)
 	case errors.Is(err, ErrKeyReused):
@@ -226,7 +226,7 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpapi.WriteError(w, http.StatusConflict, "audience_blocked", "Kitle, uygulamanın hedefleyemediği ölçütler içeriyor. Önce brief'i düzenleyin.", nil)
 	case errors.As(err, &budgetErr):
 		httpapi.WriteError(w, http.StatusUnprocessableEntity, "sms_budget_too_small",
-			fmt.Sprintf("Kitledeki en uzun isimle SMS'e %d karakter kalıyor; en az %d gerekli.", budgetErr.WithoutLink, content.MinSMSBudget),
+			fmt.Sprintf("Kitledeki en uzun isimle SMS'e %d karakter kalıyor. Mesaj için en az %d karakter gerekli.", budgetErr.WithoutLink, content.MinSMSBudget),
 			map[string]any{"budget_without_link": budgetErr.WithoutLink, "min": content.MinSMSBudget})
 	default:
 		switch runCode(err) {
