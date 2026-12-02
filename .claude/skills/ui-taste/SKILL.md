@@ -117,6 +117,7 @@ copy) is the main thing on the page; numbers support it and line up.
   --label-width: 10rem;
   --count-width: 4rem;
   --count-label-width: 13rem;
+  --datetime-width: 16rem;
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-pill: 9999px;
@@ -172,7 +173,8 @@ copy) is the main thing on the page; numbers support it and line up.
 
 ## Components (`web/src/components/ui/`)
 `UiButton` (primary, secondary, ghost, and link for a quiet action inside text or a
-reference label), `UiField` (label, hint, error, counter slot), `UiSection` (a titled
+reference label), `UiField` (label, hint, error, counter slot; text, or a
+`datetime-local` with `min` and `max`), `UiSection` (a titled
 region, no frame; `quiet` for the reference column), `UiFigure` (a count row inside a
 `<dl>`), `UiStatus`, `UiBanner` (blocking messages and warnings before a destructive
 action only), `UiDetails` ("Ayrıntılar": secondary information, closed by default),
@@ -180,8 +182,10 @@ action only), `UiDetails` ("Ayrıntılar": secondary information, closed by defa
 `ThemeToggle`, `UiSkeleton` (a placeholder in the shape of what loads, see "Waiting"),
 `UiSegmented` (toggle buttons with `aria-pressed` for one choice of what is shown, such
 as the recipient a message is rendered for), `UiCheckbox` (a checkbox row with a
-figure on the right, such as a channel and its count), and `UiCountTable` (counts side
-by side, a row per count and a column per subject, such as a send's counts per channel).
+figure on the right, such as a channel and its count), `UiRadioGroup` (radio rows for one
+choice of what happens, such as when a send starts: a decision, not a view switch), and
+`UiCountTable` (counts side by side, a row per count and a column per subject, such as a
+send's counts per channel).
 `UiFigure quiet` is a row that qualifies a result above it. Views compose them and do not restyle them; a new need becomes a
 component here first.
 
@@ -226,6 +230,10 @@ nothing looks like a template (2026-11-30).
 - Purple-to-blue gradients, glass, emoji as icons, everything centred.
 - A coloured bar on the side of a callout.
 - Em dashes or en dashes in UI copy: use a comma, a period or "ile ... arası".
+- A semicolon, or a colon that chains two clauses, inside a sentence of UI copy (the
+  user's rule, 2026-12-02: it reads as AI-written): write two short sentences, or join
+  them with a plain word ("için", "ama", "ve"). This holds for the Turkish `message` of
+  an API error too.
 - Filler labels and generic copy; animation with no reason.
 - Red for something the marketer does not have to fix.
 - The same text twice on one screen (a template and its preview, a heading and a title

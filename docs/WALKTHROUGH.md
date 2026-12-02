@@ -90,6 +90,20 @@ message's edit opens and says by how much. After approval the brief, the audienc
 the messages cannot change (the API answers 409, and a database trigger refuses it
 too), and the screens show the frozen counts.
 
+**Scheduled send** (B-1, D-29). Above "Onayla", "Ne zaman gönderilsin?" is "Hemen" by
+default, and the approval is then the one above. "İleri bir tarihte" opens a date and
+time in Türkiye time, 5 minutes to 7 days ahead: the wall time goes to the server as
+typed and is read in `DISPLAY_TZ`, whatever zone the browser is in. The approval still
+counts and freezes the audience at once; each delivery is due at the chosen time, and
+the claim also checks the approval's time, so nothing leaves before it, and a worker
+that restarts meanwhile still sends on time. Consent is read again before each message,
+as always, so whoever revokes it while the send waits drops out. Until the worker takes
+the first message, "Gönderimi iptal et" on the dashboard cancels every delivery in one
+transaction that locks the rows in the claim's order: either all are cancelled and
+none sent, or the cancel is refused and the send goes on. A send whose time passed
+while the worker was down is shown as "Gecikti" and still goes out when the worker is
+back, unless the marketer cancels it; a cancelled campaign cannot be approved again.
+
 ## The send
 The worker then sends. It claims the frozen deliveries from the Postgres queue in
 batches, one channel at a time, and sends each message in a request of its own to the

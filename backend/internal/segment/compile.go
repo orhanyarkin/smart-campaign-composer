@@ -94,7 +94,8 @@ func CountQuery(r Rule, now time.Time) (Query, error) {
 // The freeze (FR-APR-02, D-07) writes the rule's audience for the selected channels into
 // the deliveries, and answers like the count: how many per channel, and each channel's
 // longest first name, now of the frozen rows (FR-CNT-03). $1 is the campaign id, $2 the
-// approval time, $3 the channels; the rule's conditions follow from $4. The users and
+// approval time, $3 the channels, $4 when the send is due (the approval time, or the
+// scheduled time of B-1); the rule's conditions follow from $5. The users and
 // the channel filters are the count's, so the freeze cannot reach anyone the count
 // would not (FR-AUD-04). The key is sha256(campaign_id|user_id|channel) (D-05), and
 // each email gets 128 random bits as its unsubscribe token, base64url (A-40).
@@ -104,7 +105,7 @@ const (
 		"SELECT $1::uuid, u.id, ch.channel, " +
 		"encode(sha256(convert_to($1::uuid::text || '|' || u.id::text || '|' || ch.channel, 'UTF8')), 'hex'), " +
 		"CASE WHEN ch.channel = 'email' THEN rtrim(translate(encode(gen_random_bytes(16), 'base64'), '+/', '-_'), '=') END, " +
-		"$2, $2 FROM users u CROSS JOIN unnest($3::text[]) AS ch (channel) " +
+		"$4, $2 FROM users u CROSS JOIN unnest($3::text[]) AS ch (channel) " +
 		"WHERE ((ch.channel = 'sms' AND " + SMSFilter + ") OR (ch.channel = 'email' AND " + EmailFilter + ")) AND "
 	freezeSuffix = " RETURNING user_id, channel) " +
 		"SELECT count(*) FILTER (WHERE f.channel = 'sms'), count(*) FILTER (WHERE f.channel = 'email'), " +
@@ -112,11 +113,12 @@ const (
 		"(array_agg(u.first_name " + byNameLength + ") FILTER (WHERE f.channel = 'email'))[1] " +
 		"FROM frozen f JOIN users u ON u.id = f.user_id"
 	// freezeArgs is how many arguments come before the rule's.
-	freezeArgs = 3
+	freezeArgs = 4
 )
 
-// FreezeQuery compiles the freeze of r at now for campaign id and channels.
-func FreezeQuery(r Rule, campaignID string, channels []Channel, now time.Time) (Query, error) {
+// FreezeQuery compiles the freeze of r at now for campaign id and channels, with each
+// delivery due at due: now for a send on approval, the scheduled time otherwise (B-1).
+func FreezeQuery(r Rule, campaignID string, channels []Channel, now, due time.Time) (Query, error) {
 	where, args, err := compile(r, now, freezeArgs)
 	if err != nil {
 		return Query{}, err
@@ -132,7 +134,11 @@ func FreezeQuery(r Rule, campaignID string, channels []Channel, now time.Time) (
 		return Query{}, fmt.Errorf("%w: no channel", ErrNotCompilable)
 	}
 	now = now.UTC().Truncate(time.Microsecond)
-	return Query{SQL: freezePrefix + where + freezeSuffix, Args: append([]any{campaignID, now, names}, args...)}, nil
+	due = due.UTC().Truncate(time.Microsecond)
+	if due.Before(now) {
+		return Query{}, fmt.Errorf("%w: the send would be due before the approval", ErrNotCompilable)
+	}
+	return Query{SQL: freezePrefix + where + freezeSuffix, Args: append([]any{campaignID, now, names, due}, args...)}, nil
 }
 
 // compile returns the rule's conditions joined with AND, numbered from $lead+1, and
@@ -271,13 +277,13 @@ func CountAudience(ctx context.Context, db Querier, r Rule, now time.Time) (Coun
 }
 
 // FreezeAudience writes r's audience at now, for channels, into the deliveries of
-// campaign id, and returns the frozen counts per channel with each channel's longest
-// first name among the frozen rows (FR-APR-02, FR-CNT-03). It runs inside the approval
-// transaction tx, so a failure later in the approval leaves no delivery behind. Like
-// CountAudience it hands pgx SQL which is not a constant (NFR-SEC-06, D-13): the
-// compiled rule inside a constant insert, every value bound.
-func FreezeAudience(ctx context.Context, tx Querier, campaignID string, r Rule, channels []Channel, now time.Time) (Counts, error) {
-	q, err := FreezeQuery(r, campaignID, channels, now)
+// campaign id, each due at due, and returns the frozen counts per channel with each
+// channel's longest first name among the frozen rows (FR-APR-02, FR-CNT-03, B-1). It
+// runs inside the approval transaction tx, so a failure later in the approval leaves no
+// delivery behind. Like CountAudience it hands pgx SQL which is not a constant
+// (NFR-SEC-06, D-13): the compiled rule inside a constant insert, every value bound.
+func FreezeAudience(ctx context.Context, tx Querier, campaignID string, r Rule, channels []Channel, now, due time.Time) (Counts, error) {
+	q, err := FreezeQuery(r, campaignID, channels, now, due)
 	if err != nil {
 		return Counts{}, err
 	}

@@ -69,6 +69,8 @@ and the sessions after it moved up by one, so slice 7 is `09-dashboard` and slic
 | `09-dashboard` | Slice 7, the live dashboard |
 | `09b-code-tour` | A read-only tour of the code before delivery; it changed no file |
 | `10-delivery` | Slice 8, the delivery check |
+| `10b-dev-tools` | The API document and the developer tools, after slice 8 |
+| `11-bonus-schedule` | Bonus B-1, the scheduled send |
 
 ## 07-approval: rendered from the raw transcript
 

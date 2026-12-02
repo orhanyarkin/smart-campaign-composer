@@ -77,13 +77,15 @@ var _ Queue = (*Postgres)(nil)
 
 // claimSQL takes the due rows of one channel, oldest first: queued ones whose time has
 // come and leased ones whose lease ran out (FR-SND-01). It joins the approval, so only
-// approved deliveries are ever claimed (FR-APR-04), and moves their campaigns to
-// sending in the same statement.
+// approved deliveries are ever claimed (FR-APR-04), and only once the approval's send
+// time has come as well as the delivery's own (B-1, D-29): a delivery written with a
+// wrong time still waits. It moves their campaigns to sending in the same statement.
 const claimSQL = `WITH picked AS (
 	SELECT d.id FROM deliveries d
 	JOIN approvals a ON a.campaign_id = d.campaign_id
 	WHERE d.channel = $1
-	  AND ((d.status = 'queued' AND d.next_attempt_at <= $2) OR (d.status = 'sending' AND d.lease_until <= $2))
+	  AND ((d.status = 'queued' AND d.next_attempt_at <= $2 AND (a.send_at IS NULL OR a.send_at <= $2))
+		OR (d.status = 'sending' AND d.lease_until <= $2))
 	ORDER BY d.next_attempt_at, d.id
 	LIMIT $3
 	FOR UPDATE OF d SKIP LOCKED

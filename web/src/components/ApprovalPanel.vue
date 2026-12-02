@@ -11,11 +11,17 @@
 // - the messages changed elsewhere: the current ones, named, to read and approve again;
 // - a longer name entered the audience and a message no longer fits: the message's edit
 //   opens in the messages step, saying why (the user's decision 3A);
-// - nobody in the selected channels: the rows show the new zero, and "Onayla" waits.
+// - nobody in the selected channels: the rows show the new zero, and "Onayla" waits;
+// - a send time outside the window (the time passed while the step was open): the
+//   field says which times it takes.
+// "Ne zaman gönderilsin?" is "Hemen" unless the marketer picks a later time (B-1,
+// D-29); "Hemen" sends the approval as it always was. A later time is a date and time
+// in the display zone, at least 5 minutes and at most 7 days ahead on the server's
+// clock, and the sentence above "Onayla" names it and says the audience is frozen now.
 // Once approved, the step is the send's live dashboard (SendDashboard), then the
 // frozen counts, the time and the approved messages with their real links; the
 // audience is never counted live again.
-import { computed, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
 import {
   ApiError,
   approve,
@@ -34,13 +40,25 @@ import {
   type ContentView,
 } from '../api/campaigns'
 import { LIMITS, smsCost } from '../composables/useLimits'
+import { capital, pieces } from '../composables/pieces'
+import {
+  formatWall,
+  formatWallAt,
+  sendWindow,
+  suggestedTime,
+  zoneName,
+  wallTime,
+  type WallTime,
+} from '../composables/useSchedule'
 import ApprovalSummary from './ApprovalSummary.vue'
 import ContentMessages from './ContentMessages.vue'
 import ContentOrigin from './ContentOrigin.vue'
 import SendDashboard from './SendDashboard.vue'
 import UiBanner from './ui/UiBanner.vue'
 import UiButton from './ui/UiButton.vue'
+import UiField from './ui/UiField.vue'
 import UiSection from './ui/UiSection.vue'
+import UiRadioGroup from './ui/UiRadioGroup.vue'
 import UiSkeleton from './ui/UiSkeleton.vue'
 
 const { campaign } = defineProps<{ campaign: Campaign }>()
@@ -75,6 +93,15 @@ const countedAt = shallowRef('')
 const zone = shallowRef('')
 const recounted = shallowRef(false)
 
+/** The server's clock minus this page's, from the count's time (B-1). */
+let skew = 0
+/** This page's clock, a few times a minute, so the send window moves while the step is open. */
+const clock = shallowRef(Date.now())
+const ticking = setInterval(() => {
+  clock.value = Date.now()
+}, 15_000)
+onBeforeUnmount(() => clearInterval(ticking))
+
 async function load() {
   loading.value = true
   loadError.value = ''
@@ -89,6 +116,12 @@ async function load() {
       counts.value = { sms: p.counts?.sms ?? 0, email: p.counts?.email ?? 0 }
       countedAt.value = p.as_of ?? ''
       zone.value = p.zone
+      if (p.as_of) {
+        // The count's time is the server's: the send window is counted on its clock,
+        // from this moment on.
+        clock.value = Date.now()
+        skew = Date.parse(p.as_of) - clock.value
+      }
     }
   } catch (e) {
     loadError.value = e instanceof ApiError ? e.message : 'Onay adımı yüklenemedi.'
@@ -126,6 +159,62 @@ watch(selected, () => {
 
 const nothing = 'Hiçbir şey onaylanmadı.'
 
+// When the send starts (B-1): "Hemen" unless the marketer picks a later time.
+type When = 'now' | 'later'
+const WHEN_OPTIONS = [
+  { value: 'now', label: 'Hemen' },
+  { value: 'later', label: 'İleri bir tarihte' },
+] as const
+const when = shallowRef<When>('now')
+const sendAt = shallowRef<WallTime>('')
+/** The server's refusal of the time, until the marketer changes it. */
+const sendAtRefused = shallowRef('')
+
+const window_ = computed(() => sendWindow(clock.value + skew, zone.value))
+
+watch(when, (w) => {
+  banner.value = null
+  if (w === 'later' && sendAt.value === '') {
+    sendAt.value = suggestedTime(clock.value + skew, zone.value)
+  }
+})
+watch([when, sendAt], () => {
+  sendAtRefused.value = ''
+})
+
+/** What is wrong with the picked time, said under its field; empty when it can go. */
+const sendAtError = computed(() => {
+  if (when.value !== 'later') {
+    return ''
+  }
+  if (sendAtRefused.value) {
+    return sendAtRefused.value
+  }
+  const { earliest, latest } = window_.value
+  if (sendAt.value === '') {
+    return 'Tarih ve saat seçin.'
+  }
+  if (sendAt.value < earliest) {
+    return `${tooSoon(sendAt.value)} En erken ${formatWall(earliest)} seçilebilir.`
+  }
+  if (sendAt.value > latest) {
+    return `Bu zaman 7 günden ileride. En geç ${formatWall(latest)} seçilebilir.`
+  }
+  return ''
+})
+
+/** Which of the two a time before the earliest is: already past, or too close (U4). */
+function tooSoon(wall: WallTime): string {
+  return wall <= wallTime(clock.value + skew, zone.value)
+    ? 'Bu zaman geçti.'
+    : 'Bu zamana 5 dakikadan az kaldı.'
+}
+
+const sendAtHint = computed(
+  () =>
+    `${capital(zoneName(zone.value))} ile, şu andan en az 5\u00a0dakika, en çok 7\u00a0gün sonrası seçilebilir.`,
+)
+
 /** The approval counted again: its counts replace the ones on screen, which stay beside. */
 function recount(d: Record<string, unknown>) {
   const frozen = (d.frozen_counts ?? {}) as ChannelCounts
@@ -155,6 +244,24 @@ function tooLong(details: Record<string, unknown>): { channel: Channel; notice: 
   }
 }
 
+/**
+ * Why the server refused the time, with the bound it missed as of the approval: which
+ * is later than the refused time, since that is why it was refused (U1).
+ */
+function refusedTime(code: string, refused: WallTime, details: Record<string, unknown>): string {
+  const bound = code === 'send_at_too_soon' ? details.earliest : details.latest
+  const at = typeof bound === 'string' ? formatWall(wallOf(bound)) : ''
+  if (code === 'send_at_too_soon') {
+    const why = `${tooSoon(refused)} ${nothing}`
+    return at ? `${why} En erken ${at} seçilebilir.` : why
+  }
+  const why = `Bu zaman 7 günden ileride. ${nothing}`
+  return at ? `${why} En geç ${at} seçilebilir.` : why
+}
+
+/** The wall time of an RFC 3339 time the server gave in the display zone. */
+const wallOf = (at: string): WallTime => at.slice(0, 16)
+
 /** Which message another tab changed, by name (the reviewer's U15). */
 function changedTitle(before: ContentCopy | null | undefined, after: ContentCopy): string {
   const sms = before?.sms.body !== after.sms.body
@@ -178,7 +285,13 @@ async function doApprove() {
   }
   approving.value = true
   try {
-    const answer = await approve(campaign.id, hash.value, selected.value, seen)
+    const answer = await approve(
+      campaign.id,
+      hash.value,
+      selected.value,
+      seen,
+      when.value === 'later' ? sendAt.value : undefined,
+    )
     approval.value = answer.approval
     emit('approved', answer)
     // The links are the campaign's own now, and the name the frozen audience's.
@@ -211,7 +324,13 @@ async function doApprove() {
         }
         break
       }
+      case 'send_at_too_soon':
+      case 'send_at_too_late':
+        // The time passed while the step was open: the field says which times it takes.
+        sendAtRefused.value = refusedTime(e.code, sendAt.value, d)
+        break
       case 'campaign_approved':
+      case 'campaign_cancelled':
       case 'audience_required':
       case 'audience_blocked':
       case 'content_required':
@@ -260,16 +379,30 @@ const outcome = computed(() => {
       ? smsSentence.value
       : `${number.format(counts.value.email ?? 0)} kişiye birer e-posta`,
   )
+  if (when.value === 'later') {
+    // The user's wording (2026-12-02): the time leads, then who gets what (the SMS
+    // estimate kept, FR-CNT-10), what waiting means for the audience (D-07, D-29), and
+    // that nothing changes but a cancel stays open. That a cancel cannot be undone is
+    // said in the cancel's own question.
+    const who = selected.value.map((ch) =>
+      ch === 'sms' ? smsSentence.value : `${number.format(counts.value.email ?? 0)} kişiye e-posta`,
+    )
+    return `Gönderim ${formatWallAt(sendAt.value)} (${zoneName(zone.value)}) başlar, ${who.join(' ve ')} gider. Kitle şimdi belirlenir, o zamana kadar yalnızca izni geri alanlar çıkarılır. Onaydan sonra hiçbir şey değiştirilemez, ama gönderim başlayana kadar iptal edebilirsiniz.`
+  }
   return `Onaylarsanız ${parts.join(' ve ')} gönderilmek üzere sıraya alınır. Sonra brief, kitle ve mesajlar değiştirilemez.`
 })
 
-// "Onayla" opens only with someone to send to, and says why when it does not.
+// "Onayla" opens only with someone to send to, and a time it can take, and says why
+// when it does not; what is wrong with the time is said under its field.
 const locked = computed(() => {
   if (selected.value.length === 0) {
     return 'En az bir kanal seçin.'
   }
   if (selected.value.every((ch) => (counts.value[ch] ?? 0) === 0)) {
     return 'Seçili kanallarda gönderilecek kimse yok.'
+  }
+  if (sendAtError.value) {
+    return 'Önce gönderim zamanını düzeltin.'
   }
   return ''
 })
@@ -366,8 +499,31 @@ const approvedChannels = computed(() => approval.value?.channels ?? [])
         <p v-else class="t-body t-muted">Kanal seçilmedi.</p>
       </UiSection>
 
+      <!-- When the send starts (B-1): "Hemen" leaves the approval as it always was. -->
+      <UiSection title="Ne zaman gönderilsin?">
+        <div class="approval-when">
+          <UiRadioGroup v-model="when" legend="Ne zaman gönderilsin?" :options="WHEN_OPTIONS" />
+          <div v-if="when === 'later'" class="approval-when-field">
+            <UiField
+              v-model="sendAt"
+              type="datetime-local"
+              label="Gönderim zamanı"
+              :min="window_.earliest"
+              :max="window_.latest"
+              :error="sendAtError"
+              :hint="sendAtHint"
+            />
+          </div>
+        </div>
+      </UiSection>
+
       <div v-if="!changed" class="approval-actions-block">
-        <p v-if="!locked" class="t-body approval-note">{{ outcome }}</p>
+        <!-- A count stays with its word, and "e-posta" is never broken (ui-taste U12). -->
+        <p v-if="!locked" class="t-body approval-note">
+          <span v-for="(p, i) in pieces(outcome)" :key="i" :class="{ 'approval-keep': p.keep }">{{
+            p.text
+          }}</span>
+        </p>
         <div class="approval-actions">
           <UiButton variant="primary" :disabled="locked !== '' || approving" @click="doApprove">{{
             approving ? 'Onaylanıyor…' : 'Onayla'
@@ -395,7 +551,25 @@ const approvedChannels = computed(() => approval.value?.channels ?? [])
   gap: var(--space-8);
 }
 
+/* A count and its word, and "e-posta", stay on one line (U12). */
+.approval-keep {
+  white-space: nowrap;
+}
+
 .approval-note {
+  max-width: var(--measure);
+}
+
+/* The choice and its field are one group; the field's error and hint take the
+   column's measure, its control only the width of a date and time (U4). */
+.approval-when {
+  display: grid;
+  gap: var(--space-6);
+  justify-items: start;
+}
+
+.approval-when-field {
+  width: 100%;
   max-width: var(--measure);
 }
 

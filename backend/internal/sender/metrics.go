@@ -48,7 +48,7 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 		}, []string{"channel"}),
 		queueDepth: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "scc_queue_depth",
-			Help: "Deliveries waiting to be sent, by channel, read with each heartbeat.",
+			Help: "Deliveries waiting to be sent, by channel, retries included and a send scheduled for later only once its time has come, read with each heartbeat.",
 		}, []string{"channel"}),
 		paused: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "scc_channel_paused",

@@ -82,6 +82,7 @@
   --label-width: 10rem;
   --count-width: 4rem;
   --count-label-width: 13rem;
+  --datetime-width: 16rem;
 
   /* Shape. The only framed things are inputs, buttons and a blocking banner. */
   --radius-sm: 6px;

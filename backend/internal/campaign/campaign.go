@@ -33,7 +33,21 @@ const (
 	Approved      Status = "approved"
 	Sending       Status = "sending"
 	Completed     Status = "completed"
+	// Cancelled is a scheduled send cancelled before the worker took its first message
+	// (B-1, D-29). It is final.
+	Cancelled Status = "cancelled"
 )
+
+// HasApproval reports whether a campaign in state s has its approval: approved,
+// sending, completed or cancelled. Nothing approved can change after it (FR-APR-01),
+// so every check of "approved" asks this one.
+func (s Status) HasApproval() bool {
+	return s == Approved || s == Sending || s == Completed || s == Cancelled
+}
+
+// Final reports whether a send in state s has ended: completed, or cancelled before
+// it started. Nothing about it changes any more.
+func (s Status) Final() bool { return s == Completed || s == Cancelled }
 
 // Campaign is one campaign as the API returns it.
 type Campaign struct {
@@ -222,7 +236,7 @@ func whyUnchanged(ctx context.Context, db *pgxpool.Pool, id string, revision int
 	switch {
 	case err != nil:
 		return err
-	case c.Status == Approved || c.Status == Sending || c.Status == Completed:
+	case c.Status.HasApproval():
 		return ErrApproved
 	case revision != 0 && c.BriefRevision != revision:
 		return ErrBriefChanged

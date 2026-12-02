@@ -1,9 +1,10 @@
 import { onScopeDispose, shallowRef } from 'vue'
-import { statsStreamUrl, type SendStats } from '../api/campaigns'
+import { isFinal, statsStreamUrl, type SendStats } from '../api/campaigns'
 
 // The dashboard's event stream (FR-OBS-01, D-26). GET .../events sends the send's whole
-// state on connect and on every change, within a second, and ends after the completed
-// state; the page then closes it, so the browser does not connect again.
+// state on connect and on every change, within a second, and ends after the last state
+// (completed, or cancelled before the start); the page then closes it, so the browser
+// does not connect again.
 //
 // A stream that breaks: EventSource connects again by itself after a dropped connection
 // (the server also ends each stream after 10 minutes), but not after an error answer such
@@ -39,7 +40,7 @@ export function useSendStream(campaignId: string) {
       clearTimeout(grace)
       grace = undefined
       unreachable.value = false
-      if (next.status === 'completed') {
+      if (isFinal(next.status)) {
         // The last state: the server ends the stream, and nothing is asked again.
         stop()
       }

@@ -378,6 +378,17 @@ func (s *Server) Requests(key string) int {
 	return s.requests[key]
 }
 
+// AllRequests is how many send requests came in at all, with any key.
+func (s *Server) AllRequests() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, c := range s.requests {
+		n += c
+	}
+	return n
+}
+
 // RateLimited is how many requests the rate limit answered with 429 (FR-SND-02).
 func (s *Server) RateLimited() int {
 	s.mu.Lock()

@@ -4,7 +4,14 @@
 export interface Campaign {
   id: string
   brief: string
-  status: 'draft' | 'audience_ready' | 'content_ready' | 'approved' | 'sending' | 'completed'
+  status:
+    | 'draft'
+    | 'audience_ready'
+    | 'content_ready'
+    | 'approved'
+    | 'sending'
+    | 'completed'
+    | 'cancelled'
   brief_revision: number
   rule: unknown
   requested_channels: string[]
@@ -16,9 +23,17 @@ export interface Campaign {
   audience_stage_seconds: number
 }
 
-/** A campaign that is approved or past it: nothing approved can change any more. */
+/**
+ * A campaign that is approved or past it, a cancelled scheduled send included: nothing
+ * approved can change any more.
+ */
 export function isApproved(c: Pick<Campaign, 'status'>): boolean {
-  return c.status === 'approved' || c.status === 'sending' || c.status === 'completed'
+  return (
+    c.status === 'approved' ||
+    c.status === 'sending' ||
+    c.status === 'completed' ||
+    c.status === 'cancelled'
+  )
 }
 
 export interface FieldInfo {
@@ -67,6 +82,8 @@ export interface Approval {
   content_hash: string
   rule_hash: string
   content: ContentCopy
+  /** When the send starts, RFC 3339 in the display zone; null for a send on approval (B-1). */
+  send_at: string | null
 }
 
 export interface ApproveAnswer {
@@ -76,18 +93,36 @@ export interface ApproveAnswer {
 
 /**
  * Approves the copy named by `contentHash` for `channels`, with the count of each the
- * marketer saw (FR-APR-01, FR-APR-05). A 409 or 422 is an ApiError whose details carry
- * what the screen needs: the current campaign, both counts, or the problems.
+ * marketer saw (FR-APR-01, FR-APR-05). With `sendAt`, the wall time the marketer typed
+ * ("2026-12-05T09:00"), the send waits for that time in the display zone (B-1); without
+ * it the request is the one it always was. A 409 or 422 is an ApiError whose details
+ * carry what the screen needs: the current campaign, both counts, the problems, or the
+ * window of send times.
  */
 export function approve(
   id: string,
   contentHash: string,
   channels: Channel[],
   previewCounts: ChannelCounts,
+  sendAt?: string,
 ): Promise<ApproveAnswer> {
-  return call('POST', `/api/campaigns/${encodeURIComponent(id)}/approve`, {
-    body: { content_hash: contentHash, channels, preview_counts: previewCounts },
-  })
+  const body: Record<string, unknown> = {
+    content_hash: contentHash,
+    channels,
+    preview_counts: previewCounts,
+  }
+  if (sendAt !== undefined) {
+    body.send_at = sendAt
+  }
+  return call('POST', `/api/campaigns/${encodeURIComponent(id)}/approve`, { body })
+}
+
+/**
+ * Cancels a scheduled send before the worker takes its first message (B-1). 409
+ * `send_started` once it started, `not_scheduled` for a send on approval.
+ */
+export function cancelSend(id: string): Promise<Campaign> {
+  return call('POST', `/api/campaigns/${encodeURIComponent(id)}/cancel`)
 }
 
 /** The approval of an approved campaign, for a reloaded page. */
@@ -110,6 +145,8 @@ export interface ChannelStats {
   skipped_no_consent: number
   /** Ended without an answer that settled whether it went out (FR-SND-06). */
   unknown: number
+  /** Never sent: the scheduled send was cancelled before it started (B-1). */
+  cancelled: number
   /** SMS only: the parts of the accepted SMS, each counted on the text sent. */
   sms_sent?: number
   /** The campaign's accepted messages a second over the last 10 s. */
@@ -140,12 +177,24 @@ export interface SendStats {
   /** When a message was last accepted. */
   last_sent_at: string | null
   completed_at: string | null
+  /**
+   * When a scheduled send starts, null for a send on approval; once it has passed while
+   * the status is still approved, the send is late (B-1).
+   */
+  send_at: string | null
+  /** When the scheduled send was cancelled, null unless it was. */
+  cancelled_at: string | null
   worker: WorkerHeartbeat
+}
+
+/** The send ended: completed, or cancelled before it started. Nothing changes after. */
+export function isFinal(status: Campaign['status']): boolean {
+  return status === 'completed' || status === 'cancelled'
 }
 
 /**
  * The dashboard's event stream (FR-OBS-01): a `stats` event with the whole send's state
- * on connect and on every change, until the campaign completed.
+ * on connect and on every change, until the send ended.
  */
 export function statsStreamUrl(id: string): string {
   return `/api/campaigns/${encodeURIComponent(id)}/events`

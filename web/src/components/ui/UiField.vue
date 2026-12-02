@@ -1,24 +1,32 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
 
-// A labelled text input or textarea. The label, hint and error are tied to the control
-// with for/id and aria-describedby, and an error sets aria-invalid, so a screen reader
-// reads all three. The `meta` slot sits at the label's end, for a counter. The `status`
-// slot sits right under the control, after an error and before the hint, for what
-// follows the typing (the SMS cost, a length): the number the person watches stays next
-// to the text, and the hint, which never changes, comes last (the ux-reviewer, 07b).
+// A labelled input or textarea: text, or a date and time with its bounds (`min`,
+// `max`), which the browser's own picker shows. The label, hint and error are tied to
+// the control with for/id and aria-describedby, and an error sets aria-invalid, so a
+// screen reader reads all three. The `meta` slot sits at the label's end, for a counter.
+// The `status` slot sits right under the control, after an error and before the hint,
+// for what follows the typing (the SMS cost, a length): the number the person watches
+// stays next to the text, and the hint, which never changes, comes last (the
+// ux-reviewer, 07b).
 const {
   label,
   hint,
   error,
   multiline = false,
   rows = 4,
+  type = 'text',
+  min,
+  max,
 } = defineProps<{
   label: string
   hint?: string
   error?: string
   multiline?: boolean
   rows?: number
+  type?: 'text' | 'datetime-local'
+  min?: string
+  max?: string
 }>()
 
 const model = defineModel<string>({ required: true })
@@ -51,7 +59,10 @@ const describedBy = computed(
       :id="id"
       v-model="model"
       class="ui-field-control"
-      type="text"
+      :class="{ 't-num': type !== 'text' }"
+      :type="type"
+      :min="min"
+      :max="max"
       :aria-describedby="describedBy"
       :aria-invalid="error ? 'true' : undefined"
     />
@@ -85,6 +96,11 @@ const describedBy = computed(
   font-size: var(--font-size-body);
   line-height: var(--line-height-body);
   transition: border-color var(--dur-fast) var(--ease-out);
+}
+
+/* A date and time needs no more than this; its error and hint keep the full width. */
+.ui-field-control[type='datetime-local'] {
+  max-width: var(--datetime-width);
 }
 
 .ui-field-control--multiline {
