@@ -198,7 +198,7 @@ const sendAtError = computed(() => {
     return `${tooSoon(sendAt.value)} En erken ${formatWall(earliest)} seçilebilir.`
   }
   if (sendAt.value > latest) {
-    return `En geç ${formatWall(latest)} seçilebilir. Kitle onay anında belirlendiği için 7 günden ileri bir zaman seçilemez.`
+    return `Bu zaman 7 günden ileride. En geç ${formatWall(latest)} seçilebilir.`
   }
   return ''
 })
@@ -214,7 +214,8 @@ function tooSoon(wall: WallTime): string {
 const capital = (s: string) => `${s.charAt(0).toLocaleUpperCase('tr')}${s.slice(1)}`
 
 const sendAtHint = computed(
-  () => `${capital(zoneName(zone.value))} ile en az 5 dakika, en çok 7 gün sonrası seçilebilir.`,
+  () =>
+    `${capital(zoneName(zone.value))} ile, şu andan en az 5 dakika, en çok 7 gün sonrası seçilebilir.`,
 )
 
 /** The approval counted again: its counts replace the ones on screen, which stay beside. */
@@ -382,10 +383,14 @@ const outcome = computed(() => {
       : `${number.format(counts.value.email ?? 0)} kişiye birer e-posta`,
   )
   if (when.value === 'later') {
-    // The time leads, since it is part of what is approved; then what waiting means for
-    // the audience (D-07, D-29), and that neither the time nor a cancel can be undone
-    // (the ux-reviewer's U3). Short sentences, no semicolon (the user's rule).
-    return `Onaylarsanız gönderim ${formatWallAt(sendAt.value)} (${zoneName(zone.value)}) başlar. ${capital(parts.join(' ve '))} gider. Kitle şimdi belirlenir ve o zamana kadar yalnızca izni geri alanlar çıkarılır. Onaydan sonra gönderim zamanı da dahil hiçbir şey değiştirilemez. Gönderim başlayana kadar iptal edebilirsiniz, ama iptal geri alınamaz.`
+    // The user's wording (2026-12-02): the time leads, then who gets what (the SMS
+    // estimate kept, FR-CNT-10), what waiting means for the audience (D-07, D-29), and
+    // that nothing changes but a cancel stays open. That a cancel cannot be undone is
+    // said in the cancel's own question.
+    const who = selected.value.map((ch) =>
+      ch === 'sms' ? smsSentence.value : `${number.format(counts.value.email ?? 0)} kişiye e-posta`,
+    )
+    return `Gönderim ${formatWallAt(sendAt.value)} (${zoneName(zone.value)}) başlar, ${who.join(' ve ')} gider. Kitle şimdi belirlenir, o zamana kadar yalnızca izni geri alanlar çıkarılır. Onaydan sonra hiçbir şey değiştirilemez, ama gönderim başlayana kadar iptal edebilirsiniz.`
   }
   return `Onaylarsanız ${parts.join(' ve ')} gönderilmek üzere sıraya alınır. Sonra brief, kitle ve mesajlar değiştirilemez.`
 })

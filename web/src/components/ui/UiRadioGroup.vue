@@ -50,12 +50,40 @@ const name = useId()
   cursor: pointer;
 }
 
+/* Drawn with the tokens, not the browser's: the browser's dark theme fills an unselected
+   radio with grey, which reads as a second "on" (the ux-reviewer's N6). An empty ring,
+   and the selected one with the accent's ring and dot, in both themes. */
 .ui-radio-input {
+  appearance: none;
+  display: grid;
+  place-content: center;
   width: var(--icon-size);
   height: var(--icon-size);
   margin: 0;
-  accent-color: var(--primary);
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
   align-self: center;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+
+.ui-radio-input::before {
+  content: '';
+  width: calc(var(--icon-size) / 2);
+  height: calc(var(--icon-size) / 2);
+  border-radius: var(--radius-pill);
+  background: var(--primary);
+  transform: scale(0);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.ui-radio-input:checked {
+  border-color: var(--primary);
+}
+
+.ui-radio-input:checked::before {
+  transform: scale(1);
 }
 
 .ui-radio-label {

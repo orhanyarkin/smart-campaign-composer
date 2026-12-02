@@ -308,10 +308,10 @@ test('a scheduled campaign shows its start time and can be cancelled', async ({ 
   const picked = await when.inputValue()
   expect(picked).toMatch(/^\d{4}-\d{2}-\d{2}T10:00$/)
   await expect(
-    page.getByText('Türkiye saati ile en az 5 dakika, en çok 7 gün sonrası seçilebilir.'),
+    page.getByText('Türkiye saati ile, şu andan en az 5 dakika, en çok 7 gün sonrası seçilebilir.'),
   ).toBeVisible()
   await expect(
-    page.getByText(/10:00'da \(Türkiye saati\) başlar\. .* Kitle şimdi belirlenir/),
+    page.getByText(/10:00'da \(Türkiye saati\) başlar, .* Kitle şimdi belirlenir, o zamana kadar/),
   ).toBeVisible()
   await page.getByRole('button', { name: 'Onayla', exact: true }).click()
 

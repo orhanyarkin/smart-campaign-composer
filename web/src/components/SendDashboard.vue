@@ -276,7 +276,7 @@ const waitingLines = computed(() => {
   if (phase.value === 'scheduled') {
     return [
       `${approvedPeople.value} gönderilmek üzere onaylandı. Gönderim ${when} (${zone}) başlayacak.`,
-      'Kitle onay anında belirlendi. O zamana kadar yalnızca izni geri alanlar çıkarılır.',
+      'Kitle onay anında belirlendi. Sonradan kimse eklenmez ve iznini geri alan kişiye mesaj gitmez.',
     ]
   }
   if (phase.value === 'late') {
@@ -398,7 +398,7 @@ const ASK_AFTER_SECONDS = 120
  */
 const stoppedText = computed(() => {
   if (phase.value === 'scheduled') {
-    return 'Gönderim zamanına kadar düzelmezse gönderim gecikir. Servis yeniden çalışınca gönderim başlar ve bu pano kendiliğinden güncellenir.'
+    return 'Servis gönderim zamanına kadar düzelirse gönderim zamanında başlar. Düzelmezse servis yeniden çalışınca başlar ve bu pano kendiliğinden güncellenir.'
   }
   return waitsToStart.value
     ? 'Sırada bekleyen mesajlar kaybolmaz. Servis yeniden çalışınca gönderim başlar ve bu pano kendiliğinden güncellenir.'
@@ -799,9 +799,9 @@ onBeforeUnmount(() => clearTimeout(announceTimer))
         <template v-if="confirming">
           <UiBanner tone="warning" title="Gönderim iptal edilsin mi?">
             <p>
-              İptal ederseniz hiçbir mesaj gönderilmez ve bu kampanya yeniden onaylanamaz. Göndermek
-              isterseniz yeni bir kampanya başlatıp brief'i yeniden yazmanız ve mesajları yeniden
-              üretmeniz gerekir.
+              İptal geri alınamaz. Hiçbir mesaj gönderilmez ve bu kampanya yeniden onaylanamaz.
+              Göndermek isterseniz yeni bir kampanya başlatıp brief'i yeniden yazmanız ve mesajları
+              yeniden üretmeniz gerekir.
             </p>
           </UiBanner>
           <div class="send-board-cancel-actions">

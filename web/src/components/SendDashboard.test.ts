@@ -821,7 +821,7 @@ it('SendDashboard shows when a scheduled send starts, in Türkiye time', async (
     )
     // The audience was frozen at the approval (D-07, D-29).
     expect(wrapper.text()).toContain(
-      'Kitle onay anında belirlendi. O zamana kadar yalnızca izni geri alanlar çıkarılır.',
+      'Kitle onay anında belirlendi. Sonradan kimse eklenmez ve iznini geri alan kişiye mesaj gitmez.',
     )
     expect(button(wrapper, 'Gönderimi iptal et').exists()).toBe(true)
     expect(wrapper.find('.ui-banner').exists()).toBe(false)
@@ -837,7 +837,8 @@ it('SendDashboard shows when a scheduled send starts, in Türkiye time', async (
     expect(statusWord(wrapper)).toBe('Zamanlandı')
     const banner = wrapper.get('.ui-banner').text()
     expect(banner).toContain('Gönderim servisinden 1 saattir haber alınamıyor.')
-    expect(banner).toContain('Gönderim zamanına kadar düzelmezse gönderim gecikir.')
+    // A condition, not a promise: on time if the service is back by then (N1).
+    expect(banner).toContain('Servis gönderim zamanına kadar düzelirse gönderim zamanında başlar.')
   })
 })
 
@@ -904,7 +905,7 @@ it('SendDashboard cancels a scheduled send only after a confirmation', async () 
   const question = wrapper.get('.ui-banner')
   expect(question.text()).toContain('Gönderim iptal edilsin mi?')
   expect(question.text()).toContain(
-    "İptal ederseniz hiçbir mesaj gönderilmez ve bu kampanya yeniden onaylanamaz. Göndermek isterseniz yeni bir kampanya başlatıp brief'i yeniden yazmanız ve mesajları yeniden üretmeniz gerekir.",
+    "İptal geri alınamaz. Hiçbir mesaj gönderilmez ve bu kampanya yeniden onaylanamaz. Göndermek isterseniz yeni bir kampanya başlatıp brief'i yeniden yazmanız ve mesajları yeniden üretmeniz gerekir.",
   )
   await button(wrapper, 'Vazgeç').trigger('click')
   expect(wrapper.find('.ui-banner').exists()).toBe(false)

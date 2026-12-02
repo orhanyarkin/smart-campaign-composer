@@ -433,14 +433,14 @@ it('ApprovalPanel sends the chosen date and time as typed, in Türkiye time', as
     expect(field.attributes('min')).toBe('2026-11-30T14:10')
     expect(field.attributes('max')).toBe('2026-12-07T14:05')
     expect(wrapper.text()).toContain(
-      'Türkiye saati ile en az 5 dakika, en çok 7 gün sonrası seçilebilir.',
+      'Türkiye saati ile, şu andan en az 5 dakika, en çok 7 gün sonrası seçilebilir.',
     )
     expect(wrapper.text()).not.toContain('Europe/Istanbul')
 
     await field.setValue('2026-12-03T09:30')
-    // The time leads, and the sentence says that neither it nor a cancel can be undone.
+    // The user's wording: the time leads, then who gets what, with the SMS estimate.
     expect(wrapper.text()).toContain(
-      "Onaylarsanız gönderim 3 Aralık Perşembe 09:30'da (Türkiye saati) başlar. 312 kişiye SMS (en uzun isimle kişi başı 1, yaklaşık 312 SMS) ve 280 kişiye birer e-posta gider. Kitle şimdi belirlenir ve o zamana kadar yalnızca izni geri alanlar çıkarılır. Onaydan sonra gönderim zamanı da dahil hiçbir şey değiştirilemez. Gönderim başlayana kadar iptal edebilirsiniz, ama iptal geri alınamaz.",
+      "Gönderim 3 Aralık Perşembe 09:30'da (Türkiye saati) başlar, 312 kişiye SMS (en uzun isimle kişi başı 1, yaklaşık 312 SMS) ve 280 kişiye e-posta gider. Kitle şimdi belirlenir, o zamana kadar yalnızca izni geri alanlar çıkarılır. Onaydan sonra hiçbir şey değiştirilemez, ama gönderim başlayana kadar iptal edebilirsiniz.",
     )
     // The moment stays on one line, and so does "e-posta" (U3, U12).
     const kept = wrapper.findAll('.approval-keep').map((s) => s.text())
@@ -484,7 +484,9 @@ it("ApprovalPanel shows the server's refusal of the chosen time", async () => {
   expect(onayla().attributes('disabled')).toBeDefined()
   expect(wrapper.text()).toContain('Önce gönderim zamanını düzeltin.')
   await sendAtField(wrapper).setValue('2026-12-09T10:00')
-  expect(wrapper.text()).toContain('En geç 7 Aralık Pazartesi 14:05 seçilebilir. Kitle onay anında')
+  expect(wrapper.text()).toContain(
+    'Bu zaman 7 günden ileride. En geç 7 Aralık Pazartesi 14:05 seçilebilir.',
+  )
   expect(calls).toBe(0)
 
   // The time passed while the step was open: the server refuses it, the field says
