@@ -86,7 +86,10 @@ Everything runs in containers; `make help` lists the targets.
   containers.
 - `make lint`, `make typecheck`, `make trace`, `make security` (gitleaks, govulncheck,
   npm audit, and `make trivy` for the images).
-- One shell test file: `scripts/test/run.sh scripts/test/<name>_test.sh` (`-k` filters).
+- One package, file or test: `make test-go PKG=./internal/<pkg> TEST=<name>`,
+  `make test-web FILE=src/<path>.test.ts TEST=<name>`,
+  `make test-shell FILE=scripts/test/<name>_test.sh TEST=<name>`, `make e2e TEST=<name>`
+  ([`docs/DEVELOPING.md`](docs/DEVELOPING.md#run-one-test)).
 - `make eval` calls the real Claude API and spends the user's money. Claude prepares
   the command and its estimate, and the user runs it; without `YES=1` it only prints
   the plan and the estimate. `make eval-report RUN=<file>` grades a recorded run again

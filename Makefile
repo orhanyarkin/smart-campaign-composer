@@ -26,15 +26,24 @@ web-image:
 
 test: test-go test-web test-shell ## Run every test, in containers
 
-test-go: tools-image ## Go tests with the race detector, on the mock LLM and no API key
+# One package, file or test instead of all (docs/DEVELOPING.md): PKG is a Go package
+# path from backend/ (./internal/segment), FILE a vitest file from web/ or a shell test
+# file from the repo root, and TEST a part of the test names (Go -run and Playwright -g
+# take a regular expression, vitest -t a pattern, the shell runner a plain substring).
+# Empty, they run everything, as CI does.
+PKG ?= ./...
+FILE ?=
+TEST ?=
+
+test-go: tools-image ## Go tests with the race detector, on the mock LLM and no API key (PKG, TEST)
 	@$(COMPOSE) --profile test up --build --detach --wait --quiet-pull test-db
-	$(GO) go test -race -count=1 ./...
+	$(GO) go test -race -count=1 $(if $(TEST),-run '$(TEST)') $(PKG)
 
-test-web: web-image ## vitest with jsdom
-	$(WEB) npm test
+test-web: web-image ## vitest with jsdom (FILE, TEST)
+	$(WEB) npm test -- $(FILE) $(if $(TEST),-t '$(TEST)')
 
-test-shell: tools-image ## Shell tests: scripts, hooks, CI and Claude settings
-	$(TOOLS) scripts/test/run.sh
+test-shell: tools-image ## Shell tests: scripts, hooks, CI and Claude settings (FILE, TEST)
+	$(TOOLS) scripts/test/run.sh $(if $(TEST),-k '$(TEST)') $(FILE)
 
 lint: lint-go lint-web lint-shell ## Run every linter, in containers
 
@@ -102,9 +111,9 @@ govulncheck: tools-image ## Known vulnerabilities in the Go code paths and modul
 npm-audit: web-image ## Known vulnerabilities in the web dependencies, high and above
 	$(WEB) npm audit --audit-level=high
 
-e2e: ## Playwright against the running stack (start it with `docker compose up`)
+e2e: ## Playwright against the running stack (start it with `docker compose up`) (TEST)
 	$(COMPOSE) --profile test build --quiet e2e
-	$(COMPOSE) --profile test run --rm e2e
+	$(COMPOSE) --profile test run --rm e2e $(if $(TEST),npx playwright test -g '$(TEST)')
 
 # The README images (A-33, NFR-OPS-04): the screenshot test runs against the running
 # stack and writes every baseline anew into web/e2e/screenshots, mounted into the e2e

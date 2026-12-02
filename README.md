@@ -190,6 +190,7 @@ Every target runs in containers. `make help` lists them all.
 | `make screenshots` | Against the running stack, on linux/amd64: rewrites the README images in `web/e2e/screenshots/` (A-33) |
 | `make security` | gitleaks (tree and history), govulncheck, `npm audit --audit-level=high`, and `make trivy` |
 | `make trivy` | Trivy over every image compose runs (backend, web, db, devtools); HIGH and CRITICAL fail |
+| `make test-go`, `make test-web`, `make test-shell` | One part of `make test`. `PKG` (a Go package), `FILE` (a vitest or shell test file) and `TEST` (part of the test names) run less: `make test-go PKG=./internal/segment TEST=TestCompileRule`. `make e2e TEST=…` does the same for the browser tests ([one test](docs/DEVELOPING.md#run-one-test)) |
 | `make test-down` | Removes the test containers |
 | `make eval` | The eval on the real Claude API (below); without `YES=1` it only prints the plan and the estimate |
 | `make eval-report RUN=<file>` | Grades a recorded eval run again from its record, with no API call |
