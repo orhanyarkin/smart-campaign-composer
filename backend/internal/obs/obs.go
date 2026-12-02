@@ -68,11 +68,19 @@ type Check struct {
 // readyTimeout bounds all readiness checks together.
 const readyTimeout = 2 * time.Second
 
+// Mux is what the processes add their routes to: an *http.ServeMux, or in the api's
+// route test a wrapper that also records each pattern, so the test compares the routes
+// the api really registers with its OpenAPI document (D-27).
+type Mux interface {
+	Handle(pattern string, handler http.Handler)
+	HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request))
+}
+
 // Register adds GET /healthz, GET /readyz and GET /metrics to mux.
 //   - /healthz says the process is up. It checks nothing else.
 //   - /readyz runs every check and answers 503 when one fails. The body names the
 //     failed checks but never carries their errors, which are logged instead.
-func Register(mux *http.ServeMux, logger *slog.Logger, m *Metrics, checks ...Check) {
+func Register(mux Mux, logger *slog.Logger, m *Metrics, checks ...Check) {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})

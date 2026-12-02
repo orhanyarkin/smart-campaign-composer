@@ -19,7 +19,22 @@ linters:
     - errorlint
     - noctx
     - sqlclosecheck
+    - depguard
   settings:
+    depguard:
+      rules:
+        # NFR-OPS-06, D-27: the OpenAPI check runs in tests only, so no binary links
+        # github.com/getkin/kin-openapi. Only test files import it, and the checker
+        # package itself.
+        openapi-tests-only:
+          files:
+            - "!$test"
+            - "!**/internal/openapitest/*.go"
+          deny:
+            - pkg: github.com/getkin/kin-openapi
+              desc: the OpenAPI check is for tests only (D-27)
+            - pkg: github.com/orhanyarkin/smart-campaign-composer/backend/internal/openapitest
+              desc: the OpenAPI check is for tests only (D-27)
     forbidigo:
       analyze-types: true
       forbid:

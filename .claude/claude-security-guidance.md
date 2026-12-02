@@ -66,10 +66,14 @@ return anything. Treat them as untrusted input everywhere.
   only from environment variables. No hardcoded value or fallback in code, tests,
   fixtures, Dockerfiles or compose files. `.env.example` holds placeholders only.
 - One labelled exception (D-12): compose defaults `POSTGRES_PASSWORD` to the local
-  development value `scc-local-dev-only`, because the database is never published. It
+  development value `scc-local-dev-only`, because the database is not published. It
   is not a secret, and the app refuses it when `APP_ENV=production`. Flag any other
   default for a credential, and any path where this value could reach a real
   deployment.
+- The only way to the database from the host is the opt-in `db-proxy` of the
+  `devtools` profile, on 127.0.0.1 (NFR-SEC-04, D-28). Flag a published port on `db` or
+  `test-db`, a published port that does not bind 127.0.0.1, a service on the host's
+  network, and a devtools service that runs without its profile.
 - Flag secrets passed as build args, baked into images, returned by an API, sent to
   the frontend, or written to logs.
 

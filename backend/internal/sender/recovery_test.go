@@ -23,6 +23,7 @@ import (
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/llm/llmtest"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/mockprovider"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/obs"
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/openapitest"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/provider"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/queue"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/segment"
@@ -340,7 +341,7 @@ func TestLogs_FullCampaignFlowLeaksNoPII(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	api.Register(mux)
-	h := httpapi.Wrap(mux, apiLogger, obs.NewMetrics(), clk)
+	h := openapitest.Handler(t, httpapi.Wrap(mux, apiLogger, obs.NewMetrics(), clk))
 	do := func(method, path, body string) string {
 		t.Helper()
 		req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))

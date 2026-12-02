@@ -26,7 +26,7 @@ https://hub.docker.com/_/postgres, checked 2026-11-28.)
 | `scripts/scrub-sessions --check` | An email address, a token or a go.sum hash (which gitleaks reads as an API key) left in a session export |
 | govulncheck | A known vulnerability in the backend's Go modules or in the standard library it uses |
 | `npm audit --audit-level=high` | A high or critical advisory in the web dependencies |
-| Trivy (NFR-SEC-07) | A HIGH or CRITICAL vulnerability in an image compose runs: backend, web or db |
+| Trivy (NFR-SEC-07) | A HIGH or CRITICAL vulnerability in an image compose runs: backend, web, db, or the opt-in devtools image |
 
 **Image scan exceptions.** An exception goes only into `.trivyignore.yaml`, limited to
 one path, with its reason and an `expired_at` date. When the date passes, the finding
@@ -66,6 +66,16 @@ SPEC §13). The RFC needs an HTTPS link, so `APP_ENV=production` refuses a plain
 provider's, and the mock signs nothing.
 
 **Hardening.** The backend runs on distroless as a non-root user, with a read-only root
-filesystem and no capabilities. Every port is published to 127.0.0.1 only, and
-Postgres is not published at all. nginx sends a strict Content-Security-Policy with no
-inline scripts.
+filesystem and no capabilities. Every port is published to 127.0.0.1 only, and the
+`db` service publishes none: Postgres is reachable from the host only through the
+opt-in `db-proxy` below. nginx sends a strict Content-Security-Policy with no inline
+scripts.
+
+**Developer tools** (D-28). The opt-in `devtools` profile adds Swagger UI on
+127.0.0.1:8088 and a proxy to Postgres on 127.0.0.1:5433; neither runs unless asked
+for. While the proxy runs, any program on the same machine can log in to the local
+database with its public development password (D-12) and write to it, which is why it
+binds 127.0.0.1 only and the `db` service still publishes nothing. Swagger UI's "Try it
+out" acts on the local data as the app does. Both run nginx unprivileged, read-only,
+with no capabilities, from an image that `make trivy` scans; Swagger UI's page allows
+only its own origin and sends nothing off the machine.

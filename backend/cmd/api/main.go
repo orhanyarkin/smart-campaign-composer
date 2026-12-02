@@ -76,9 +76,18 @@ func run(args []string) int {
 func newHandler(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, ms []migrate.Migration, clk clock.Clock) (http.Handler, error) {
 	m := obs.NewMetrics()
 	mux := http.NewServeMux()
+	if err := register(mux, m, cfg, logger, pool, ms, clk); err != nil {
+		return nil, err
+	}
+	return httpapi.Wrap(mux, logger, m, clk), nil
+}
+
+// register adds every route of the api to mux. backend/api/openapi.yaml describes each
+// of them, and the route test runs this function to keep the two equal (D-27).
+func register(mux obs.Mux, m *obs.Metrics, cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, ms []migrate.Migration, clk clock.Clock) error {
 	client, streamer, err := llmClients(cfg, clk)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	llmMetrics := llm.NewMetrics(m.Registry)
 	api := &campaign.API{
@@ -106,7 +115,7 @@ func newHandler(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, ms [
 		},
 		LLMProvider: string(cfg.LLMProvider),
 	})
-	return httpapi.Wrap(mux, logger, m, clk), nil
+	return nil
 }
 
 // demoPace is the pause between the demo LLM's streamed pieces, so the copy fills the

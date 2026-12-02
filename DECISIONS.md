@@ -15,7 +15,9 @@ work before slice 5 (`ai-sessions/07b-marketing-copy`), which also changed D-04,
 and D-19. D-24 and D-25 come from slice 5 (`ai-sessions/08-send`), which also changed
 D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`). Slice 8
 (`ai-sessions/10-delivery`) changed D-01 (the send lock) and D-03 (`llm_rejected`), from
-the code tour before it (`ai-sessions/09b-code-tour`).
+the code tour before it (`ai-sessions/09b-code-tour`). D-27 and D-28 come from the
+developer tools after slice 8 (`ai-sessions/10b-dev-tools`), which also changed D-11,
+D-12 and D-15.
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -57,6 +59,8 @@ the code tour before it (`ai-sessions/09b-code-tour`).
 | D-24 | Claim from the queue in batches, send one message per provider request | accepted |
 | D-25 | The SMS carries a sender ID of its own, not the sender's name | accepted |
 | D-26 | The send step is the live dashboard, fed by one event stream per open page | accepted |
+| D-27 | API document: OpenAPI 3.1 written by hand, held to the code by tests | accepted |
+| D-28 | Developer tools: Swagger UI and a database port, opt-in, on 127.0.0.1 only | accepted |
 
 ---
 
@@ -875,10 +879,13 @@ the code tour before it (`ai-sessions/09b-code-tour`).
       call it. We raised `go.opentelemetry.io/otel` to v1.47.0, the fixed version, as
       an indirect requirement, and govulncheck is clean.
     - The SDK also brings `go.yaml.in/yaml/v4 v4.0.0-rc.2`, a release candidate,
-      through `github.com/pb33f/ordered-map/v2`. It is kept: it is the SDK's own
+      through `github.com/pb33f/ordered-map/v2`. It was kept: it is the SDK's own
       choice, pinning another version could break the SDK, and govulncheck reports
-      nothing for it. Dependabot and govulncheck watch it; revisit it when the SDK
-      moves to a final v4 release.
+      nothing for it. Since D-27 it is the release, v4.0.0: kin-openapi (tests only)
+      requires it, and Go's minimal version selection takes the higher version for
+      the whole module, the SDK in the api included. The SDK's tests are not ours to
+      run; the api's tests, the eval package's tests and the smoke run pass on it, all
+      on the demo LLM or the adapter's fakes, so the real Claude API has not run on it.
 - **Frontend components**
   - Options:
     - our own components on CSS custom-property tokens;
@@ -918,6 +925,8 @@ the code tour before it (`ai-sessions/09b-code-tour`).
     - `golang.org/x/net` for the public suffix list (A-15): v0.63.0 (2026-11-17), added
       in slice 2, only its `publicsuffix` package. Versions and dates from
       `go list -m golang.org/x/text@latest golang.org/x/net@latest`, checked 2026-11-29.
+    - `getkin/kin-openapi` v0.153.0, for tests only: it checks the api's answers
+      against its OpenAPI document (D-27, added after slice 8). No binary links it.
   - Frontend routing: vue-router 4.6.5 (2026-11-13, the `v4-latest` tag, one
     dependency), not 5.5.3, which pulls 16 dependencies for file-based routing we do
     not use. Composables instead of Pinia.
@@ -1105,6 +1114,7 @@ the code tour before it (`ai-sessions/09b-code-tour`).
     no `.env`;
   - the database still has to authenticate its clients.
   - Postgres is reachable only on the compose network; it is not published (A-31).
+    Since D-28 the opt-in `db-proxy` publishes it on 127.0.0.1, for a database client.
 - **Options considered:**
   - No password (`trust` auth) on the compose network. Rejected by the user: anyone
     who reads the compose file sees authentication switched off, and scanners flag it.
@@ -1128,7 +1138,9 @@ the code tour before it (`ai-sessions/09b-code-tour`).
   on, and a real deployment cannot start with the published value.
 - **Cost:**
   - The value is public in the repo. On its own it protects nothing; the protection is
-    that the database is never published.
+    that the database is not published. While a developer runs the opt-in `db-proxy`
+    (D-28), anything on their own machine can log in with it; nothing else can reach
+    the port, which binds 127.0.0.1 only.
   - A deployment that forgets `APP_ENV=production` but keeps compose's default
     `local` would still start with it. The guard catches a forgotten password, not a
     forgotten environment.
@@ -1270,9 +1282,9 @@ the code tour before it (`ai-sessions/09b-code-tour`).
     and an expiry. **(chosen)**
 - **Decision on image scanning (Trivy):**
   - `make trivy` (and the CI job that runs it, `image-scan` since D-17) scans every
-    image compose runs outside the test profile: backend, web and db. HIGH and
-    CRITICAL fail. The test profile's toolchain images are not shipped and are not
-    scanned.
+    image compose runs outside the test profile: backend, web and db, and since D-28
+    the devtools image of the opt-in `devtools` profile. HIGH and CRITICAL fail. The
+    test profile's toolchain images are not shipped and are not scanned.
   - Trivy runs from `aquasec/trivy:0.76.2`, pinned by digest in
     `tools/trivy/Dockerfile`, on images saved as tar files and mounted read-only. It
     never gets the Docker socket, which would give it control of the host's Docker.
@@ -1954,3 +1966,175 @@ the code tour before it (`ai-sessions/09b-code-tour`).
   - The heartbeat says the send loop runs, not that every part of it works; a loop
     that runs but cannot reach the provider shows as "Bekliyor" with its retries.
 - **Spec:** FR-OBS-01, FR-SND-07, FR-SND-09, A-22, A-23, §4.1 steps 6 and 7.
+
+## D-27 API document: OpenAPI 3.1 written by hand, held to the code by tests
+- **Status:** accepted, 2026-12-02. After slice 8 (`ai-sessions/10b-dev-tools`), at the
+  user's request: an API document chosen as Go commonly does it ("I used Swagger, but
+  OpenAPI is fine too") that cannot drift from the code, a test that the routes match
+  it, the tests' real answers validated against it where possible, and a page to try it
+  in a browser.
+- **Context:**
+  - The api serves 20 routes on the stdlib ServeMux (D-11): the campaign API, two
+    recipient pages, the status report, health, readiness and metrics. Two of them
+    stream (SSE), two answer HTML and one redirects.
+  - The ServeMux cannot list its routes (`go doc net/http.ServeMux`, Go 1.27.4: only
+    `Handle`, `HandleFunc`, `Handler` and `ServeHTTP`).
+  - Checked 2026-12-02 on proxy.golang.org: swaggo/swag's latest release is v1.16.6,
+    which writes Swagger 2.0; its OpenAPI 3 line is still a release candidate,
+    v2.0.0-rc6 (2026-09-13). kin-openapi is at v0.153.0 (2026-11-07), and its README
+    lists OpenAPI 3.0 and 3.1, with JSON Schema 2020-12 validation for 3.1
+    (https://github.com/getkin/kin-openapi, at that tag).
+- **Options considered:**
+  - swaggo: annotations in comments, generated into Swagger 2.0. Common in Go, and what
+    the user had used. The comments are not compiled or checked against the routes, so
+    they drift like any comment; the stable line is Swagger 2.0, the older format, and
+    the 3.x line is not released.
+  - Code-first frameworks (huma, or a reflection-based generator): the document comes
+    from the handlers' types. Every handler would be rewritten into the framework's
+    shape, and the SSE streams, the HTML pages and the redirect fit it poorly.
+  - Spec-first with generated server code (oapi-codegen): the handlers would move onto
+    generated interfaces, a rewrite of the HTTP layer for the same result as below.
+  - An OpenAPI 3.1 document written by hand, kept true by tests that use kin-openapi.
+    **(chosen)**
+- **Decision:**
+  - `backend/api/openapi.yaml` describes every route of the api process and no other;
+    the worker's and the mock provider's routes are internal and left out. The schemas
+    of the JSON bodies forbid fields they do not list, and each error answer lists the
+    `code`s its status can carry; the one-click unsubscribe form is read and thrown
+    away, so its schema forbids nothing. Every campaign operation lists 499, the
+    status the api answers when the client goes away midway. The streams list their
+    events under `x-events`, each with the schema of its `data`: OpenAPI 3.1 has no
+    field for a stream's events. 3.2 added one, `itemSchema`, which kin-openapi
+    v0.153.0 supports "partially" (its README, checked 2026-12-02).
+  - The route registrars take a small `obs.Mux` interface instead of `*http.ServeMux`.
+    The route test runs the api's real `register` with a recording mux and compares the
+    patterns with the document's operations, both ways.
+  - `internal/openapitest` wraps the handlers of the api's test harnesses (campaign,
+    status, sender and `cmd/api`). After each answer it finds the operation with a
+    ServeMux built from the document, so it routes as the api does, and checks the
+    answer: the status, the headers the document lists, the body with its formats, and
+    each event of a stream. A request the api accepted (2xx or 3xx) must match the
+    document too; refused requests are not checked, since tests send malformed ones on
+    purpose. A mismatch fails the test. Harnesses that mix in routes of their own
+    (`httpapi_test.go`'s panic and error routes) or serve the worker's health routes
+    too (`obs`, `store`) are not wrapped.
+  - One test walks a campaign from brief to unsubscribe through the real wiring,
+    calls every operation at least once and finds `X-Request-ID` on every answer;
+    another proves the check rejects each kind of drift, each for its own reason (a
+    test that passes because the check is blind proves nothing).
+  - kin-openapi is imported only from test code and from `internal/openapitest`, so
+    no binary links it: depguard in `backend/.golangci.yml` refuses both in any other
+    non-test file (checked once with a planted import, which it caught), and
+    `go list -deps ./cmd/...` lists none of its packages.
+  - Swagger UI serves the same file (D-28).
+- **Why:**
+  - The tests, not a reviewer's eye, keep the document and the code together: a route,
+    a field, a status or an error code that one has and the other lacks fails
+    `make test`. When the document and the code disagree, CLAUDE.md's rule applies:
+    fix one of them in the same change.
+  - No handler changes shape, and the document can describe the streams, the pages and
+    the redirect as they are.
+  - OpenAPI 3.1 is what both tools here handle in full: kin-openapi validates it with
+    JSON Schema 2020-12, and Swagger UI 5.36.0 rendered the document as "OAS 3.1"
+    (seen 2026-12-02).
+- **Cost:**
+  - The document is written and kept by hand. A new route or field fails the tests
+    until it is described; that is the point, but it is work.
+  - The answers are checked only where a wrapped harness asks. A status the code can
+    return but no test reaches (most 500s and 499s, the LLM's 502 to 504) is described
+    from the code, not proven by an answer. The walk proves every operation once, on
+    its happy path.
+  - kin-openapi needs `go.yaml.in/yaml/v4` v4.0.0, so that indirect module, which the
+    Claude SDK links into the api, moved from v4.0.0-rc.2 to the release.
+  - `x-events` is our own extension: other tools show it but do not check it.
+- **Spec:** NFR-OPS-06.
+
+## D-28 Developer tools: Swagger UI and a database port, opt-in, on 127.0.0.1 only
+- **Status:** accepted, 2026-12-02. After slice 8 (`ai-sessions/10b-dev-tools`). The
+  user asked for a browser page to try the API in and for database access from a client
+  such as DBeaver: both optional, both on localhost only, Postgres still unpublished by
+  default, any new image pinned and scanned by Trivy. The user chose the profile with a
+  database proxy, port 5433 for it ("whoever opens it may have a Postgres on 5432") and
+  8088 for Swagger UI, and no read-only database role.
+- **Context:**
+  - Postgres not being published is what D-12 relies on: its password is a public
+    local default.
+  - A compose profile can add services, but not ports to a service that runs without
+    it: `profiles` is an attribute of a whole service (assumption, from the compose
+    file format; the Docker documentation was not checked for it).
+  - Swagger UI's own image (`swaggerapi/swagger-ui:v5.36.0`) failed Trivy on
+    2026-12-02 with HIGH and CRITICAL findings in its Alpine packages (libxml2,
+    busybox), on nginx 1.31.9, a mainline release.
+  - Swagger UI on a port of its own calls the api cross-origin, so "Try it out" would
+    need CORS on the api.
+  - A plain `docker compose down` leaves the services of a profile running (checked
+    with compose v5.7.1).
+- **Options considered:**
+  - How the tools are switched on:
+    1. A `devtools` profile with both services, the way the `test` and `eval` profiles
+       already work; the database is reached through a small TCP proxy, since a
+       profile cannot add a port to `db`. **(chosen by the user)**
+    2. An override file (`compose.devtools.yaml`) that adds the port to `db` and the
+       Swagger UI service. No proxy, but every compose command then needs both `-f`
+       flags, and a `down` without them leaves the tools behind.
+    3. Ports on `db` always, on 127.0.0.1. Rejected by the request: the database stays
+       unpublished by default.
+  - Where Swagger UI gets the api:
+    1. Its nginx proxies every api route to the api, and the document's server is its
+       own origin. **(chosen)**
+    2. CORS on the api for Swagger UI's origin. It opens the api to cross-origin calls
+       for a development tool.
+    3. Swagger UI served by the api or the web image. It would ship in the images that
+       run in production, behind a flag.
+  - Swagger UI's image:
+    1. Run `swaggerapi/swagger-ui`. It fails the scan, and its nginx is a mainline
+       release where the web image stays on stable (D-11).
+    2. Copy Swagger UI's built files from that image, pinned by digest, onto the web
+       image's nginx 1.30.8, with `apk upgrade`. **(chosen)**
+    3. Install `swagger-ui-dist` from npm in a build stage: one more npm lock file to
+       audit and update, for the same files.
+- **Decision:**
+  - The `devtools` profile holds `api-docs` and `db-proxy`, one image
+    (`tools/devtools`, `scc-devtools:local`), each with its own nginx configuration.
+    `docker compose --profile devtools up -d` starts them, `docker compose up -d
+    api-docs` (or `db-proxy`) one of them, and `docker compose --profile devtools down`
+    stops everything.
+  - Every published port binds 127.0.0.1: Swagger UI on `${API_DOCS_PORT:-8088}`, the
+    database proxy on `${DB_PROXY_PORT:-5433}`. The `db` service itself publishes
+    nothing. A shell test fails on a port without 127.0.0.1, on a published database
+    service, and on a service in the host's network.
+  - `api-docs` serves the repo's `backend/api/openapi.yaml`, mounted read-only, so the
+    page shows the file the tests check. Its CSP allows only its own origin, and the
+    validator badge is off: Swagger UI would otherwise send the document's address to
+    validator.swagger.io, which the CSP caught on the first try.
+  - Both run nginx as its unprivileged user on a read-only root with a tmpfs `/tmp`,
+    with every capability dropped. The image is in `SCAN_IMAGES`, built by `make trivy`,
+    and its directory is in Dependabot's docker list; a shell test checks the digest
+    pin, the `apk upgrade`, and that its nginx tag is the web image's, so Dependabot's
+    two nginx pull requests are merged together, as Playwright's are (D-11).
+  - Another shell test checks that every path of the document goes through a
+    location of the proxy to the api, so a new route cannot be missing from "Try it
+    out".
+  - DBeaver logs in with the app's own Postgres user and the local password (D-12): no
+    second, read-only role.
+  - `make smoke`, and with it `make verify`, starts both on the running stack and runs
+    `make devtools-check`; CI runs the README's commands for them.
+- **Why:**
+  - Off by default and on 127.0.0.1 only when on, so the default stack's exposure does
+    not change and the open tools reach only this machine.
+  - One mechanism for both tools, the one the repo already uses for optional services.
+  - No CORS on the api and no development tool in the production images.
+  - The page runs on a base image that is already pinned, upgraded and scanned.
+- **Cost:**
+  - One more image to build and scan, and one more hop to Postgres (nginx's stream
+    proxy); neither matters on a developer's machine.
+  - While `db-proxy` runs, any program on the same machine can log in with the public
+    local password, and write: the app's user owns the schema. Real data never lives
+    in this database (D-12, D-15).
+  - "Try it out" changes the local data as the app does; an approval sends to the mock
+    provider.
+  - A plain `docker compose down` does not stop the tools; the README says to add the
+    profile.
+  - Swagger UI's files are copied by name; a release that renames them fails the
+    image build, not silently.
+- **Spec:** NFR-OPS-07, A-31; D-12, D-15.

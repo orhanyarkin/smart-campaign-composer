@@ -33,11 +33,15 @@ updates:
       interval: weekly
 
   # Every base image is in a Dockerfile; compose.yaml only names images we build.
+  # web/Dockerfile and tools/devtools/Dockerfile stay on the same nginx tag (D-28, a
+  # shell test checks it): their updates most likely arrive as two pull requests
+  # (assumption); merge them together, on one branch.
   - package-ecosystem: docker
     directories:
       - /backend
       - /db
       - /tools
+      - /tools/devtools
       - /tools/trivy
       - /web
     schedule:

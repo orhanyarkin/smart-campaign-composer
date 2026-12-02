@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/obs"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/store"
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/store/migrate"
 )
@@ -40,7 +41,7 @@ type StatusBody struct {
 const statusTimeout = 2 * time.Second
 
 // RegisterStatus adds GET /api/status to mux.
-func RegisterStatus(mux *http.ServeMux, logger *slog.Logger, s Status) {
+func RegisterStatus(mux obs.Mux, logger *slog.Logger, s Status) {
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), statusTimeout)
 		defer cancel()

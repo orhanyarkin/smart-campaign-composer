@@ -55,7 +55,7 @@ check_scan_setup() {
   [[ "$recipe" =~ -v\ \"[^\"]*:/scan:ro\" ]] || fail "the image tar files must be mounted read-only (:ro)"
 }
 
-# Covers: NFR-SEC-07
+# Covers: NFR-SEC-07, NFR-OPS-07
 test_trivy_scans_every_image_compose_runs() {
   check_scan_setup "$compose_file" "$makefile"
   # Every runtime image is one we build, so none escapes the apk upgrade or the scan.
@@ -65,10 +65,20 @@ test_trivy_scans_every_image_compose_runs() {
   done < <(runtime_images)
   # The Alpine-based images take the fixed packages at build time, in their last stage.
   local dockerfile
-  for dockerfile in web/Dockerfile db/Dockerfile; do
+  for dockerfile in web/Dockerfile db/Dockerfile tools/devtools/Dockerfile; do
     awk '/^FROM / { last = "" } { last = last $0 "\n" } END { printf "%s", last }' "$REPO_ROOT/$dockerfile" |
       grep -qxF 'RUN apk upgrade --no-cache' || fail "$dockerfile must run apk upgrade in its final stage"
   done
+  # The devtools image copies Swagger UI's files out of its image, pinned by digest
+  # (D-28); that image itself is never run.
+  grep -qE "^FROM swaggerapi/swagger-ui:v[0-9.]+@sha256:[0-9a-f]{64} AS swagger-ui$" "$REPO_ROOT/tools/devtools/Dockerfile" ||
+    fail "tools/devtools/Dockerfile must pin Swagger UI by digest"
+  # ... and runs on the web image's nginx, so both take the same fixes (D-28).
+  local web_nginx
+  web_nginx="$(grep -E '^FROM nginx:' "$REPO_ROOT/web/Dockerfile")"
+  [[ -n "$web_nginx" ]] || fail "web/Dockerfile has no nginx stage"
+  assert_eq "$web_nginx" "$(grep -E '^FROM nginx:' "$REPO_ROOT/tools/devtools/Dockerfile")" \
+    "tools/devtools/Dockerfile must use the web image's nginx tag"
 
   # The check itself catches a service whose image is left out of the scan, and a
   # writable mount.

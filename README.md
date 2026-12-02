@@ -184,16 +184,48 @@ Every target runs in containers. `make help` lists them all.
 | `make lint` | gofmt, go vet, golangci-lint (gosec, forbidigo), ESLint, Prettier, shellcheck |
 | `make typecheck` | vue-tsc over the app, its tests and the Playwright and Vite configs |
 | `make trace` | `scripts/trace-check`: every SPEC requirement is proven or listed in "Not done" |
-| `make smoke` | A fresh `docker compose up`, `make status`, `make e2e` (the browser tests and the API happy path), then `docker compose down` |
+| `make smoke` | A fresh `docker compose up`, `make status`, the developer tools started and `make devtools-check`, `make e2e` (the browser tests and the API happy path), then down |
+| `make devtools-check` | Against the running developer tools (below): Swagger UI and its document, the api through its proxy, Postgres through `db-proxy` |
 | `make screenshots` | Against the running stack, on linux/amd64: rewrites the README images in `web/e2e/screenshots/` (A-33) |
 | `make security` | gitleaks (tree and history), govulncheck, `npm audit --audit-level=high`, and `make trivy` |
-| `make trivy` | Trivy over every image compose runs (backend, web, db); HIGH and CRITICAL fail |
+| `make trivy` | Trivy over every image compose runs (backend, web, db, devtools); HIGH and CRITICAL fail |
 | `make test-down` | Removes the test containers |
 | `make eval` | The eval on the real Claude API (below); without `YES=1` it only prints the plan and the estimate |
 | `make eval-report RUN=<file>` | Grades a recorded eval run again from its record, with no API call |
 
 Session exports in `ai-sessions/` are scrubbed with `scripts/scrub-sessions --fix`,
 and CI fails on anything `scripts/scrub-sessions --check` still finds.
+
+### Developer tools
+Two tools for development, off unless you start them, each on `127.0.0.1` only (D-28):
+
+- **API docs:** Swagger UI at http://localhost:8088 on
+  [`backend/api/openapi.yaml`](backend/api/openapi.yaml), the OpenAPI 3.1 document of
+  every api route (D-27). Tests keep it true to the code: the routes match both ways,
+  and every answer the api's tests get is checked against it (NFR-OPS-06). "Try it out"
+  calls the running api on the same origin, so it changes the local data as the app
+  does.
+- **Database:** Postgres for a client such as DBeaver or psql at `localhost:5433`,
+  database `scc`, user `scc`, password `scc-local-dev-only` (the local default, D-12).
+  Port 5433 leaves 5432 to a Postgres of your own; `DB_PROXY_PORT` and `API_DOCS_PORT`
+  in `.env` move the two. The `db` service itself still publishes nothing.
+
+Start them with the app (or add them to a running stack), and check them:
+
+```sh
+docker compose --profile devtools up --detach --wait
+```
+
+```sh
+make devtools-check
+```
+
+Only one of them: `docker compose up -d api-docs`, or `docker compose up -d db-proxy`.
+A plain `docker compose down` leaves a profile's services running; stop everything with:
+
+```sh
+docker compose --profile devtools down
+```
 
 ### Eval
 `make eval` runs the app's two LLM calls over 26 fixed briefs on each model and effort
@@ -302,7 +334,7 @@ The commands run from the repository's root. The ports are those of [Run](#run)
 | A second worker was started (`docker compose run worker`, or on another host) | Its own log says "another worker holds the send lock; standing by": `docker compose ps -a` names it (`scc-worker-run-…`), and `docker logs <name>` shows the log; `docker compose logs worker` shows only the first | Nothing: it takes over when the first stops |
 | "Teknik bir sorun oluştu." (`llm_rejected`) | `docker compose logs --tail 50 api` | The key, the model or a setting in `.env` is wrong; fix it and run `docker compose up -d api`, which starts the api again with it |
 | "Yapay zekâ hizmetine ulaşılamadı" (`llm_unavailable`) | `make status` shows which LLM is active, and `docker compose logs --tail 50 api` the failed calls | Try again later: the Claude API was unreachable, overloaded or rate-limited after the SDK's own retries |
-| `make trivy` (or `make security`) fails on a HIGH in the web or db image whose fixed version it names | The image's `apk upgrade` layer came from Docker's build cache, made before the fixed package was out; CI builds without that cache. Seen in this repo on 2026-12-01: Trivy named OpenSSL 3.5.9-r2 as the fix, and a build without the cache installed it | `docker compose build --no-cache web db`, then run the scan again |
+| `make trivy` (or `make security`) fails on a HIGH in the web, db or devtools image whose fixed version it names | The image's `apk upgrade` layer came from Docker's build cache, made before the fixed package was out; CI builds without that cache. Seen in this repo on 2026-12-01 (Trivy named OpenSSL 3.5.9-r2 as the fix) and on 2026-12-02 (3.5.10-r0); a build without the cache installed it | `docker compose build --no-cache web db` and `docker compose --profile devtools build --no-cache api-docs`, then run the scan again |
 | Start again with fresh data | | `docker compose down -v`, then `docker compose up`; this deletes the local database |
 
 ## AI tooling
