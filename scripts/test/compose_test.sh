@@ -73,6 +73,7 @@ test_compose_publishes_only_on_localhost_and_never_the_database() {
   sed 's|^  db:$|  db:\n    ports:\n      - "127.0.0.1:5432:5432"|' "$compose" >"$TEST_TMP/compose.yaml"
   assert_status 1 check_published_ports "$TEST_TMP/compose.yaml"
   assert_contains "$OUTPUT" "service db publishes the database"
+  # shellcheck disable=SC2016 # the literal ${...} of compose.yaml is what is replaced
   sed 's|"127.0.0.1:${DB_PROXY_PORT:-5433}:5432"|"${DB_PROXY_PORT:-5433}:5432"|' "$compose" >"$TEST_TMP/compose.yaml"
   assert_status 1 check_published_ports "$TEST_TMP/compose.yaml"
   assert_contains "$OUTPUT" "service db-proxy publishes"
@@ -107,5 +108,18 @@ test_compose_dev_tools_start_only_behind_their_profile() {
   # Swagger UI shows the file the Go tests check, read-only.
   assert_contains "$(service_block api-docs)" "- ./backend/api/openapi.yaml:/srv/spec/openapi.yaml:ro"
   # db-proxy forwards to the database service and nothing else.
+  # shellcheck disable=SC2016 # the literal nginx variable is what is searched for
   assert_contains "$(<"$REPO_ROOT/tools/devtools/db-proxy.conf")" 'set $db_upstream db:5432;'
+  # nginx runs as its own user, not root.
+  grep -qxF "USER nginx" "$REPO_ROOT/tools/devtools/Dockerfile" || fail "tools/devtools/Dockerfile must run as nginx"
+  # Swagger UI sends nothing off the machine: its validator badge, which posts the
+  # document's address to validator.swagger.io, is off, and its page may load and call
+  # only its own origin.
+  assert_contains "$(<"$REPO_ROOT/tools/devtools/swagger-initializer.js")" "validatorUrl: null,"
+  local csp
+  csp="$(grep -o 'Content-Security-Policy "[^"]*"' "$REPO_ROOT/tools/devtools/api-docs.conf")"
+  assert_contains "$csp" "default-src 'self';"
+  assert_contains "$csp" "connect-src 'self';"
+  assert_contains "$csp" "script-src 'self';"
+  assert_not_contains "$csp" "http" "the page's CSP must name no other origin"
 }
