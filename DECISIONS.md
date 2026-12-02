@@ -17,7 +17,8 @@ D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`). Slice 8
 (`ai-sessions/10-delivery`) changed D-01 (the send lock) and D-03 (`llm_rejected`), from
 the code tour before it (`ai-sessions/09b-code-tour`). D-27 and D-28 come from the
 developer tools after slice 8 (`ai-sessions/10b-dev-tools`), which also changed D-11,
-D-12 and D-15.
+D-12 and D-15. D-29 comes from bonus B-1 (`ai-sessions/11-bonus-schedule`), which also
+changed D-07.
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -61,6 +62,7 @@ D-12 and D-15.
 | D-26 | The send step is the live dashboard, fed by one event stream per open page | accepted |
 | D-27 | API document: OpenAPI 3.1 written by hand, held to the code by tests | accepted |
 | D-28 | Developer tools: Swagger UI and a database port, opt-in, on 127.0.0.1 only | accepted |
+| D-29 | Scheduled send: the time lives in the queue, the audience freezes at approval | accepted |
 
 ---
 
@@ -467,8 +469,8 @@ D-12 and D-15.
   - An approval can bounce with `audience_changed` and need a second click.
   - A gap of a few milliseconds between the consent read and the provider call is
     accepted (A-18).
-  - With scheduled send (B-1), the frozen audience ages until send time. The UI must say
-    so.
+  - With scheduled send (B-1), the frozen audience ages until send time, for at most 7
+    days; consent is still read before each message. The approval step says so (D-29).
   - One snapshot row per user and channel.
 - **Spec:** FR-APR-02, FR-APR-05, FR-AUD-04, FR-SND-04, FR-CNT-15, FR-OBS-01, A-18,
   A-25, B-1.
@@ -2138,3 +2140,117 @@ D-12 and D-15.
   - Swagger UI's files are copied by name; a release that renames them fails the
     image build, not silently.
 - **Spec:** NFR-OPS-07, A-31; D-12, D-15.
+
+## D-29 Scheduled send: the time lives in the queue, the audience freezes at approval
+- **Status:** accepted, 2026-12-02. Bonus B-1 (`ai-sessions/11-bonus-schedule`). The
+  user's decisions: "Hemen" stays the default and the flow without a time does not
+  change; the time is in Europe/Istanbul; the audience still freezes at approval and
+  consent is checked again at send; nothing is taken before the time; at least 5
+  minutes and at most 7 days ahead, the 7 days because the frozen audience goes stale;
+  a cancel works until the worker takes the first message; a send whose time passed
+  while the worker was not running is shown as late and can be cancelled, and nothing
+  expires by itself.
+- **Context:**
+  - CASE lists scheduled send as a bonus.
+  - D-07 freezes the audience at approval and names the cost for B-1: the frozen
+    audience ages until the send.
+  - The worker claims a delivery when its `next_attempt_at` has come (D-01); nothing
+    else in the send path holds a time.
+  - The approval record is final: a trigger refuses any update (D-06).
+  - The marketer thinks in Türkiye time, whatever zone the browser is in;
+    `DISPLAY_TZ` (Europe/Istanbul by default) already formats every time on the
+    screens (FR-AUD-08).
+- **Options considered:**
+  - When the audience is fixed:
+    1. At approval, as for a send now, with consent read again before each message
+       (A-18). **(chosen by the user)**
+    2. At the send time. The marketer would approve a count the send may then exceed,
+       which D-07 rules out. *(not raised)*
+    3. At approval, with the rule run again at the send time to drop who no longer
+       matches. Fresher, but a second count that nobody approved, and the screen's
+       "did not buy" changes after the approval. *(not raised)*
+  - How far ahead:
+    1. No bound, or 30 days. The rule's windows are counted at approval ("added to the
+       cart within 30 days, bought nothing"); someone who buys after the approval
+       still gets the message, and the longer the wait, the more such people there
+       are.
+    2. At most 7 days. **(chosen by the user, for that staleness)**
+  - How soon:
+    1. Any time after now. A time a few seconds ahead is "now" with a different
+       button, and can pass while the approval runs.
+    2. At least 5 minutes after the approval. **(chosen by the user)** A time sooner
+       than that is what "Hemen" is for, and five minutes leave time to cancel a time
+       picked by mistake.
+  - Where the time lives:
+    1. On the approval (`send_at`, written with the record) and on each delivery
+       (`next_attempt_at = send_at` at the freeze); the claim checks both. **(chosen)**
+    2. A timer in the worker, or a scheduler that enqueues at the time. A timer is lost
+       when the worker restarts, and enqueueing outside the approval transaction
+       breaks FR-APR-04 (only the approval creates deliveries).
+    3. A campaign state `scheduled`. One more state that every check of "approved" must
+       know, for what the approval and the deliveries already hold. The campaign stays
+       `approved` until the first claim moves it to `sending`, as today.
+  - Until when a cancel works:
+    1. Until the send time (SPEC's first text). A worker that was not running at the
+       time would leave a send that can neither be cancelled nor has started.
+    2. Until the worker takes the first message, which is when the claim moves the
+       campaign to `sending`. **(chosen by the user)**
+  - A send whose time passed while the worker was not running:
+    1. It expires after a grace time. The app would decide for the marketer, with a
+       threshold that fits no campaign well. *(not raised)*
+    2. It goes out when the worker comes back. Until then the dashboard says plainly
+       that it is late and why, and the marketer can cancel it. **(chosen by the
+       user)**
+  - The time's zone on the way to the server:
+    1. The browser's zone, or RFC 3339 with the browser's offset. A marketer whose
+       laptop is set to another zone would schedule at another hour.
+    2. The wall time as typed (`2026-12-05T09:00`), read by the server in
+       `DISPLAY_TZ`. **(chosen)** The answers carry RFC 3339 times with the zone's
+       name, as everywhere else.
+- **Decision:**
+  - The approve request takes an optional `send_at`. Without it nothing changes. With
+    it, a time less than 5 minutes or more than 7 days after the approval's own time is
+    refused (422 `send_at_too_soon`, `send_at_too_late`) and nothing is approved. The
+    check runs after the repeat check, so a repeated approval returns the first one,
+    even once its time has passed (FR-APR-03).
+  - The record keeps `send_at`, and the freeze writes it as each delivery's
+    `next_attempt_at`. The claim takes a delivery only when that time has come and its
+    approval's `send_at` has too, so a delivery written with a wrong time still waits.
+  - Consent: each message checks it again right before its call (FR-SND-04, A-18), so
+    a recipient who revokes it while the send waits is `skipped_no_consent`. The
+    audience is not counted again: nobody is added after the approval.
+  - Cancel: `POST /api/campaigns/{id}/cancel`. One transaction locks the campaign's
+    deliveries, then the campaign, in the claim's own order, so the two cannot
+    deadlock. If the campaign is still `approved`, every delivery and the campaign
+    become `cancelled`; if the claim took a message first, the cancel answers 409
+    `send_started`, and everything is sent. It is all or nothing either way. A campaign
+    sent on approval cannot be cancelled (409 `not_scheduled`), and a cancelled
+    campaign is final.
+  - A late send is never dropped by the app. The dashboard shows the start time, says
+    when that time passed without a start and why (the worker's heartbeat, D-26), and
+    keeps the cancel button until the first message is taken.
+  - `scc_queue_depth` counts only the deliveries that are due, so a send scheduled for
+    next week does not look like a backlog.
+- **Why:**
+  - The approval stays the one place that freezes and enqueues, and the time lives in
+    the rows the worker already reads, so a restart loses nothing.
+  - The marketer approves a number, and the send never goes to more people than that;
+    the only people who drop out are those who revoke consent.
+  - The cancel and the claim lock the same rows in the same order, so a cancel at the
+    send time either stops everything or nothing.
+  - A late send is a business call (a "tonight only" offer may be worthless the next
+    morning, a newsletter is not), so the marketer makes it.
+- **Cost:**
+  - The audience is up to 7 days old when it is sent; who bought meanwhile still gets
+    a "you left it in the cart" message. The approval step says the audience is frozen
+    at approval and that only those who revoke consent drop out.
+  - A late send goes out late unless someone cancels it. No automatic expiry
+    (`docs/LIMITATIONS.md`).
+  - No change of time and no new approval after a cancel: one approval per campaign
+    (D-06). Sending it after all means a new campaign from the same brief
+    (`docs/LIMITATIONS.md`).
+  - A cancel holds a row lock on each of the campaign's deliveries for a moment.
+  - The API takes a time without an offset; it only means something with the zone the
+    answers name.
+- **Spec:** B-1, FR-APR-03, FR-APR-04, FR-SND-04, FR-OBS-01, FR-OBS-02, A-18; D-01,
+  D-06, D-07, D-26.

@@ -17,7 +17,9 @@ holds the same table).
 | A mock provider that survives a restart | Its dedupe record and delivery counts live in memory, so a mock restarted during a send forgets them. A real provider keeps them |
 | Editing the rule by hand, event order, OR across fields | The rule comes only from the brief (S-01, S-02) |
 | HTML email | Plain text only, marked `tr` |
-| Pausing or cancelling a campaign that is sending | Not built (S-07) |
+| Pausing or cancelling a campaign that is sending | Not built (S-07). A scheduled send can be cancelled until the worker takes its first message (B-1) |
+| Changing a scheduled send's time, approving a cancelled campaign again | Not built (the user's decision, 2026-12-02): a campaign has one approval and it is final (D-06, D-29), so a cancelled campaign stays cancelled. To send it after all, the marketer starts a new campaign from the same brief. A real system would let the approver move the time, with a new approval record |
+| A late scheduled send expiring by itself | Not built (the user's decision, 2026-12-02, D-29): a send whose time passed while the worker was not running goes out as soon as the worker is back. The dashboard says it is late and why, and the marketer cancels it if late is too late. A real system might let the marketer set a "do not send after" time per campaign |
 | Sending again what used up its retries | Not built (S-05) |
 | Frequency capping | Not built (S-04): a new campaign is a new send, and people who got an earlier one get it too; the screen does not warn |
 | Several tenants, a UI in other languages | One tenant, Turkish UI |

@@ -83,12 +83,14 @@ disagree, fix one of them in the same change.
 | A mock provider that survives a restart | Its dedupe record and delivery counts live in memory, so a mock restarted during a send forgets them. A real provider keeps them |
 | Rule editing by hand, event-order operator, OR across fields | The rule only comes from the brief. See Suggestions |
 | HTML email | Plain text only; the provider payload marks the language `tr` (FR-SND-03), and the app's own pages carry `<html lang="tr">` |
-| Pause/cancel of a campaign that is already sending | Suggestion S-07 |
+| Pause/cancel of a campaign that is already sending | Suggestion S-07. A scheduled send can be cancelled until the worker takes its first message (B-1) |
+| Changing a scheduled send's time, approving a cancelled campaign again | One approval per campaign, and it is final (D-06, D-29): a cancelled campaign stays cancelled, and sending it after all means a new campaign from the same brief (the user's decision, 2026-12-02) |
+| A scheduled send that expires when it is late | Not built (the user's decision, 2026-12-02, D-29): a send whose time passed while the worker was not running goes out when the worker is back. The dashboard says it is late, and the marketer cancels it if late is too late |
 | Re-queueing failed messages that used up their retries | Suggestion S-05 |
 | Frequency capping | Suggestion S-04. A new campaign is a new send: people who got an earlier campaign get the new one too, and the screen does not warn (the user's decision, 2026-12-01) |
 | Multi-tenancy, UI localisation | Single tenant, Turkish UI |
 | Data retention and KVKK deletion flows | Not part of the case |
-| Bonuses B-1..B-4 | Start only after the core is done (§10). B-1..B-3 are three of the CASE's four bonuses (its fourth, the CI pipeline, is core: DEL-07); B-4 is the user's own idea |
+| Bonuses B-2..B-4 | Start only after the core is done (§10); B-1 scheduled send is done. B-1..B-3 are three of the CASE's four bonuses (its fourth, the CI pipeline, is core: DEL-07); B-4 is the user's own idea |
 | Turkish grammar and fluency of the copy | No rule checks them, and the eval measures only the rules: a case suffix the verb does not take passes every check. The marketer reads every message before approving it, and that is where it is caught (D-09, the user's decision 2026-12-01). An LLM judge for the eval is B-4 |
 
 ### 2.3 Unfinished work
@@ -155,7 +157,10 @@ gives the reason. trace-check enforces this, as described in §1.
    the frozen counts (FR-APR-01). The counts are printed in one place, the channel rows:
    a recount puts the new count there with the one the marketer saw beside it. Right
    above "Onayla" one sentence says, with the numbers, that the messages are queued for
-   sending and nothing approved can change. Once approved, "Onay" is done and the page
+   sending and nothing approved can change. "Ne zaman gönderilsin?" offers "Hemen", the
+   default, and a date and time in Türkiye time, at least 5 minutes and at most 7 days
+   ahead (B-1); with a time, the sentence names it and says the audience is frozen now
+   and only those who revoke consent drop out. Once approved, "Onay" is done and the page
    is the "Gönderim" step: the send's state with the frozen counts per channel (step 6),
    the approval's time, and the approved messages with their real links.
 6. **Send:** the worker moves the campaign to `sending`, then `completed`. Once the
@@ -165,7 +170,8 @@ gives the reason. trace-check enforces this, as described in §1.
    channel in one line, the approved people, how many got the message (with the SMS
    that went out, counted per message as sent) and how many did not (FR-SND-09; the
    user's decisions, 2026-12-01). The approval's time and the approved messages stay
-   below.
+   below. A scheduled send shows its start time and a cancel until the worker takes
+   its first message; a late one says so and why (B-1).
 7. **Dashboard:** the "Gönderim" step itself, not a page of its own (D-26; the user's
    decision, 2026-12-01: CASE says the dashboard shows the send's state, so the title
    says it is one). One table holds the counts, a column per channel: approved, sent
@@ -180,9 +186,12 @@ gives the reason. trace-check enforces this, as described in §1.
 - Starting a generation -> `audience_ready`. Content is cleared until the new content
   validates.
 - After `approved`, editing the brief or the content -> 409.
+- A scheduled send (B-1, D-29) stays `approved` until the worker takes its first
+  message. Until then it can be cancelled: `approved -> cancelled`, which is final.
 
 ### 4.3 Delivery states
-`queued -> sending (leased) -> accepted | failed | failed_validation | skipped_no_consent | unknown`.
+`queued -> sending (leased) -> accepted | failed | failed_validation | skipped_no_consent | unknown`,
+and `queued -> cancelled` when a scheduled send is cancelled before it starts (B-1).
 A retryable error puts the delivery back to `queued` with `next_attempt_at`; the UI shows
 it as "retrying". `unknown` ends a delivery whose outcome no answer settled, even after
 the confirming call: it may have gone out, so it is never counted as `failed`
@@ -2646,15 +2655,79 @@ B-1 to B-3 are bonuses of the CASE. Its fourth, the CI pipeline, was made core
 the generated copy (2026-12-01).
 
 1. **B-1 Scheduled send.**
-   - Approval takes a `scheduled_at`, entered and shown in `DISPLAY_TZ`. Deliveries get
-     `next_attempt_at = scheduled_at`, and the campaign is `scheduled`.
-   - The UI states that the audience was frozen at approval and that only users who
-     revoke consent drop out.
-   - Cancel before `scheduled_at` -> `cancelled`. Cancel after -> 409.
-   - Tests: `TestSchedule_NoClaimBeforeScheduledTime`,
-     `TestSchedule_CancelBeforeSendTimeStopsAllDeliveries`,
+   - The user's decisions (2026-12-02, `11-bonus-schedule`, D-29): "Hemen" stays the
+     default and the approval without a time does not change; the time is entered and
+     shown in the display zone (`DISPLAY_TZ`, Europe/Istanbul), at least 5 minutes and
+     at most 7 days ahead; the audience freezes at approval and consent is checked
+     again at send; a cancel works until the worker takes the first message; a send
+     whose time passed while the worker was not running is shown as late and can be
+     cancelled, and nothing expires by itself.
+   - Accept:
+     - The approve request takes an optional `send_at`: the wall time the marketer
+       typed (`YYYY-MM-DDTHH:MM`), read in the display zone. The browser's zone plays
+       no part. Without it the approval is the one of FR-APR-01..05.
+     - A time less than 5 minutes after the approval's own time, the past included, ->
+       422 `send_at_too_soon`; more than 7 days after it -> 422 `send_at_too_late`; a
+       malformed one -> 400. Nothing is approved, frozen or enqueued.
+     - The approval records `send_at` and returns it (RFC 3339 in the display zone, null
+       for a send on approval). The deliveries are frozen at approval with
+       `next_attempt_at = send_at`. The campaign stays `approved` until the worker takes
+       its first message and moves it to `sending`.
+     - The claim takes a delivery only when its own time and its approval's `send_at`
+       have both come. No message leaves before the time, and a worker that restarts
+       while it waits sends on time, since the time lives only in the database.
+     - Consent is read again before each message (FR-SND-04, A-18), so a recipient who
+       revokes it while the send waits is `skipped_no_consent`. Nobody who matches the
+       rule after the approval is added.
+     - A repeat of the same approval returns it, also once its time has passed
+       (FR-APR-03); the same copy with another time -> 409 `campaign_approved`.
+     - `POST /api/campaigns/{id}/cancel` cancels a scheduled send the worker has not
+       started (the campaign is still `approved`): every delivery and the campaign
+       become `cancelled` in one transaction, and a repeat returns the same answer.
+       Once the worker took the first message -> 409 `send_started`; a campaign sent on
+       approval -> 409 `not_scheduled`. A cancel racing the first claim either cancels
+       every delivery with no provider call, or is refused and everything is sent.
+     - A cancelled campaign is final: approving or changing it again -> 409. Sending it
+       after all means a new campaign (§2.2).
+     - The dashboard shows a send that has not started with its start time in the
+       display zone and a cancel that asks once more. A send whose time passed
+       without a start says so plainly, with the cause when the worker is not
+       running, and can still be cancelled. A cancelled send says that nothing was
+       sent. Nothing expires by itself.
+     - `scc_queue_depth` counts only the deliveries that are due.
+   - Tests: `TestSchedule_NoMessageGoesOutBeforeTheSendTime`,
+     `TestSchedule_SendStartsAtTheSendTimeAndCompletes`,
+     `TestSchedule_CancelledSendDeliversNothing`,
+     `TestSchedule_WorkerRestartedWhileWaitingSendsOnTime`,
+     `TestSchedule_RejectsASendTimeInThePast`,
+     `TestSchedule_RejectsASendTimeOutsideTheWindow`,
+     `TestSchedule_AcceptsASendTimeInsideTheWindow`,
+     `TestSchedule_TimeInterpretedInDisplayZone`,
+     `TestSchedule_ConsentWithdrawnWhileWaitingIsSkippedAtSend`,
+     `TestSchedule_UserMatchingAfterApprovalIsNotAddedAtSendTime`,
+     `TestSchedule_RepeatedApprovalReturnsTheSameScheduleAfterItsTime`,
+     `TestSchedule_CancelBeforeStartCancelsEveryDelivery`,
      `TestSchedule_CancelAfterStartReturns409`,
-     `TestSchedule_TimeInterpretedInDisplayZone`
+     `TestSchedule_CancelRefusesACampaignSentOnApproval`,
+     `TestSchedule_CancelRacingTheFirstClaimCancelsAllOrSendsAll`,
+     `TestSchedule_LateSendCanStillBeCancelled`,
+     `TestSchedule_CancelledCampaignRefusesChanges`,
+     `TestSchedule_StatsShowTheSendTimeAndTheCancel`,
+     `TestSchedule_StreamEndsWhenTheSendIsCancelled`,
+     `TestSchedule_QueueDepthCountsOnlyDueDeliveries` (integration), vitest
+     `ApprovalPanel approves for now by default, as before`, vitest
+     `ApprovalPanel sends the chosen date and time as typed, in Türkiye time`, vitest
+     `ApprovalPanel shows the server's refusal of the chosen time`, vitest
+     `SendDashboard shows when a scheduled send starts, in Türkiye time`, vitest
+     `SendDashboard says plainly that a scheduled send is late and why`, vitest
+     `SendDashboard cancels a scheduled send only after a confirmation`, vitest
+     `SendDashboard shows a cancelled send with nothing sent`, e2e
+     `a scheduled campaign shows its start time and can be cancelled`
+   - Code: `internal/campaign/schedule.go`, `internal/campaign/approve.go`,
+     `internal/segment/compile.go` (`FreezeQuery`), `internal/queue/queue.go` (the
+     claim), `internal/sender/heartbeat.go` (the queue depth),
+     `internal/store/migrate/sql/0010_schedule.sql`,
+     `web/src/components/ApprovalPanel.vue`, `web/src/components/SendDashboard.vue`
 2. **B-2 Content in the user's language.**
    - Add `users.language` (tr, en). One content set per language in the audience, each
      validated on its own. Name casing follows the language. A user without a language
@@ -3235,6 +3308,7 @@ https://mevzuat.gov.tr/anasayfa/MevzuatFihristDetayIframe?MevzuatNo=20914&Mevzua
 | `docker compose up`, `make test`, README, DECISIONS, ai-sessions | DEL-01..06 |
 | Scope note (unfinished items in README) | §2.3, DEL-03 |
 | Bonus CI | DEL-07 |
+| Bonus scheduled send | B-1 |
 | (Beyond CASE) every change through a pull request the user merges | TOOL-10 |
 | (Beyond CASE) screens reviewed from the marketer's side before a pull request is ready | TOOL-11 |
 | Other bonuses | §10 |

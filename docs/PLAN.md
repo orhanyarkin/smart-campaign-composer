@@ -600,6 +600,37 @@ order the work is done, what each slice closes, and when a slice counts as done.
   `ux-reviewer`), the user has connected DBeaver to the database, and the user merges
   it.
 
+### B-1 Scheduled send (`11-bonus-schedule`, branch `b1-schedule`)
+- **The user's decisions at the start of `11-bonus-schedule`** (2026-12-02, D-29):
+  - The approval step offers "Hemen", the default, with the flow unchanged, or a date
+    and time in Europe/Istanbul.
+  - The audience still freezes at approval, and consent is checked again at send.
+  - The worker takes nothing before the time. The past is refused; the time is at
+    least 5 minutes and at most 7 days ahead, the 7 days because the frozen audience
+    goes stale.
+  - A scheduled send can be cancelled until the worker takes its first message, not
+    only until its time.
+  - A send whose time passed while the worker was not running is shown as late, with
+    the cause, and can be cancelled. Nothing expires by itself: the marketer cancels a
+    late send.
+  - Changing the time, and approving a cancelled campaign again, are out of scope
+    (`docs/LIMITATIONS.md`).
+  - The dashboard shows when a send that has not started will start.
+  - The tests prove at least: nothing before the time, the send starts at the time, a
+    cancelled send sends nothing, a worker restarted while it waits still sends on
+    time, and a past time is refused.
+  - Screenshot baselines are refreshed if the screens change; the `ux-reviewer`, then
+    the `slice-reviewer`.
+- **Builds:** migration 0010 (`approvals.send_at`, the `cancelled` states, the guard
+  trigger), the time window and the zone in the approval, the claim's second guard,
+  the cancel endpoint, the send time in the stats, the stream ending on a cancel, the
+  queue depth of due rows only; "Ne zaman gönderilsin?" on the approval step; the
+  scheduled, late and cancelled states of the dashboard; the OpenAPI document, the e2e
+  test and the screenshots.
+- **Closes:** B-1.
+- **Done when:** the definition of done (§2) holds, and a scheduled send shown in the
+  running stack starts at its time and a cancelled one sends nothing.
+
 ### Bonuses (after the core gate only)
 - B-1 scheduled send (`11-bonus-schedule`), B-2 content in the user's language
   (`12-bonus-language`), B-3 A/B variants (`13-bonus-ab`).
