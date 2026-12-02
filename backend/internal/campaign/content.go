@@ -93,7 +93,7 @@ func (s *Content) Start(ctx context.Context, id string) (*Generation, error) {
 	switch {
 	case err != nil:
 		return nil, err
-	case c.Status == Approved || c.Status == Sending || c.Status == Completed:
+	case c.Status.HasApproval():
 		return nil, ErrApproved
 	}
 	rc, err := s.renderContext(ctx, c)

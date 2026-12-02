@@ -316,7 +316,9 @@ paths:
         Approves by content hash, once (D-06): a repeat with the same hash returns the
         same approval. The audience is counted again and frozen; it may narrow, never
         widen (D-07). The deliveries are queued, and the worker sends them. Nothing is
-        sent without this call (FR-APR-01).
+        sent without this call (FR-APR-01). With `send_at` the send waits for that time
+        (B-1, D-29); a repeat returns the same approval only with the same hash and the
+        same time.
       requestBody:
         required: true
         content:
@@ -332,26 +334,29 @@ paths:
         "404": {$ref: "#/components/responses/CampaignNotFound"}
         "409":
           description: >-
-            The campaign is not ready or changed meanwhile (with `details.campaign`), or the
-            audience grew since it was counted (`audience_changed`, with both counts).
+            The campaign is not ready, changed meanwhile or was cancelled (with
+            `details.campaign`), or the audience grew since it was counted
+            (`audience_changed`, with both counts).
           content:
             application/json:
               schema:
                 allOf:
                   - $ref: "#/components/schemas/Error"
                   - properties:
-                      code: {enum: [content_changed, campaign_approved, audience_required, audience_blocked, content_required, audience_changed]}
+                      code: {enum: [content_changed, campaign_approved, campaign_cancelled, audience_required, audience_blocked, content_required, audience_changed]}
         "422":
           description: >-
-            No channel selected, nobody to send to in the selected channels, or a longer
-            name in the frozen audience takes the copy over a limit. Nothing was approved.
+            No channel selected, nobody to send to in the selected channels, a longer name
+            in the frozen audience takes the copy over a limit, or the send time is less
+            than 5 minutes or more than 7 days away (with `earliest`, `latest` and
+            `zone`). Nothing was approved.
           content:
             application/json:
               schema:
                 allOf:
                   - $ref: "#/components/schemas/Error"
                   - properties:
-                      code: {enum: [channels_required, empty_audience, content_too_long]}
+                      code: {enum: [channels_required, empty_audience, content_too_long, send_at_too_soon, send_at_too_late]}
         "499": {$ref: "#/components/responses/ClientClosed"}
         "500": {$ref: "#/components/responses/Internal"}
 
@@ -369,6 +374,41 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Approval"}
         "404": {$ref: "#/components/responses/NotApproved"}
+        "499": {$ref: "#/components/responses/ClientClosed"}
+        "500": {$ref: "#/components/responses/Internal"}
+
+  /api/campaigns/{id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/CampaignID"
+    post:
+      tags: [approval]
+      operationId: cancelScheduledSend
+      summary: Cancel a scheduled send before the worker takes its first message
+      description: >-
+        Cancels every delivery of a scheduled send and the campaign, in one transaction,
+        while the worker has not taken its first message (B-1, D-29); that also holds
+        once its time has passed, if the worker was not running. A repeat returns the
+        cancelled campaign. Either every delivery is cancelled and none was sent, or
+        nothing changes. It takes no body.
+      responses:
+        "200":
+          description: The cancelled campaign.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Campaign"}
+        "404": {$ref: "#/components/responses/CampaignNotFound"}
+        "409":
+          description: >-
+            The send started (`send_started`), or the campaign has no send that waits for
+            its time (`not_scheduled`: not approved, or sent on approval). The campaign
+            as it is now is in `details.campaign`.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Error"
+                  - properties:
+                      code: {enum: [send_started, not_scheduled]}
         "499": {$ref: "#/components/responses/ClientClosed"}
         "500": {$ref: "#/components/responses/Internal"}
 
@@ -397,8 +437,8 @@ paths:
       operationId: sendEvents
       summary: The send's state as a stream, for the live dashboard
       description: >-
-        A `stats` event on connect, then one on each change, until the campaign completed
-        (D-26). A comment keeps an idle stream open; the stream ends after 10 minutes, and
+        A `stats` event on connect, then one on each change, until the send ended,
+        completed or cancelled (D-26, B-1). A comment keeps an idle stream open; the stream ends after 10 minutes, and
         the browser connects again after `retry`.
       responses:
         "200":
@@ -746,6 +786,9 @@ components:
         budget_without_link: {type: integer, description: "sms_budget_too_small: the room the longest name leaves."}
         min: {type: integer, description: "sms_budget_too_small: the room the copy needs."}
         max_runes: {type: integer, description: "invalid_brief: the longest brief."}
+        earliest: {type: string, format: date-time, description: "send_at_too_soon, send_at_too_late: the earliest send time at the approval's time."}
+        latest: {type: string, format: date-time, description: "send_at_too_soon, send_at_too_late: the latest send time at the approval's time."}
+        zone: {type: string, description: "send_at_too_soon, send_at_too_late: the zone send_at is read in."}
     ErrorIdempotencyKeyReused:
       allOf:
         - $ref: "#/components/schemas/Error"
@@ -797,7 +840,7 @@ components:
     CampaignStatus:
       type: string
       description: SPEC §4.2.
-      enum: [draft, audience_ready, content_ready, approved, sending, completed]
+      enum: [draft, audience_ready, content_ready, approved, sending, completed, cancelled]
     Channel:
       type: string
       enum: [sms, email]
@@ -1045,7 +1088,7 @@ components:
         email: {type: integer, minimum: 0}
     ApproveRequest:
       type: object
-      description: The copy the marketer saw, by its hash, the channels, and the count they saw for each (FR-APR-05).
+      description: The copy the marketer saw, by its hash, the channels, the count they saw for each (FR-APR-05), and, for a send at a later time, that time (B-1).
       additionalProperties: false
       required: [content_hash, channels, preview_counts]
       properties:
@@ -1055,13 +1098,23 @@ components:
           minItems: 1
           items: {$ref: "#/components/schemas/Channel"}
         preview_counts: {$ref: "#/components/schemas/ChannelCounts"}
+        send_at:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$"
+          description: >-
+            The wall time the marketer typed, to the minute and without an offset, read in
+            the display zone (the answers' `zone`, Europe/Istanbul by default); the
+            browser's zone plays no part (D-29). At least 5 minutes and at most 7 days
+            after the approval. Left out, the send starts on approval.
+          examples: ["2026-12-05T09:00"]
     Approval:
       type: object
       additionalProperties: false
-      required: [id, approved_at, zone, channels, preview_counts, frozen_counts, content_hash, rule_hash, content]
+      required: [id, approved_at, zone, channels, preview_counts, frozen_counts, content_hash, rule_hash, content, send_at]
       properties:
         id: {type: string, format: uuid}
         approved_at: {type: string, format: date-time, description: "In the display zone."}
+        send_at: {type: [string, "null"], format: date-time, description: "When the send starts, in the display zone; null for a send on approval (B-1)."}
         zone: {type: string}
         channels:
           type: array
@@ -1083,7 +1136,7 @@ components:
       type: object
       description: The send's state; also the data of the stream's `stats` event.
       additionalProperties: false
-      required: [status, channels, zone, now, approved_at, last_sent_at, completed_at, worker]
+      required: [status, channels, zone, now, approved_at, last_sent_at, completed_at, send_at, cancelled_at, worker]
       properties:
         status: {$ref: "#/components/schemas/CampaignStatus"}
         channels:
@@ -1094,12 +1147,14 @@ components:
         approved_at: {type: string, format: date-time}
         last_sent_at: {type: [string, "null"], format: date-time}
         completed_at: {type: [string, "null"], format: date-time}
+        send_at: {type: [string, "null"], format: date-time, description: "When a scheduled send starts; null for a send on approval. Past while the status is still approved: the send is late (B-1)."}
+        cancelled_at: {type: [string, "null"], format: date-time, description: "When the scheduled send was cancelled; null unless it was (B-1)."}
         worker: {$ref: "#/components/schemas/Worker"}
     ChannelStats:
       type: object
       description: One channel's deliveries, each state apart (SPEC §4.3).
       additionalProperties: false
-      required: [channel, frozen, queued, retrying, sending, accepted, failed, failed_validation, skipped_no_consent, unknown, throughput, rate_limited, paused_until, ahead]
+      required: [channel, frozen, queued, retrying, sending, accepted, failed, failed_validation, skipped_no_consent, unknown, cancelled, throughput, rate_limited, paused_until, ahead]
       properties:
         channel: {$ref: "#/components/schemas/Channel"}
         frozen: {type: integer, minimum: 0}
@@ -1111,6 +1166,7 @@ components:
         failed_validation: {type: integer, minimum: 0}
         skipped_no_consent: {type: integer, minimum: 0}
         unknown: {type: integer, minimum: 0, description: "Ended without an answer that settled whether it went out (FR-SND-06)."}
+        cancelled: {type: integer, minimum: 0, description: "Never sent: the scheduled send was cancelled before it started (B-1)."}
         sms_sent: {type: integer, minimum: 0, description: "SMS only: the parts of the accepted messages (FR-SND-05)."}
         throughput: {type: number, minimum: 0, description: "Accepted messages a second over the last 10 s."}
         rate_limited: {type: integer, minimum: 0, description: "429 answers the campaign's messages got (FR-SND-07)."}

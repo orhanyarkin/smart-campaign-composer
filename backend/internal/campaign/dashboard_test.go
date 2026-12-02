@@ -44,6 +44,8 @@ func newBoard(t *testing.T) *board {
 		DB: pool, Clock: b.clk, Logger: logger,
 		Approvals:  &campaign.Approvals{DB: pool, Clock: b.clk, Settings: sendtest.Settings, Zone: time.UTC},
 		StreamPoll: 50 * time.Millisecond,
+		// The cancel answers with the campaign, which carries the audience step's limit.
+		Audience: &campaign.Audience{StageTimeout: 3 * time.Minute},
 	}
 	mux := http.NewServeMux()
 	api.Register(mux)

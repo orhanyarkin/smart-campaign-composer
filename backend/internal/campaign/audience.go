@@ -91,7 +91,7 @@ func (a *Audience) Run(ctx context.Context, id string) (Preview, error) {
 	if err != nil {
 		return Preview{}, err
 	}
-	if c.Status == Approved || c.Status == Sending || c.Status == Completed {
+	if c.Status.HasApproval() {
 		return Preview{}, ErrApproved
 	}
 	cat, err := segment.LoadCatalog(ctx, a.DB)

@@ -48,6 +48,7 @@ func (a *API) Register(mux obs.Mux) {
 	mux.HandleFunc("PUT /api/campaigns/{id}/content", a.editContent)
 	mux.HandleFunc("POST /api/campaigns/{id}/approve", a.approve)
 	mux.HandleFunc("GET /api/campaigns/{id}/approval", a.showApproval)
+	mux.HandleFunc("POST /api/campaigns/{id}/cancel", a.cancel)
 	mux.HandleFunc("GET /api/campaigns/{id}/stats", a.stats)
 	mux.HandleFunc("GET /api/campaigns/{id}/events", a.events)
 	mux.HandleFunc("GET /api/segment/catalog", a.catalog)
@@ -174,6 +175,7 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var changed *AudienceChangedError
 	var empty *EmptyAudienceError
 	var tooLong *ContentTooLongError
+	var window *SendAtError
 	attempts := map[string]any(nil)
 	if errors.As(err, &runErr) {
 		attempts = map[string]any{"attempts": runErr.Attempts}
@@ -195,6 +197,9 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpapi.WriteError(w, http.StatusUnprocessableEntity, "content_too_long",
 			"Onay anındaki kitlede daha uzun bir isim var ve mesaj bu isimle sınırı aşıyor; hiçbir şey onaylanmadı.",
 			map[string]any{"errors": problemList(tooLong.Problems), "lengths": tooLong.Lengths})
+	case errors.As(err, &window):
+		httpapi.WriteError(w, http.StatusUnprocessableEntity, window.Code, sendAtMessages[window.Code],
+			map[string]any{"earliest": window.Earliest, "latest": window.Latest, "zone": a.Approvals.Zone.String()})
 	case errors.Is(err, ErrNoApproval):
 		httpapi.WriteError(w, http.StatusNotFound, "no_approval", "Bu kampanya henüz onaylanmadı.", nil)
 	case errors.Is(err, ErrContentRequired):
@@ -203,7 +208,8 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpapi.WriteError(w, http.StatusUnprocessableEntity, "channels_required", "En az bir kanal seçin.", nil)
 	case errors.Is(err, errBadApproveRequest):
 		httpapi.WriteError(w, http.StatusBadRequest, "invalid_body",
-			"İstek gövdesi content_hash, channels ve seçili her kanal için preview_counts taşımalı.", nil)
+			"İstek gövdesi content_hash, channels ve seçili her kanal için preview_counts taşımalı; "+
+				"send_at verilirse YYYY-AA-GGTSS:DD biçiminde bir saat olmalı.", nil)
 	case errors.Is(err, ErrNotFound):
 		httpapi.WriteError(w, http.StatusNotFound, "not_found", "Kampanya bulunamadı.", nil)
 	case errors.Is(err, ErrApproved):
@@ -255,6 +261,16 @@ var conflictMessages = map[string]string{
 	codeAudienceRequired: "Önce kitleyi çıkarın.",
 	codeAudienceBlocked:  "Kitle, uygulamanın hedefleyemediği ölçütler içeriyor. Önce brief'i düzenleyin.",
 	codeContentRequired:  "Önce mesajları üretin.",
+	// The cancel of a scheduled send, and an approval after it (B-1).
+	codeSendStarted:       "Gönderim başladı; artık iptal edilemez.",
+	codeNotScheduled:      "Bu kampanyanın başlamayı bekleyen zamanlanmış bir gönderimi yok.",
+	codeCampaignCancelled: "Bu kampanyanın gönderimi iptal edildi; yeniden onaylanamaz.",
+}
+
+// sendAtMessages say why a send time was refused (B-1, D-29).
+var sendAtMessages = map[string]string{
+	codeSendAtTooSoon: "Gönderim zamanı en erken 5 dakika sonrası olabilir; hiçbir şey onaylanmadı.",
+	codeSendAtTooLate: "Gönderim zamanı en geç 7 gün sonrası olabilir; hiçbir şey onaylanmadı.",
 }
 
 // withLimits fills the fields of a campaign that come from the configuration.

@@ -27,8 +27,9 @@ const (
 const StatsEvent = "stats"
 
 // events is GET /api/campaigns/{id}/events: the send's state on connect, then each
-// change within a poll, until the campaign completed. A campaign that cannot be read
-// gets the error envelope before the stream starts.
+// change within a poll, until the send ended: completed, or cancelled before it started
+// (B-1). A campaign that cannot be read gets the error envelope before the stream
+// starts.
 func (a *API) events(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := r.PathValue("id")
@@ -42,7 +43,7 @@ func (a *API) events(w http.ResponseWriter, r *http.Request) {
 		poll = DefaultStreamPoll
 	}
 	sse := httpapi.StartSSE(w, streamLimit+poll)
-	if sse.Retry(streamRetry) != nil || sse.Send(StatsEvent, st) != nil || st.Status == Completed {
+	if sse.Retry(streamRetry) != nil || sse.Send(StatsEvent, st) != nil || st.Status.Final() {
 		return
 	}
 	last := sameState(st)
@@ -78,7 +79,7 @@ func (a *API) events(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			last, silent = state, 0
-			if st.Status == Completed {
+			if st.Status.Final() {
 				return
 			}
 			continue

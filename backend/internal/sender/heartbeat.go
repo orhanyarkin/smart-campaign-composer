@@ -13,9 +13,10 @@ const HeartbeatEvery = 5 * time.Second
 const heartbeatSQL = `INSERT INTO worker_heartbeat (id, beat_at) VALUES (true, $1)
 ON CONFLICT (id) DO UPDATE SET beat_at = EXCLUDED.beat_at`
 
-// queueDepthSQL counts the deliveries that wait to be sent, per channel, for the
-// scc_queue_depth series (FR-OBS-02).
-const queueDepthSQL = `SELECT channel, count(*) FROM deliveries WHERE status = 'queued' GROUP BY channel`
+// queueDepthSQL counts the deliveries that are due and wait to be sent, per channel, for
+// the scc_queue_depth series (FR-OBS-02). A send scheduled for later is not a backlog,
+// so its deliveries count only once their time has come (B-1, D-29).
+const queueDepthSQL = `SELECT channel, count(*) FROM deliveries WHERE status = 'queued' AND next_attempt_at <= $1 GROUP BY channel`
 
 // heartbeat writes the heartbeat right away, then every Heartbeat while the send loop
 // runs, so the dashboard can tell a worker that stopped from a send that waits (D-26).
@@ -49,7 +50,7 @@ func (s *Sender) watchQueueDepth(ctx context.Context) {
 }
 
 func (s *Sender) readQueueDepth(ctx context.Context) {
-	rows, err := s.DB.Query(ctx, queueDepthSQL)
+	rows, err := s.DB.Query(ctx, queueDepthSQL, s.Clock.Now())
 	if err != nil {
 		if ctx.Err() == nil {
 			s.Logger.WarnContext(ctx, "reading the queue depth failed", "error", err)

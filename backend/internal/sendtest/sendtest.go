@@ -60,6 +60,18 @@ func Users(t testing.TB, pool *pgxpool.Pool, first, last int64, name string) {
 // campaign id and the frozen counts.
 func Approve(t testing.TB, pool *pgxpool.Pool, clk clock.Clock, c content.Content, channels ...string) (string, campaign.ChannelCounts) {
 	t.Helper()
+	return approve(t, pool, clk, c, nil, channels)
+}
+
+// ApproveAt is Approve for a send scheduled at sendAt (B-1): the approval's own time
+// is clk's, and sendAt must be inside the window from it.
+func ApproveAt(t testing.TB, pool *pgxpool.Pool, clk clock.Clock, c content.Content, sendAt time.Time, channels ...string) (string, campaign.ChannelCounts) {
+	t.Helper()
+	return approve(t, pool, clk, c, &sendAt, channels)
+}
+
+func approve(t testing.TB, pool *pgxpool.Pool, clk clock.Clock, c content.Content, sendAt *time.Time, channels []string) (string, campaign.ChannelCounts) {
+	t.Helper()
 	ctx := context.Background()
 	raw, err := json.Marshal(c)
 	if err != nil {
@@ -72,6 +84,11 @@ func Approve(t testing.TB, pool *pgxpool.Pool, clk clock.Clock, c content.Conten
 	// The marketer saw at least as many as the freeze finds (FR-APR-05).
 	seen := 1 << 30
 	req := campaign.ApproveRequest{ContentHash: content.Hash(c), Channels: channels}
+	if sendAt != nil {
+		// The approval reads the wall time in its zone, UTC here.
+		at := sendAt.UTC().Format(campaign.SendAtLayout)
+		req.SendAt = &at
+	}
 	for _, ch := range channels {
 		switch ch {
 		case "sms":

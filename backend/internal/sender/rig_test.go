@@ -73,12 +73,18 @@ type rig struct {
 type rigOptions struct {
 	profile mockprovider.Profile
 	lease   time.Duration
+	// clock replaces the real clock everywhere in the rig: the queue, the sender and the
+	// mock provider.
+	clock clock.Clock
 }
 
 func newRig(t *testing.T, o rigOptions) *rig {
 	t.Helper()
 	pool, pg := pgtest.NewDatabase(t)
-	clk := clock.System{}
+	var clk clock.Clock = clock.System{}
+	if o.clock != nil {
+		clk = o.clock
+	}
 	if o.profile == (mockprovider.Profile{}) {
 		o.profile = mockprovider.Off
 	}

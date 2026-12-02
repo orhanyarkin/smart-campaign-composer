@@ -63,7 +63,7 @@ func (s *Content) Edit(ctx context.Context, id, baseHash string, c content.Conte
 	switch {
 	case err != nil:
 		return Campaign{}, err
-	case cur.Status == Approved || cur.Status == Sending || cur.Status == Completed:
+	case cur.Status.HasApproval():
 		return Campaign{}, &ConflictError{Code: codeCampaignApproved, Campaign: cur}
 	case cur.Content == nil:
 		return Campaign{}, ErrContentRequired
@@ -93,7 +93,7 @@ func (s *Content) Edit(ctx context.Context, id, baseHash string, c content.Conte
 		switch {
 		case err != nil:
 			return Campaign{}, err
-		case now.Status == Approved || now.Status == Sending || now.Status == Completed:
+		case now.Status.HasApproval():
 			return Campaign{}, &ConflictError{Code: codeCampaignApproved, Campaign: now}
 		}
 		return Campaign{}, &ConflictError{Code: codeContentChanged, Campaign: now}

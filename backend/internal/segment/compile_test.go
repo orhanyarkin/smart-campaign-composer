@@ -92,7 +92,7 @@ func TestCompileRule_UsesOnlyWhitelistedIdentifiers(t *testing.T) {
 var placeholder = regexp.MustCompile(`\$(\d+)`)
 
 // Covers: FR-APR-02, FR-AUD-03, FR-AUD-04
-// The freeze runs exactly the count's conditions, numbered after its own three
+// The freeze runs exactly the count's conditions, numbered after its own four
 // arguments, with every value bound, and code adds both channel filters.
 func TestFreezeQuery_RunsTheCountsConditionsWithEveryValueBound(t *testing.T) {
 	const id = "00000000-0000-4000-8000-000000000001"
@@ -100,20 +100,20 @@ func TestFreezeQuery_RunsTheCountsConditionsWithEveryValueBound(t *testing.T) {
 	hostile := "İstanbul'; DROP TABLE users; --"
 	for _, c := range append(everyPair(), cityIn(hostile)) {
 		count := countQuery(t, rule(c))
-		freeze, err := segment.FreezeQuery(rule(c), id, both, compileNow)
+		freeze, err := segment.FreezeQuery(rule(c), id, both, compileNow, compileNow)
 		if err != nil {
 			t.Fatalf("FreezeQuery(%s %s): %v", c.Field, c.Op, err)
 		}
 		where := count.SQL[strings.Index(count.SQL, " FROM users u WHERE ")+len(" FROM users u WHERE "):]
 		shifted := placeholder.ReplaceAllStringFunc(where, func(p string) string {
 			n, _ := strconv.Atoi(p[1:])
-			return "$" + strconv.Itoa(n+3)
+			return "$" + strconv.Itoa(n+4)
 		})
 		if !strings.Contains(freeze.SQL, ") AND "+shifted+" RETURNING ") {
 			t.Errorf("%s %s: the freeze does not run the count's conditions %q: %s", c.Field, c.Op, shifted, freeze.SQL)
 		}
-		if len(freeze.Args) != len(count.Args)+3 || freeze.Args[0] != id {
-			t.Errorf("%s %s: %d arguments, want the count's %d after 3", c.Field, c.Op, len(freeze.Args), len(count.Args))
+		if len(freeze.Args) != len(count.Args)+4 || freeze.Args[0] != id {
+			t.Errorf("%s %s: %d arguments, want the count's %d after 4", c.Field, c.Op, len(freeze.Args), len(count.Args))
 		}
 		for _, f := range []string{segment.SMSFilter, segment.EmailFilter} {
 			if !strings.Contains(freeze.SQL, f) {
@@ -125,7 +125,7 @@ func TestFreezeQuery_RunsTheCountsConditionsWithEveryValueBound(t *testing.T) {
 		}
 	}
 	for _, channels := range [][]segment.Channel{nil, {"push"}} {
-		if _, err := segment.FreezeQuery(rule(cityIn("İstanbul")), id, channels, compileNow); !errors.Is(err, segment.ErrNotCompilable) {
+		if _, err := segment.FreezeQuery(rule(cityIn("İstanbul")), id, channels, compileNow, compileNow); !errors.Is(err, segment.ErrNotCompilable) {
 			t.Errorf("channels %v: %v, want ErrNotCompilable", channels, err)
 		}
 	}

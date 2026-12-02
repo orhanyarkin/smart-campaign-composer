@@ -72,16 +72,76 @@ type Approval struct {
 	ContentHash string          `json:"content_hash"`
 	RuleHash    string          `json:"rule_hash"`
 	Content     content.Content `json:"content"`
+	// SendAt is when the send starts, RFC 3339 in the display zone; null for a send on
+	// approval (B-1).
+	SendAt *string `json:"send_at"`
 
 	approvedAt time.Time
+	sendAt     *time.Time
 }
 
 // ApproveRequest is what the marketer approves: the copy they saw, by its hash, the
-// channels, and the count of each selected channel they saw (FR-APR-01, FR-APR-05).
+// channels, the count of each selected channel they saw (FR-APR-01, FR-APR-05), and,
+// for a send at a later time, that time (B-1).
 type ApproveRequest struct {
 	ContentHash   string        `json:"content_hash"`
 	Channels      []string      `json:"channels"`
 	PreviewCounts ChannelCounts `json:"preview_counts"`
+	// SendAt is the wall time the marketer typed, SendAtLayout in the display zone; nil
+	// sends on approval.
+	SendAt *string `json:"send_at,omitempty"`
+}
+
+// The window of a scheduled send (B-1, D-29), counted from the approval's own time.
+// migration 0010 holds the same bounds as a check.
+const (
+	// MinSendLead: a time sooner than this is what a send on approval is for, and it
+	// leaves time to cancel a time picked by mistake.
+	MinSendLead = 5 * time.Minute
+	// MaxSendLead bounds how stale the audience, frozen at approval, gets by the send.
+	MaxSendLead = 7 * 24 * time.Hour
+	// SendAtLayout is the wall time of ApproveRequest.SendAt, to the minute.
+	SendAtLayout = "2006-01-02T15:04"
+)
+
+// The codes of a *SendAtError.
+const (
+	codeSendAtTooSoon = "send_at_too_soon"
+	codeSendAtTooLate = "send_at_too_late"
+)
+
+// SendAtError is a scheduled time outside the window (B-1): nothing was approved.
+type SendAtError struct {
+	Code string
+	// Earliest and Latest are the window at the approval's time, RFC 3339 in the display
+	// zone, so the screen can say which times it takes.
+	Earliest, Latest string
+}
+
+func (e *SendAtError) Error() string { return "the send time is outside the window: " + e.Code }
+
+// sendAt reads the request's send time in zone: nil for a send on approval, and
+// errBadApproveRequest for a time that is not SendAtLayout. A wall time that the zone
+// skips at a clock change does not read back as typed, and is refused the same way.
+func (req ApproveRequest) sendAt(zone *time.Location) (*time.Time, error) {
+	if req.SendAt == nil {
+		return nil, nil
+	}
+	t, err := time.ParseInLocation(SendAtLayout, *req.SendAt, zone)
+	if err != nil || t.Format(SendAtLayout) != *req.SendAt {
+		return nil, errBadApproveRequest
+	}
+	t = t.UTC()
+	return &t, nil
+}
+
+// sameSendAt reports whether two send times are the same: both on approval, or the same
+// instant.
+func sameSendAt(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return a.Equal(*b)
 }
 
 // The errors of the approval that the API maps to a status and a code.
@@ -155,10 +215,11 @@ const (
 	// The approval copies the copy and the rule from the row the transaction locked, so
 	// it keeps exactly what the hash names.
 	insertApprovalSQL = "INSERT INTO approvals (campaign_id, content, content_hash, rule, rule_hash, channels, " +
-		"preview_sms, preview_email, frozen_sms, frozen_email, approved_at) " +
-		"SELECT id, content, content_hash, audience_rule, $2, $3, $4, $5, $6, $7, $8 FROM campaigns WHERE id = $1::uuid"
-	approvalColumns = "id::text, content, content_hash, rule_hash, channels, preview_sms, preview_email, frozen_sms, frozen_email, approved_at"
-	approvalSQL     = "SELECT " + approvalColumns + " FROM approvals WHERE campaign_id = $1::uuid"
+		"preview_sms, preview_email, frozen_sms, frozen_email, approved_at, send_at) " +
+		"SELECT id, content, content_hash, audience_rule, $2, $3, $4, $5, $6, $7, $8, $9 FROM campaigns WHERE id = $1::uuid"
+	approvalColumns = "id::text, content, content_hash, rule_hash, channels, preview_sms, preview_email, frozen_sms, frozen_email, " +
+		"approved_at, send_at"
+	approvalSQL = "SELECT " + approvalColumns + " FROM approvals WHERE campaign_id = $1::uuid"
 )
 
 // shortCodeTries bounds the draws of a campaign code. Two campaigns drawing the same of
@@ -167,17 +228,21 @@ const shortCodeTries = 5
 
 // Approve approves campaign id as req describes it (FR-APR-01..05, D-06, D-07). One
 // transaction locks the campaign row, so parallel approvals queue up behind the first:
-//   - an approved campaign answers its approval again when the hash is the one
-//     approved, and a *ConflictError otherwise;
+//   - an approved campaign answers its approval again when the hash and the send time
+//     are the ones approved, also once that time has passed, and a *ConflictError
+//     otherwise; a cancelled one is a *ConflictError (B-1);
 //   - the copy must be the current validated copy, by hash (*ConflictError);
+//   - a send time must be at least MinSendLead and at most MaxSendLead after now
+//     (*SendAtError, B-1, D-29);
 //   - the rule runs again with now as the approval time, and its audience in the
-//     selected channels is written to the deliveries (FR-APR-02);
+//     selected channels is written to the deliveries, due at the send time
+//     (FR-APR-02, B-1);
 //   - a frozen count larger than the one the marketer saw is an *AudienceChangedError,
 //     and an empty audience an *EmptyAudienceError;
 //   - the limits are checked again with the frozen audience's longest name, per
 //     selected channel (*ContentTooLongError, FR-CNT-03);
 //   - the campaign gets its code and becomes approved, and the approval row keeps the
-//     copy, the rule, their hashes, the channels and both counts.
+//     copy, the rule, their hashes, the channels, both counts and the send time.
 //
 // Any error rolls the whole transaction back: no delivery, no code, no approval.
 func (s *Approvals) Approve(ctx context.Context, id string, req ApproveRequest) (Approval, Campaign, error) {
@@ -185,6 +250,10 @@ func (s *Approvals) Approve(ctx context.Context, id string, req ApproveRequest) 
 		return Approval{}, Campaign{}, ErrNotFound
 	}
 	channels, err := req.channels()
+	if err != nil {
+		return Approval{}, Campaign{}, err
+	}
+	sendAt, err := req.sendAt(s.Zone)
 	if err != nil {
 		return Approval{}, Campaign{}, err
 	}
@@ -204,10 +273,14 @@ func (s *Approvals) Approve(ctx context.Context, id string, req ApproveRequest) 
 		if err != nil {
 			return Approval{}, Campaign{}, err
 		}
-		if a.ContentHash != req.ContentHash {
+		// The repeat is checked before the send time's window, so a retry of the same
+		// approval after its time returns it rather than a 422 (FR-APR-03, B-1).
+		if a.ContentHash != req.ContentHash || !sameSendAt(a.sendAt, sendAt) {
 			return Approval{}, Campaign{}, &ConflictError{Code: codeCampaignApproved, Campaign: c}
 		}
 		return a, c, nil
+	case Cancelled:
+		return Approval{}, Campaign{}, &ConflictError{Code: codeCampaignCancelled, Campaign: c}
 	case Draft:
 		// A wrong state is a conflict like a stale hash: the answer carries the campaign
 		// as it is now, so the screen can show it (FR-APR-03).
@@ -223,7 +296,14 @@ func (s *Approvals) Approve(ctx context.Context, id string, req ApproveRequest) 
 	}
 
 	now := s.Clock.Now().UTC().Truncate(time.Microsecond)
-	counts, err := segment.FreezeAudience(ctx, tx, c.ID, *c.Rule, channels, now)
+	due := now
+	if sendAt != nil {
+		if err := s.window(*sendAt, now); err != nil {
+			return Approval{}, Campaign{}, err
+		}
+		due = *sendAt
+	}
+	counts, err := segment.FreezeAudience(ctx, tx, c.ID, *c.Rule, channels, now, due)
 	if err != nil {
 		return Approval{}, Campaign{}, err
 	}
@@ -262,7 +342,7 @@ func (s *Approvals) Approve(ctx context.Context, id string, req ApproveRequest) 
 		names = append(names, string(ch))
 	}
 	if _, err := tx.Exec(ctx, insertApprovalSQL, c.ID, hex.EncodeToString(ruleHash[:]), names,
-		preview.SMS, preview.Email, frozen.SMS, frozen.Email, now); err != nil {
+		preview.SMS, preview.Email, frozen.SMS, frozen.Email, now, sendAt); err != nil {
 		return Approval{}, Campaign{}, fmt.Errorf("recording the approval: %w", err)
 	}
 	a, err := s.load(ctx, tx, c.ID)
@@ -310,6 +390,19 @@ func (s *Approvals) recheck(c Campaign, channels []segment.Channel, longest segm
 
 // at formats a time for the screen, RFC 3339 in the display zone.
 func (s *Approvals) at(t time.Time) string { return t.In(s.Zone).Format(time.RFC3339) }
+
+// window checks a send time against the window at now (B-1, D-29): at least
+// MinSendLead and at most MaxSendLead later, both ends included.
+func (s *Approvals) window(sendAt, now time.Time) *SendAtError {
+	earliest, latest := now.Add(MinSendLead), now.Add(MaxSendLead)
+	switch {
+	case sendAt.Before(earliest):
+		return &SendAtError{Code: codeSendAtTooSoon, Earliest: s.at(earliest), Latest: s.at(latest)}
+	case sendAt.After(latest):
+		return &SendAtError{Code: codeSendAtTooLate, Earliest: s.at(earliest), Latest: s.at(latest)}
+	}
+	return nil
+}
 
 // fieldChannel is the channel a content field goes out on.
 func fieldChannel(field string) segment.Channel {
@@ -375,7 +468,7 @@ func loadApproval(ctx context.Context, q segment.Querier, id string, zone *time.
 	var copyJSON []byte
 	var at time.Time
 	err := q.QueryRow(ctx, approvalSQL, id).Scan(&a.ID, &copyJSON, &a.ContentHash, &a.RuleHash, &a.Channels,
-		&a.Preview.SMS, &a.Preview.Email, &a.Frozen.SMS, &a.Frozen.Email, &at)
+		&a.Preview.SMS, &a.Preview.Email, &a.Frozen.SMS, &a.Frozen.Email, &at, &a.sendAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Approval{}, ErrNoApproval
 	}
@@ -386,6 +479,10 @@ func loadApproval(ctx context.Context, q segment.Querier, id string, zone *time.
 		return Approval{}, fmt.Errorf("campaign %s: the approved content does not decode", id)
 	}
 	a.approvedAt, a.ApprovedAt, a.Zone = at, at.In(zone).Format(time.RFC3339), zone.String()
+	if a.sendAt != nil {
+		s := a.sendAt.In(zone).Format(time.RFC3339)
+		a.SendAt = &s
+	}
 	return a, nil
 }
 

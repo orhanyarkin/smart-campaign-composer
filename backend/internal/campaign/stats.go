@@ -31,6 +31,11 @@ type SendStats struct {
 	ApprovedAt  string  `json:"approved_at"`
 	LastSentAt  *string `json:"last_sent_at"`
 	CompletedAt *string `json:"completed_at"`
+	// SendAt is when a scheduled send starts, null for a send on approval; CancelledAt
+	// is when it was cancelled, null unless it was (B-1). A send whose SendAt has passed
+	// while the campaign is still approved is late (D-29).
+	SendAt      *string `json:"send_at"`
+	CancelledAt *string `json:"cancelled_at"`
 	// Worker is the send loop's heartbeat (A-23): a stale one means nothing is sent at
 	// all, for any campaign (D-26).
 	Worker store.Worker `json:"worker"`
@@ -51,6 +56,8 @@ type ChannelStats struct {
 	SkippedNoConsent int `json:"skipped_no_consent"`
 	// Unknown ended without an answer that settled whether it went out (FR-SND-06).
 	Unknown int `json:"unknown"`
+	// Cancelled was never sent: its scheduled send was cancelled before it started (B-1).
+	Cancelled int `json:"cancelled"`
 	// SMSSent is how many SMS went out: the parts of the accepted SMS, each counted on
 	// the text that was sent (FR-SND-05). Only the SMS channel has it.
 	SMSSent *int `json:"sms_sent,omitempty"`
@@ -73,7 +80,7 @@ type ChannelStats struct {
 const ThroughputWindow = 10 * time.Second
 
 const (
-	statsFrozenSQL = "SELECT c.status, c.updated_at, a.frozen_sms, a.frozen_email, a.approved_at, " +
+	statsFrozenSQL = "SELECT c.status, c.updated_at, a.frozen_sms, a.frozen_email, a.approved_at, a.send_at, " +
 		"(SELECT max(accepted_at) FROM deliveries d WHERE d.campaign_id = c.id) " +
 		"FROM campaigns c JOIN approvals a ON a.campaign_id = c.id WHERE c.id = $1::uuid"
 	statsCountsSQL = `SELECT channel,
@@ -85,6 +92,7 @@ const (
 	count(*) FILTER (WHERE status = 'failed_validation'),
 	count(*) FILTER (WHERE status = 'skipped_no_consent'),
 	count(*) FILTER (WHERE status = 'unknown'),
+	count(*) FILTER (WHERE status = 'cancelled'),
 	coalesce(sum(sms_parts) FILTER (WHERE status = 'accepted'), 0),
 	count(*) FILTER (WHERE status = 'accepted' AND accepted_at > $2),
 	coalesce(sum(rate_limited), 0)
@@ -119,9 +127,11 @@ func Stats(ctx context.Context, db *pgxpool.Pool, id string, zone *time.Location
 		campaignState string
 		updatedAt     time.Time
 		approvedAt    time.Time
+		sendAt        *time.Time
 		lastSent      *time.Time
 	)
-	err := db.QueryRow(ctx, statsFrozenSQL, id).Scan(&campaignState, &updatedAt, &frozenSMS, &frozenEmail, &approvedAt, &lastSent)
+	err := db.QueryRow(ctx, statsFrozenSQL, id).Scan(&campaignState, &updatedAt, &frozenSMS, &frozenEmail, &approvedAt, &sendAt,
+		&lastSent)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if _, err := Get(ctx, db, id); err != nil {
 			return SendStats{}, err
@@ -138,11 +148,19 @@ func Stats(ctx context.Context, db *pgxpool.Pool, id string, zone *time.Location
 		s := at(*lastSent)
 		st.LastSentAt = &s
 	}
-	if st.Status == Completed {
-		// The sweeper completes the campaign and sets updated_at in the same write
-		// (FR-SND-09); nothing changes an approved campaign's row after that.
+	if sendAt != nil {
+		s := at(*sendAt)
+		st.SendAt = &s
+	}
+	// The sweeper completes the campaign, and the cancel cancels it, setting updated_at
+	// in the same write (FR-SND-09, B-1); nothing changes the row after either.
+	switch st.Status {
+	case Completed:
 		s := at(updatedAt)
 		st.CompletedAt = &s
+	case Cancelled:
+		s := at(updatedAt)
+		st.CancelledAt = &s
 	}
 	byChannel := map[string]*ChannelStats{}
 	for _, ch := range []struct {
@@ -166,7 +184,9 @@ func Stats(ctx context.Context, db *pgxpool.Pool, id string, zone *time.Location
 			st.Channels[i].SMSSent = &zero
 		}
 	}
-	if st.Status != Completed {
+	// A send that ended, or whose time has not come, waits for nothing in the queue: the
+	// messages ahead of it now are not ahead of it at its time (B-1).
+	if !st.Status.Final() && (sendAt == nil || !sendAt.After(now)) {
 		if err := readQueue(ctx, db, id, now, at, byChannel); err != nil {
 			return SendStats{}, err
 		}
@@ -193,7 +213,7 @@ func readCounts(ctx context.Context, db *pgxpool.Pool, id string, now time.Time,
 			recent int
 		)
 		if err := rows.Scan(&ch, &c.Queued, &c.Retrying, &c.Sending, &c.Accepted, &c.Failed, &c.FailedValidation,
-			&c.SkippedNoConsent, &c.Unknown, &sent, &recent, &c.RateLimited); err != nil {
+			&c.SkippedNoConsent, &c.Unknown, &c.Cancelled, &sent, &recent, &c.RateLimited); err != nil {
 			return err
 		}
 		s, ok := byChannel[ch]

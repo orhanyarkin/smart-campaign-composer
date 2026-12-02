@@ -40,3 +40,26 @@ func (f *Fake) Advance(d time.Duration) {
 	f.now = f.now.Add(d)
 	f.mu.Unlock()
 }
+
+// Shifted is the real clock moved by an offset that only grows: time runs as it does,
+// and a test can jump it forward, for code that waits on real time and on the clock
+// at once, such as the send loop before a scheduled time (B-1). It is safe for
+// concurrent use.
+type Shifted struct {
+	mu sync.Mutex
+	by time.Duration
+}
+
+// Now returns the real time in UTC, moved by the offset.
+func (s *Shifted) Now() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return System{}.Now().Add(s.by)
+}
+
+// Shift moves the clock forward by d.
+func (s *Shifted) Shift(d time.Duration) {
+	s.mu.Lock()
+	s.by += d
+	s.mu.Unlock()
+}

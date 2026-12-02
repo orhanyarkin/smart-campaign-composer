@@ -182,10 +182,13 @@ func TestOpenAPI_EveryOperationAnswersAsDocumented(t *testing.T) {
 	decodeInto(t, get(base+"/content", http.StatusOK), &view)
 	edit, _ := json.Marshal(map[string]any{"base_content_hash": view.ContentHash, "content": view.Content})
 	call(http.MethodPut, base+"/content", jsonType, string(edit), http.StatusOK)
+	// A scheduled send (B-1): an hour after the test's 15:00 in Istanbul, so the walk can
+	// cancel it at its end and every answer carries a send time.
 	approve, _ := json.Marshal(map[string]any{
 		"content_hash":   view.ContentHash,
 		"channels":       []string{"sms", "email"},
 		"preview_counts": map[string]int{"sms": preview.Counts.SMS, "email": preview.Counts.Email},
+		"send_at":        "2026-12-02T16:00",
 	})
 	call(http.MethodPost, base+"/approve", jsonType, string(approve), http.StatusOK)
 	get(base+"/approval", http.StatusOK)
@@ -211,6 +214,8 @@ func TestOpenAPI_EveryOperationAnswersAsDocumented(t *testing.T) {
 	get("/r/"+code, http.StatusFound)
 	get("/api/unsubscribe/"+token, http.StatusOK)
 	call(http.MethodPost, "/api/unsubscribe/"+token, "application/x-www-form-urlencoded", "List-Unsubscribe=One-Click", http.StatusOK)
+	call(http.MethodPost, base+"/cancel", "", "", http.StatusOK)
+	get(base+"/stats", http.StatusOK)
 
 	documented, err := openapitest.Operations()
 	if err != nil {
