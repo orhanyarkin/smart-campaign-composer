@@ -443,6 +443,8 @@ paths:
       description: >-
         Redirects only to the link stored on the campaign, which approval built from
         CAMPAIGN_BASE_URL; nothing in the request takes part in the answer (NFR-SEC-05).
+        Swagger UI's "Try it out" follows the redirect to that other origin, which its
+        page's CSP refuses, so it shows a failed fetch; `curl -i` shows the 302.
       responses:
         "302":
           description: To the campaign's link.

@@ -884,7 +884,8 @@ D-12 and D-15.
       nothing for it. Since D-27 it is the release, v4.0.0: kin-openapi (tests only)
       requires it, and Go's minimal version selection takes the higher version for
       the whole module, the SDK in the api included. The SDK's tests are not ours to
-      run; the api's tests, the eval's and the smoke run pass on it.
+      run; the api's tests, the eval package's tests and the smoke run pass on it, all
+      on the demo LLM or the adapter's fakes, so the real Claude API has not run on it.
 - **Frontend components**
   - Options:
     - our own components on CSS custom-property tokens;
