@@ -34,6 +34,13 @@ link and the date it was checked where it is made. In one list:
 - HyperFrames, considered for the README demo (D-30):
   https://github.com/heygen-com/hyperframes and
   https://developers.heygen.com/hyperframes-overview (checked 2026-12-02)
+- Playwright's screencast and its action decorations (D-30):
+  https://playwright.dev/docs/videos, then the types of the installed 1.65.1 (checked
+  2026-12-02)
+- A README image over about 10 MB failing on GitHub's image proxy (D-30): only forum
+  answers, such as
+  https://kiwix.lema.org/stackoverflow.com_en_all_2023-11/questions/37750270/unable-to-embed-a-gif-on-imgur-to-a-readme-md-on-github
+  (checked 2026-12-02, not verified)
 
 SPEC §13 holds the research behind the spec, each with its source and checked date:
 the Claude API (effort, structured outputs, streaming, prompt caching, prices), SMS

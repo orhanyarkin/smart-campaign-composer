@@ -1935,7 +1935,9 @@ attempts.**
 - Accept:
   - CI's `image-scan` job runs Trivy, pinned by digest, on every image compose runs
     outside the test profile: backend, web and db, and the devtools image of the
-    opt-in `devtools` profile (D-28). A HIGH or CRITICAL finding fails it.
+    opt-in `devtools` profile (D-28). A HIGH or CRITICAL finding fails it. The test
+    profile's toolchain images and the `demo` profile's recorder of the README demo
+    (D-30) never run with the app and are not scanned.
   - Each of those images is one we build. nginx and postgres take the fixed Alpine
     packages at build time (`apk upgrade`); the backend image is distroless.
   - An exception lives only in `.trivyignore.yaml`. It is limited to a path and carries
@@ -2202,18 +2204,29 @@ with Git for Windows checked the shell scripts out with CRLF, which breaks `make
 - Code: `.gitattributes`, `.editorconfig` (editors that read it write LF too),
   `scripts/test/portability_test.sh`, `README.md` (Setup)
 
-**NFR-OPS-09 The README opens with a demo recorded from the real app (D-30).**
+**NFR-OPS-09 The README opens with a demo of the real app, and `make demo` records it
+again (D-30).**
 Added after 11b at the user's request (`ai-sessions/11c-demo-gif`).
 - Accept:
   - The README's first image is `docs/media/demo.gif`: the sample brief from the brief
-    to the completed send, recorded with Playwright from the running stack on the real
-    Claude API, in the dark theme. Nothing in it is stubbed or replayed.
-  - It plays in 30 to 60 seconds and is small enough to open on the README: 45.5 s and
-    1.9 MB, nothing sped up.
-  - The code that recorded it is not in the repository (the user's decision). The
-    session holds it, and the README links the session.
-- Proof: `README.md#docs/media/demo.gif`
-- Code: `docs/media/demo.gif`, `README.md`
+    to the completed send, recorded from the running stack in the dark theme. The
+    committed take ran on the real Claude API. Nothing in it is stubbed or replayed:
+    the audience, the copy, the dashboard and the send are the stack's own. Playwright
+    types, clicks and draws the cursor.
+  - The GIF lasts 30 to 60 seconds and is at most 5 MB (5,000,000 bytes), so it opens
+    at once on the README. A wait for Claude or for the send is sped up only when it
+    runs over its limit, and the README says so.
+  - `make demo` records, then makes the GIF. It prints the stack's LLM, each part's
+    speed, the length and the size, and it fails and keeps the GIF already there when
+    the new one is too long, too short or too large. `make demo-gif` makes the GIF
+    again from the last recording, with no LLM call.
+  - Neither runs in CI, in `make verify` or in a README `sh` block. A take on the real
+    API spends money, and a take on the demo LLM is not the demo the README promises.
+- Tests: `test_readme_opens_with_the_demo_gif_within_budget`,
+  `test_demo_is_recorded_only_by_hand`
+- Proof: `Makefile#demo:`
+- Code: `web/demo/`, `web/Dockerfile` (the `demo` stage), `compose.yaml` (`demo`),
+  `Makefile`, `docs/media/demo.gif`, `scripts/test/demo_test.sh`
 
 ### 7.6 Accessibility (NFR-A11Y)
 **NFR-A11Y-01 Keyboard, focus, live regions, contrast and motion.**

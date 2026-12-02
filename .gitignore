@@ -34,6 +34,8 @@ coverage/
 .stylelintcache
 # Playwright output, when the e2e tests run outside their container
 test-results/
+# The README demo's last recording (make demo)
+.demo/
 playwright-report/
 
 # Logs

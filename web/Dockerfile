@@ -23,6 +23,18 @@ RUN --mount=type=cache,target=/root/.npm npm ci
 COPY . .
 CMD ["npx", "playwright", "test"]
 
+# The README demo (NFR-OPS-09, D-30): the same Playwright image with ffmpeg and
+# gifsicle, which make the GIF. Only `make demo` and `make demo-gif` build it, never CI.
+# The packages come before the code, so a change to the code does not install them again.
+FROM mcr.microsoft.com/playwright:v1.65.1-noble AS demo
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ffmpeg gifsicle \
+  && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci
+COPY . .
+
 # The default target, last: nginx serving the build. The Alpine packages are upgraded so
 # fixed OS vulnerabilities do not wait for an upstream rebuild (NFR-SEC-07).
 FROM nginx:1.30.8-alpine

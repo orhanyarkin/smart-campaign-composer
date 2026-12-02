@@ -655,19 +655,22 @@ order the work is done, what each slice closes, and when a slice counts as done.
 
 ### After 11b: the README demo (`11c-demo-gif`, branch `demo-gif`)
 - **Why:** the user asked for a short demo GIF at the top of the README, of the app's
-  real screen on the real Claude API (2026-12-02). The user also ran the stack on a
-  MacBook with Apple Silicon and make 3.81, which NFR-OPS-08 had only read. Not a
-  bonus and no slice: work of its own, with its own pull request.
+  real screen on the real Claude API, made again by a make target that CI does not
+  run (2026-12-02). The user also ran the stack on a MacBook with Apple Silicon and
+  make 3.81, which NFR-OPS-08 had only read. Not a bonus and no slice: work of its own,
+  with its own pull request.
 - **Builds:**
-  - `docs/media/demo.gif` at the top of the README, with its caption (D-30). The code
-    that recorded it stays in the session, not in the repository (the user's
-    decision).
+  - `web/demo/`: the recording of the sample brief with Playwright and the GIF made
+    from it; the `demo` image and compose profile; `make demo` and `make demo-gif`
+    (D-30).
+  - `docs/media/demo.gif` at the top of the README, the shell tests of NFR-OPS-09, and
+    the README, SPEC, CLAUDE.md and DEVELOPING.md lines for it.
   - The macOS run in README "Setup" and NFR-OPS-08.
 - **Closes:** NFR-OPS-09.
-- **Done when:** `make verify` is green, the GIF opens on the branch's README on
-  GitHub, the `slice-reviewer`'s findings are posted on the pull request (no screen of
-  the app changes, so no `ux-reviewer`), the session export is committed, and the user
-  merges it.
+- **Done when:** `make verify` is green, the user has seen the GIF before it is
+  committed, the GIF opens on the branch's README on GitHub, the `slice-reviewer`'s
+  findings are posted on the pull request (no screen of the app changes, so no
+  `ux-reviewer`), the session export is committed, and the user merges it.
 
 ### Bonuses (after the core gate only)
 - B-1 scheduled send (`11-bonus-schedule`), B-2 content in the user's language
