@@ -33,6 +33,9 @@ updates:
       interval: weekly
 
   # Every base image is in a Dockerfile; compose.yaml only names images we build.
+  # web/Dockerfile and tools/devtools/Dockerfile stay on the same nginx tag (D-28, a
+  # shell test checks it): their updates most likely arrive as two pull requests
+  # (assumption); merge them together, on one branch.
   - package-ecosystem: docker
     directories:
       - /backend
@@ -46,8 +49,6 @@ updates:
     ignore:
       # D-11: nginx stays on the stable line (1.30.x); 1.31 is mainline. Only patch
       # releases are proposed. A move to the next stable line is a minor update, so it
-      # is done by hand (D-15). web/Dockerfile and tools/devtools/Dockerfile stay on the
-      # same nginx tag (D-28, a shell test checks it): their updates most likely arrive
-      # as two pull requests (assumption); merge them together, on one branch.
+      # is done by hand (D-15).
       - dependency-name: nginx
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
