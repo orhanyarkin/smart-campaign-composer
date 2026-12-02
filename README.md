@@ -81,7 +81,7 @@ requirement IDs):
 | A seed of a few thousand users | 5,000 deterministic users with names, contacts, cities, consents and shopping events |
 | A mock provider with errors, latency and 429 | Random 5xx, slow and dropped answers, its own rate limit with 429, and dedupe by key |
 | `docker compose up`, `make test` | One command each, with no `.env`; CI runs this README's commands on a fresh checkout |
-| `README.md`, `DECISIONS.md`, `ai-sessions/` | This page; 29 decisions with their options and costs; every session, scrubbed |
+| `README.md`, `DECISIONS.md`, `ai-sessions/` | This page; 30 decisions with their options and costs; every session, scrubbed |
 | Scope note: say what is not done | [Not done](#not-done) |
 | Bonus: CI pipeline | Done: six GitHub Actions jobs on every pull request |
 | Bonus: scheduled send | Done: on approval the marketer picks "Hemen" or a date and time in Türkiye time, 5 minutes to 7 days ahead; the audience freezes at approval and consent is checked again at send; the time lives in the queue, so a restarted worker still sends on time; the dashboard shows when it starts, says when it is late, and cancels it until the first message is taken (D-29) |
@@ -102,8 +102,8 @@ the repo: `scripts/readme-commands` needs bash and jq, and `scripts/scrub-sessio
 needs bash and perl. Contributors and CI use them; running the app does not.
 
 The repository is meant to run the same on Linux, macOS and Windows (NFR-OPS-08). It
-was built and is tested on Linux, under WSL 2 and in CI. On macOS the user has run it,
-and on Windows what is written below was checked by reading, not run:
+was built and is tested on Linux, under WSL 2 on Windows and in CI, and the user has
+run it on macOS:
 - **macOS:** on a MacBook with Apple Silicon and GNU make 3.81, `docker compose up`,
   `make status`, `make e2e` (9 of 9), `make test` and `make help` passed (the user,
   2026-12-02). Each base image is also built for linux/arm64 (the registries, checked

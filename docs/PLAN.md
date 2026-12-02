@@ -85,6 +85,7 @@ order the work is done, what each slice closes, and when a slice counts as done.
 | — | Developer tools, after S8 | `10b-dev-tools` | NFR-OPS-06, NFR-OPS-07 |
 | B-1 | Scheduled send | `11-bonus-schedule` | B-1 |
 | — | Copy without semicolons, developer docs, the same clone on every OS, after B-1 | `11b-copy-and-docs` | FR-UI-03, NFR-OPS-08 |
+| — | The README demo, after 11b | `11c-demo-gif` | NFR-OPS-09 |
 | B-2 | Content in the user's language | `12-bonus-language` | B-2 |
 | B-3 | A/B variants | `13-bonus-ab` | B-3 |
 
@@ -660,8 +661,8 @@ order the work is done, what each slice closes, and when a slice counts as done.
   bonus and no slice: work of its own, with its own pull request.
 - **Builds:**
   - `docs/media/demo.gif` at the top of the README, with its caption (D-30). The code
-    that recorded it stays in the session, not in the repository (the user's
-    decision).
+    that recorded it is not in the repository's tree (the user's decision), only in
+    its history: 249b183 adds it and 1ef2ce1 takes it out.
   - The macOS run in README "Setup" and NFR-OPS-08.
 - **Closes:** NFR-OPS-09.
 - **Done when:** `make verify` is green, the GIF opens on the branch's README on

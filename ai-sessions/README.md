@@ -75,6 +75,7 @@ and the sessions after it moved up by one, so slice 7 is `09-dashboard` and slic
 | `10b-dev-tools` | The API document and the developer tools, after slice 8 |
 | `11-bonus-schedule` | Bonus B-1, the scheduled send |
 | `11b-copy-and-docs` | After B-1: UI copy without semicolons (FR-UI-03), the developer guide, the same clone on every OS (NFR-OPS-08), the docs checked against the code |
+| `11c-demo-gif` | After 11b: the README demo GIF (D-30, NFR-OPS-09), and the macOS run in NFR-OPS-08 |
 
 ## The advisor
 Besides the agents in `.claude/agents/`, the sessions ran with Claude Code's advisor: a

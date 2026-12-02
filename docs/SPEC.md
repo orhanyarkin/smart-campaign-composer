@@ -2078,8 +2078,9 @@ attempts.**
 - Accept:
   - One Playwright test drives brief -> audience -> stream -> approve -> completed
     dashboard, with the mock LLM and the mock provider's default failure profile.
-  - Screenshots are compared in CI (A-33) and are the README images. CI fails when
-    they are stale, and `make screenshots` rewrites them.
+  - Screenshots are compared in CI (A-33) and are the README screenshots. CI fails
+    when they are stale, and `make screenshots` rewrites them. The demo GIF above them
+    is not one of them (NFR-OPS-09).
 - Tests: e2e `marketer runs sample brief to completed dashboard`, e2e
   `marketer's screens match the README images`
 - Proof: `Makefile#screenshots:`
@@ -2189,7 +2190,8 @@ with Git for Windows checked the shell scripts out with CRLF, which breaks `make
   - Every base image has a linux/arm64 build as well as linux/amd64, so Apple Silicon
     runs them natively. The three pinned by digest (Swagger UI, Trivy, distroless) are
     multi-platform indexes. Checked against the registries on 2026-12-02, not by a
-    test; the run above on Apple Silicon used these images.
+    test. The run above on Apple Silicon used them all but the Trivy and Swagger UI
+    images, which only `make trivy` and the devtools profile build.
   - The scripts that run on the host (`scripts/readme-commands`,
     `scripts/scrub-sessions`, the hooks) use no bash 4 feature, so the bash 3.2 of
     macOS runs them (read, not tested). On Windows the commands run in WSL 2.
@@ -2205,14 +2207,15 @@ with Git for Windows checked the shell scripts out with CRLF, which breaks `make
 **NFR-OPS-09 The README opens with a demo recorded from the real app (D-30).**
 Added after 11b at the user's request (`ai-sessions/11c-demo-gif`).
 - Accept:
-  - The README's first image is `docs/media/demo.gif`: the sample brief from the brief
-    to the completed send, recorded with Playwright from the running stack on the real
-    Claude API, in the dark theme. Nothing in it is stubbed or replayed.
+  - The README's first image is `docs/media/demo.gif`: the sample campaign from the
+    brief to the completed send, recorded with Playwright from the running stack on
+    the real Claude API, in the dark theme. Nothing in it is stubbed or replayed.
   - It plays in 30 to 60 seconds and is small enough to open on the README: 45.5 s and
     1.9 MB, nothing sped up.
-  - The code that recorded it is not in the repository (the user's decision). The
-    session holds it, and the README links the session.
-- Proof: `README.md#docs/media/demo.gif`
+  - The code that recorded it is not in the repository's tree (the user's decision).
+    It is in the history: commit 249b183 adds the recorder and the encoder, and
+    1ef2ce1 takes them out. The README links the session that made it.
+- Proof: `README.md#docs/media/demo.gif`, `docs/media/demo.gif#GIF89a`
 - Code: `docs/media/demo.gif`, `README.md`
 
 ### 7.6 Accessibility (NFR-A11Y)
@@ -3009,8 +3012,9 @@ the generated copy (2026-12-01).
 - **A-32 Spec location:** the spec lives at `docs/SPEC.md`.
 - **A-33 Screenshots:**
   - Playwright `toHaveScreenshot` runs in the pinned Playwright image.
-  - Screenshots use the light theme only (`colorScheme: 'light'`), so the README images
-    show a single theme.
+  - Screenshots use the light theme only (`colorScheme: 'light'`), so the README
+    screenshots show a single theme. The demo GIF at the top of the README is in the
+    dark theme, by the user's choice, and outside this rule (D-30, NFR-OPS-09).
   - The steps before the send come from the live stack, the same on every run with the
     demo LLM and the seed, apart from two things in the API's answers: the times (when
     the audience was counted, when the campaign was approved) and the campaign's
