@@ -1,6 +1,7 @@
 package openapitest_test
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,7 +20,7 @@ func campaignJSON(extra string) string {
 }
 
 func exchange(method, target, reqBody string, reqHeader map[string]string, status int, contentType, body string) openapitest.Exchange {
-	req := httptest.NewRequest(method, target, nil)
+	req := httptest.NewRequestWithContext(context.Background(), method, target, nil)
 	for k, v := range reqHeader {
 		req.Header.Set(k, v)
 	}

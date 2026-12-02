@@ -43,7 +43,7 @@ func (m *recordingMux) HandleFunc(pattern string, h func(http.ResponseWriter, *h
 func TestOpenAPI_DocumentListsExactlyTheRoutesTheAPIServes(t *testing.T) {
 	mux := &recordingMux{ServeMux: http.NewServeMux()}
 	cfg := config.Config{AppEnv: config.EnvTest, LLMProvider: config.LLMMock}
-	if err := register(mux, obs.NewMetrics(), cfg, slog.New(slog.DiscardHandler), nil, nil, clock.NewFake(time.Now())); err != nil {
+	if err := register(mux, obs.NewMetrics(), cfg, slog.New(slog.DiscardHandler), nil, nil, clock.NewFake(time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC))); err != nil {
 		t.Fatalf("register: %v", err)
 	}
 	documented, err := openapitest.Operations()
