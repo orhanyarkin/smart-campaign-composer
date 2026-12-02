@@ -132,7 +132,7 @@ newer_make_features() {
     true
 }
 
-# macOS has long carried GNU make 3.81 (assumption, NFR-OPS-08). On it, a recipe runs
+# macOS carries GNU make 3.81 (the user's MacBook, NFR-OPS-08). On it, a recipe runs
 # with plain `bash -c`, without .SHELLFLAGS' -e, so each recipe of several commands
 # stops on a failure by itself (&&, `|| exit 1`, an explicit exit). The scan is tried
 # first on a sample with one feature of each kind and the shell forms it must pass.

@@ -95,11 +95,13 @@ the repo: `scripts/readme-commands` needs bash and jq, and `scripts/scrub-sessio
 needs bash and perl. Contributors and CI use them; running the app does not.
 
 The repository is meant to run the same on Linux, macOS and Windows (NFR-OPS-08). It
-was built and is tested on Linux, under WSL 2 and in CI; on the other two, what is
-written below was checked by reading, not run:
-- **macOS:** the Makefile uses nothing newer than GNU make 3.81 (read from it, not run
-  on 3.81). Apple Silicon should run every image natively, since each base image is
-  also built for linux/arm64 (the registries, checked 2026-12-02).
+was built and is tested on Linux, under WSL 2 and in CI. On macOS the user has run it,
+and on Windows what is written below was checked by reading, not run:
+- **macOS:** on a MacBook with Apple Silicon and GNU make 3.81, `docker compose up`,
+  `make status`, `make e2e` (9 of 9), `make test` and `make help` passed (the user,
+  2026-12-02). Each base image is also built for linux/arm64 (the registries, checked
+  2026-12-02), so the images run natively. The other targets were not run there: that
+  they use nothing newer than make 3.81 is read from the Makefile.
 - **Windows:** run the commands in WSL 2, with Docker Desktop's WSL integration on. A
   clone made with Git for Windows works too: `.gitattributes` keeps every text file
   LF, whatever `core.autocrlf` says (a test clones the way Git for Windows does). A

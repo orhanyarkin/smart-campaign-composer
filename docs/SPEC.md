@@ -2180,13 +2180,16 @@ with Git for Windows checked the shell scripts out with CRLF, which breaks `make
     or a name Windows refuses, there is no symlink, no path is over 150 characters, and
     every file that starts with `#!` is executable. Each scan first runs on a sample of
     what it must refuse.
-  - The Makefile needs nothing newer than GNU make 3.81 (the version macOS has carried,
-    assumption), except `.SHELLFLAGS`, which 3.81 ignores. A recipe of several commands
-    therefore stops on a failure by itself (`&&`, `|| exit 1`, an explicit exit). This
-    is read from the Makefile, not run on 3.81.
+  - The Makefile needs nothing newer than GNU make 3.81 (the version macOS carries),
+    except `.SHELLFLAGS`, which 3.81 ignores. A recipe of several commands therefore
+    stops on a failure by itself (`&&`, `|| exit 1`, an explicit exit). On a MacBook
+    with Apple Silicon and make 3.81, `docker compose up`, `make status`, `make e2e`
+    (9 of 9), `make test` and `make help` passed (the user, 2026-12-02). The other
+    targets are read from the Makefile, not run on 3.81.
   - Every base image has a linux/arm64 build as well as linux/amd64, so Apple Silicon
     runs them natively. The three pinned by digest (Swagger UI, Trivy, distroless) are
-    multi-platform indexes. Checked against the registries on 2026-12-02, not by a test.
+    multi-platform indexes. Checked against the registries on 2026-12-02, not by a
+    test; the run above on Apple Silicon used these images.
   - The scripts that run on the host (`scripts/readme-commands`,
     `scripts/scrub-sessions`, the hooks) use no bash 4 feature, so the bash 3.2 of
     macOS runs them (read, not tested). On Windows the commands run in WSL 2.
