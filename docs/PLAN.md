@@ -653,6 +653,22 @@ order the work is done, what each slice closes, and when a slice counts as done.
   `slice-reviewer`'s findings are posted on the pull request, the session export is
   committed, and the user merges it.
 
+### After 11b: the README demo (`11c-demo-gif`, branch `demo-gif`)
+- **Why:** the user asked for a short demo GIF at the top of the README, of the app's
+  real screen on the real Claude API (2026-12-02). The user also ran the stack on a
+  MacBook with Apple Silicon and make 3.81, which NFR-OPS-08 had only read. Not a
+  bonus and no slice: work of its own, with its own pull request.
+- **Builds:**
+  - `docs/media/demo.gif` at the top of the README, with its caption (D-30). The code
+    that recorded it stays in the session, not in the repository (the user's
+    decision).
+  - The macOS run in README "Setup" and NFR-OPS-08.
+- **Closes:** NFR-OPS-09.
+- **Done when:** `make verify` is green, the GIF opens on the branch's README on
+  GitHub, the `slice-reviewer`'s findings are posted on the pull request (no screen of
+  the app changes, so no `ux-reviewer`), the session export is committed, and the user
+  merges it.
+
 ### Bonuses (after the core gate only)
 - B-1 scheduled send (`11-bonus-schedule`), B-2 content in the user's language
   (`12-bonus-language`), B-3 A/B variants (`13-bonus-ab`).

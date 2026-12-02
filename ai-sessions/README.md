@@ -5,9 +5,10 @@ letter after the number marks a session between the numbered ones. `03b`, `04b`,
 and `06b` continue the slice of the session before them. The others are work of their
 own: `05c-marketer-ux` and `07b-marketing-copy` are pull requests between slices,
 `09b` is a read-only code tour (below), `10b-dev-tools` the API document and the
-developer tools after slice 8 (D-27, D-28), and `11b-copy-and-docs` the copy and docs
-work after B-1. Every file is scrubbed with `scripts/scrub-sessions --fix`, then
-`--check`, before it is committed (DEL-06).
+developer tools after slice 8 (D-27, D-28), `11b-copy-and-docs` the copy and docs
+work after B-1, and `11c-demo-gif` the README's demo GIF (D-30). Every file is
+scrubbed with `scripts/scrub-sessions --fix`, then `--check`, before it is committed
+(DEL-06).
 
 ## A note from the author
 

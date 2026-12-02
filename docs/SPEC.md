@@ -2202,6 +2202,19 @@ with Git for Windows checked the shell scripts out with CRLF, which breaks `make
 - Code: `.gitattributes`, `.editorconfig` (editors that read it write LF too),
   `scripts/test/portability_test.sh`, `README.md` (Setup)
 
+**NFR-OPS-09 The README opens with a demo recorded from the real app (D-30).**
+Added after 11b at the user's request (`ai-sessions/11c-demo-gif`).
+- Accept:
+  - The README's first image is `docs/media/demo.gif`: the sample brief from the brief
+    to the completed send, recorded with Playwright from the running stack on the real
+    Claude API, in the dark theme. Nothing in it is stubbed or replayed.
+  - It plays in 30 to 60 seconds and is small enough to open on the README: 45.5 s and
+    1.9 MB, nothing sped up.
+  - The code that recorded it is not in the repository (the user's decision). The
+    session holds it, and the README links the session.
+- Proof: `README.md#docs/media/demo.gif`
+- Code: `docs/media/demo.gif`, `README.md`
+
 ### 7.6 Accessibility (NFR-A11Y)
 **NFR-A11Y-01 Keyboard, focus, live regions, contrast and motion.**
 - Accept:

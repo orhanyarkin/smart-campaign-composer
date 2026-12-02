@@ -18,7 +18,7 @@ D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`). Slice 8
 the code tour before it (`ai-sessions/09b-code-tour`). D-27 and D-28 come from the
 developer tools after slice 8 (`ai-sessions/10b-dev-tools`), which also changed D-11,
 D-12 and D-15. D-29 comes from bonus B-1 (`ai-sessions/11-bonus-schedule`), which also
-changed D-07.
+changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -2255,3 +2255,34 @@ changed D-07.
     answers name.
 - **Spec:** B-1, FR-APR-03, FR-APR-04, FR-SND-04, FR-OBS-01, FR-OBS-02, A-18; D-01,
   D-06, D-07, D-26.
+
+## D-30 README demo: a Playwright recording of the real app, kept as a GIF only
+- **Status:** accepted, 2026-12-02 (`ai-sessions/11c-demo-gif`). The user asked for a
+  short demo GIF at the top of the README: the app's real screen, not a made-up
+  promotional video, recorded with Playwright from the running stack on the real
+  Claude API. After seeing it, the user chose to keep only the GIF and its caption:
+  the repository is the product, and the code that made the GIF stays in the session.
+- **Options considered:**
+  1. Playwright drives the real flow on the running stack, and its screencast hands
+     over each frame of the page with the time it was drawn; ffmpeg and gifsicle make
+     the GIF. **(chosen)**
+  2. HyperFrames (HeyGen), which renders HTML compositions to video
+     (`docs/SOURCES.md`). It makes an authored video, the opposite of a recording of
+     the app.
+  3. A screen recorded by hand. It is the same screen, but with no record of how it
+     was driven.
+- **Decision:** `docs/media/demo.gif`, recorded on 2026-12-02: the sample brief from
+  the brief to the completed send, dark theme, 45.5 s, 1.9 MB, 960×600, nothing sped
+  up. The recorder and the encoder are not in the repository.
+- **Why:**
+  - The GIF cannot show a screen the app does not have. Playwright drives it the way
+    the e2e tests drive the app, with the version the repo already pins.
+  - Nothing is stubbed: the audience, the copy, the dashboard and the send are the
+    stack's own, unlike the README screenshots, whose times and dashboard are fixed
+    (A-33).
+- **Cost:**
+  - No command makes the GIF again. A new one means repeating the session's steps,
+    and on the real API a take costs a few cents.
+  - Every GIF committed stays in the history, about 2 MB each.
+  - The demo shows the dark theme and the screenshots the light one.
+- **Spec:** NFR-OPS-09, A-33.
