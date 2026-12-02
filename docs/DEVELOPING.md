@@ -6,6 +6,24 @@ moves through them, and the three changes most likely to come first. The rules
 [`CLAUDE.md`](../CLAUDE.md), and this page does not repeat them. The requirements are in
 [`SPEC.md`](SPEC.md) and the reasons in [`DECISIONS.md`](../DECISIONS.md).
 
+## Editor setup
+Building and testing need nothing on the host but Docker, make and git, since all of
+it runs in containers. An editor is different: without the toolchains on the host it
+marks correct code as errors.
+- **Web:** run `npm ci` in `web/` once, and again when `web/package-lock.json`
+  changes, with Node 26 (`engines` in `web/package.json`, the version `web/Dockerfile`
+  builds with). The editor's Vue and TypeScript support then finds the types of `vue`,
+  `vitest`, `@vue/test-utils` and the rest. Without it every such import shows as an
+  error. The Claude Code format hook needs the same install for Prettier (README "AI
+  tooling"). The containers never use this `node_modules`: `web/.dockerignore` keeps
+  it out of the images, so a folder installed on macOS or Windows does not reach the
+  Linux build.
+- **Go:** Go 1.27 or newer (`backend/go.mod`) for gopls, which downloads the modules
+  itself.
+- **Line endings:** `.gitattributes` and `.editorconfig` keep every file LF on every
+  platform (NFR-OPS-08). An editor that ignores `.editorconfig` and saves a script with
+  CRLF on Windows breaks it in the container.
+
 ## The map
 ### Backend (`backend/`, one Go module)
 Six binaries in `cmd/`, built into one image: `api`, `worker`, `mockprovider`, and the
