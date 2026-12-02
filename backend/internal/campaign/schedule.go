@@ -35,6 +35,8 @@ const (
 	sendAtSQL           = "SELECT send_at FROM approvals WHERE campaign_id = $1::uuid"
 	cancelDeliveriesSQL = "UPDATE deliveries SET status = 'cancelled', updated_at = $2 " +
 		"WHERE campaign_id = $1::uuid AND status = 'queued'"
+	// notCancelledSQL counts what the cancel left: any is a send that started after all.
+	notCancelledSQL   = "SELECT count(*) FROM deliveries WHERE campaign_id = $1::uuid AND status <> 'cancelled'"
 	cancelCampaignSQL = "UPDATE campaigns SET status = 'cancelled', updated_at = $2 " +
 		"WHERE id = $1::uuid AND status = 'approved' RETURNING " + columns
 )
@@ -59,8 +61,7 @@ func (s *Approvals) Cancel(ctx context.Context, id string) (Campaign, error) {
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
-	locked, err := tx.Exec(ctx, lockDeliveriesSQL, id)
-	if err != nil {
+	if _, err := tx.Exec(ctx, lockDeliveriesSQL, id); err != nil {
 		return Campaign{}, fmt.Errorf("locking the deliveries: %w", err)
 	}
 	c, err := scan(tx.QueryRow(ctx, lockCampaignSQL, id))
@@ -83,12 +84,19 @@ func (s *Approvals) Cancel(ctx context.Context, id string) (Campaign, error) {
 	if sendAt == nil {
 		return Campaign{}, &ConflictError{Code: codeNotScheduled, Campaign: c}
 	}
+	// The update reads the deliveries as they are now, so it also cancels any that the
+	// first lock could not see: those of an approval that committed while the cancel
+	// waited for the campaign (the slice-reviewer's m2). They cannot be claimed yet, since
+	// a send time is at least MinSendLead away.
 	now := s.Clock.Now()
-	tag, err := tx.Exec(ctx, cancelDeliveriesSQL, id, now)
-	if err != nil {
+	if _, err := tx.Exec(ctx, cancelDeliveriesSQL, id, now); err != nil {
 		return Campaign{}, fmt.Errorf("cancelling the deliveries: %w", err)
 	}
-	if tag.RowsAffected() != locked.RowsAffected() {
+	var left int
+	if err := tx.QueryRow(ctx, notCancelledSQL, id).Scan(&left); err != nil {
+		return Campaign{}, fmt.Errorf("counting the deliveries left: %w", err)
+	}
+	if left > 0 {
 		// The claim moves the campaign to sending in the statement that takes its first
 		// delivery, so an approved campaign has every delivery queued. One that does not
 		// has started after all: it is not cancelled in part.

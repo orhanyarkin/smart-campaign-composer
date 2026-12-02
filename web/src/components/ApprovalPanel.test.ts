@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { Campaign, ContentCopy, ContentView, Preview, RenderContext } from '../api/campaigns'
 import ApprovalPanel from './ApprovalPanel.vue'
 import ApprovalSummary from './ApprovalSummary.vue'
+import { inAnotherZone } from '../composables/zoneTestSupport'
 
 let mounted: VueWrapper | undefined
 
@@ -380,19 +381,6 @@ function approvedAnswer(sendAt: string | null) {
 
 /** The field of the send time, which only a later send has. */
 const sendAtField = (w: VueWrapper) => w.find('input[type="datetime-local"]')
-
-/** Runs `body` with the browser's zone set elsewhere: the times must not move. */
-async function inAnotherZone(body: () => Promise<void>) {
-  // Los Angeles is 8 hours behind UTC in December, Istanbul 3 hours ahead.
-  vi.stubEnv('TZ', 'America/Los_Angeles')
-  // The stub took: this page's own times are Los Angeles time now.
-  expect(new Date('2026-12-01T12:00:00Z').getTimezoneOffset()).toBe(480)
-  try {
-    await body()
-  } finally {
-    vi.unstubAllEnvs()
-  }
-}
 
 // Covers: B-1
 it('ApprovalPanel approves for now by default, as before', async () => {

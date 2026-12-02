@@ -1100,8 +1100,9 @@ attempts.**
   - Approval requires `content_ready`, a `content_hash` and a non-empty channel subset.
   - It stores the content hash, rule hash, `approved_at`, channels, preview counts and
     frozen counts, and the approved copy and rule themselves, read inside the approval
-    transaction. The sender renders from this record (S5), so what goes out is what was
-    approved, whatever happens to the campaign row.
+    transaction, and for a scheduled send its `send_at` (B-1). The sender renders from
+    this record (S5), so what goes out is what was approved, whatever happens to the
+    campaign row.
   - What was approved cannot change (the user's rule, 2026-11-30): the API answers 409
     to an edit of the brief or the copy and to a new audience or generation, and a
     database trigger refuses a change to the brief, the rule or the copy of an approved
@@ -1134,7 +1135,8 @@ attempts.**
 
 **FR-APR-03 Approval is idempotent and reports conflicts.**
 - Accept:
-  - The same hash again -> 200 with the same approval.
+  - The same hash again -> 200 with the same approval; for a scheduled send also the same
+    `send_at`, and the same hash with another time is a 409 (B-1).
   - A different hash or a wrong state -> 409 with the current state and content.
   - 20 parallel approvals -> the snapshot is written once, and every 200 response
     carries the same approval id.
@@ -1338,7 +1340,8 @@ attempts.**
   - `GET /api/campaigns/{id}/stats` gives, per channel, the frozen total, the count in
     each delivery state (`unknown` included, shown apart: "sonucu bilinmiyor"), and for SMS the parts of the accepted messages (FR-SND-05); and
     the times the screen states the send with: when it was approved, when a message was
-    last accepted, and when it completed.
+    last accepted, and when it completed; for a scheduled send also when it starts and
+    when it was cancelled, with each channel's cancelled count (B-1).
   - The "Gönderim" step (the user's decision, 2026-12-01): while the campaign sends it
     shows one line of progress; when it is completed it shows the outcome per channel,
     each failure kind apart, and how many SMS went out. Slice 5 asked for the state
@@ -2694,7 +2697,8 @@ the generated copy (2026-12-01).
        without a start says so plainly, with the cause when the worker is not
        running, and can still be cancelled. A cancelled send says that nothing was
        sent. Nothing expires by itself.
-     - `scc_queue_depth` counts only the deliveries that are due.
+     - `scc_queue_depth` leaves out a send scheduled for later until its time; retries
+       waiting out their backoff still count.
    - Tests: `TestSchedule_NoMessageGoesOutBeforeTheSendTime`,
      `TestSchedule_SendStartsAtTheSendTimeAndCompletes`,
      `TestSchedule_CancelledSendDeliversNothing`,
@@ -2714,7 +2718,12 @@ the generated copy (2026-12-01).
      `TestSchedule_CancelledCampaignRefusesChanges`,
      `TestSchedule_StatsShowTheSendTimeAndTheCancel`,
      `TestSchedule_StreamEndsWhenTheSendIsCancelled`,
-     `TestSchedule_QueueDepthCountsOnlyDueDeliveries` (integration), vitest
+     `TestSchedule_QueueDepthCountsOnlyDueDeliveries`,
+     `TestSchedule_CancelWaitingForAnApprovalToCommitCancelsItsDeliveries`,
+     `TestSchedule_DatabaseRefusesASendTimeOutsideTheWindow` (integration), vitest
+     `locative gives each time the suffix it takes when read out`, vitest
+     `sendWindow counts the window in the display zone, to the minute`, vitest
+     `formatLasting reads a silence at the precision that matters`, vitest
      `ApprovalPanel approves for now by default, as before`, vitest
      `ApprovalPanel sends the chosen date and time as typed, in Türkiye time`, vitest
      `ApprovalPanel shows the server's refusal of the chosen time`, vitest
@@ -2724,13 +2733,18 @@ the generated copy (2026-12-01).
      `SendDashboard shows a cancelled send with nothing sent`, e2e
      `a scheduled campaign shows its start time and can be cancelled`
    - Code: `internal/campaign/schedule.go` (the cancel), `internal/campaign/approve.go`
-     (the time, its window and zone), `internal/campaign/stats.go` and `events.go` (the
-     send time, the cancel, the stream's end), `internal/segment/compile.go`
-     (`FreezeQuery`), `internal/queue/queue.go` (the claim), `internal/sender/heartbeat.go`
-     (the queue depth), `internal/store/migrate/sql/0010_schedule.sql`,
-     `internal/clock/clock.go` (`Shifted`, for the tests), `backend/api/openapi.yaml`,
+     (the time, its window and zone), `internal/campaign/campaign.go` (`Cancelled`,
+     `HasApproval`, `Final`), `internal/campaign/http.go` (the route, the codes),
+     `internal/campaign/stats.go` and `events.go` (the send time, the cancel, the
+     stream's end), `internal/segment/compile.go` (`FreezeQuery`),
+     `internal/queue/queue.go` (the claim), `internal/sender/heartbeat.go` (the queue
+     depth), `internal/store/migrate/sql/0010_schedule.sql` and
+     `0011_schedule_window_hours.sql`, `internal/clock/clock.go` (`Shifted`, for the
+     tests), `backend/api/openapi.yaml`, `web/src/api/campaigns.ts`,
      `web/src/components/ApprovalPanel.vue`, `web/src/components/SendDashboard.vue`,
-     `web/src/composables/useSchedule.ts`
+     `web/src/components/ui/UiRadioGroup.vue`, `web/src/components/ui/UiField.vue`
+     (`datetime-local`), `web/src/composables/useSchedule.ts`, `pieces.ts`,
+     `useElapsed.ts` and `useSendStream.ts`
 2. **B-2 Content in the user's language.**
    - Add `users.language` (tr, en). One content set per language in the audience, each
      validated on its own. Name casing follows the language. A user without a language

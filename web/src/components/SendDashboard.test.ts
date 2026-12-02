@@ -2,6 +2,7 @@ import { flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ChannelStats, SendStats } from '../api/campaigns'
 import SendDashboard from './SendDashboard.vue'
+import { inAnotherZone } from '../composables/zoneTestSupport'
 
 let mounted: VueWrapper | undefined
 
@@ -794,19 +795,6 @@ function button(wrapper: VueWrapper, text: string) {
     throw new Error(`no button "${text}" in: ${wrapper.text()}`)
   }
   return found
-}
-
-/** Runs `body` with the browser's zone set elsewhere: the times on screen must not move. */
-async function inAnotherZone(body: () => Promise<void>) {
-  // Los Angeles is 8 hours behind UTC in December, Istanbul 3 hours ahead.
-  vi.stubEnv('TZ', 'America/Los_Angeles')
-  // The stub took: this page's own times are Los Angeles time now.
-  expect(new Date('2026-12-01T12:00:00Z').getTimezoneOffset()).toBe(480)
-  try {
-    await body()
-  } finally {
-    vi.unstubAllEnvs()
-  }
 }
 
 // Covers: B-1

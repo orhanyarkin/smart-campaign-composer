@@ -41,7 +41,7 @@ import {
   type SendStats,
 } from '../api/campaigns'
 import { formatElapsed, formatLasting } from '../composables/useElapsed'
-import { pieces } from '../composables/pieces'
+import { capital, pieces } from '../composables/pieces'
 import { formatAhead, formatWallAt, wallTime, zoneName } from '../composables/useSchedule'
 import { useSendStream } from '../composables/useSendStream'
 import UiBanner from './ui/UiBanner.vue'
@@ -117,9 +117,6 @@ function ago(at: string | number): string {
 function channelName(ch: Channel, first: boolean): string {
   return ch === 'sms' ? 'SMS' : first ? 'E-posta' : 'e-posta'
 }
-
-/** A sentence's first letter in capitals, the Turkish way. */
-const capital = (s: string) => `${s.charAt(0).toLocaleUpperCase('tr')}${s.slice(1)}`
 
 /** A count, formatted for tr-TR; the template keeps it on one line with its word. */
 const n = (v: number) => number.format(v)

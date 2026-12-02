@@ -13,3 +13,6 @@ export function pieces(line: string): { text: string; keep: boolean }[] {
     .filter((t) => t !== '')
     .map((t) => ({ text: t, keep: /^(\d|\(\p{Lu}|[Ee]-posta)/u.test(t) }))
 }
+
+/** A sentence's first letter in capitals, the Turkish way ("i" becomes "İ"). */
+export const capital = (s: string) => `${s.charAt(0).toLocaleUpperCase('tr')}${s.slice(1)}`

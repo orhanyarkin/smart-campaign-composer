@@ -2229,8 +2229,9 @@ changed D-07.
   - A late send is never dropped by the app. The dashboard shows the start time, says
     when that time passed without a start and why (the worker's heartbeat, D-26), and
     keeps the cancel button until the first message is taken.
-  - `scc_queue_depth` counts only the deliveries that are due, so a send scheduled for
-    next week does not look like a backlog.
+  - `scc_queue_depth` leaves out a send scheduled for later until its time, with the
+    claim's own guard on `send_at`, so a send scheduled for next week does not look like
+    a backlog. Retries waiting out their backoff still count, as before B-1.
 - **Why:**
   - The approval stays the one place that freezes and enqueues, and the time lives in
     the rows the worker already reads, so a restart loses nothing.

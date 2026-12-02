@@ -40,7 +40,7 @@ import {
   type ContentView,
 } from '../api/campaigns'
 import { LIMITS, smsCost } from '../composables/useLimits'
-import { pieces } from '../composables/pieces'
+import { capital, pieces } from '../composables/pieces'
 import {
   formatWall,
   formatWallAt,
@@ -209,9 +209,6 @@ function tooSoon(wall: WallTime): string {
     ? 'Bu zaman geçti.'
     : 'Bu zamana 5 dakikadan az kaldı.'
 }
-
-/** A sentence's first letter in capitals, the Turkish way. */
-const capital = (s: string) => `${s.charAt(0).toLocaleUpperCase('tr')}${s.slice(1)}`
 
 const sendAtHint = computed(
   () =>
@@ -505,12 +502,7 @@ const approvedChannels = computed(() => approval.value?.channels ?? [])
       <!-- When the send starts (B-1): "Hemen" leaves the approval as it always was. -->
       <UiSection title="Ne zaman gönderilsin?">
         <div class="approval-when">
-          <UiRadioGroup
-            v-model="when"
-            legend="Ne zaman gönderilsin?"
-            hide-legend
-            :options="WHEN_OPTIONS"
-          />
+          <UiRadioGroup v-model="when" legend="Ne zaman gönderilsin?" :options="WHEN_OPTIONS" />
           <div v-if="when === 'later'" class="approval-when-field">
             <UiField
               v-model="sendAt"

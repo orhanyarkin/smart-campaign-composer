@@ -79,6 +79,15 @@ func TestSchedule_RejectsASendTimeInThePast(t *testing.T) {
 			t.Errorf("%s: details %v", at, d)
 		}
 	}
+	// A few seconds into the minute, the window's bounds are named as minutes the
+	// marketer can type: the earliest rounded up, never the refused 12:05 itself, and the
+	// latest down (the slice-reviewer's m1).
+	h.clock.Advance(3 * time.Second)
+	rec := h.approve(c.ID, scheduleBody(c.ContentHash, n(2), n(1), "2026-11-29T12:05"))
+	wantError(t, rec, http.StatusUnprocessableEntity, "send_at_too_soon")
+	if d := errorDetails(t, rec); d["earliest"] != "2026-11-29T12:06:00+03:00" || d["latest"] != "2026-12-06T12:00:00+03:00" {
+		t.Errorf("at 12:00:03: details %v", d)
+	}
 	h.nothingApproved(c.ID)
 }
 
@@ -148,6 +157,54 @@ func TestSchedule_AcceptsASendTimeInsideTheWindow(t *testing.T) {
 	}
 	if n := h.count("SELECT count(*) FROM deliveries WHERE campaign_id = $1::uuid AND next_attempt_at = $2", c.ID, now); n != 3 {
 		t.Fatalf("%d deliveries due at the approval, want 3", n)
+	}
+}
+
+// insertApprovalAtSQL writes an approval of a content-ready campaign directly, past the
+// API, to reach the database's own guard.
+const insertApprovalAtSQL = `INSERT INTO approvals (campaign_id, content, content_hash, rule, rule_hash, channels,
+	preview_sms, preview_email, frozen_sms, frozen_email, approved_at, send_at)
+SELECT id, content, content_hash, audience_rule, repeat('0', 64), ARRAY['sms'], 2, NULL, 2, NULL, $2, $3
+FROM campaigns WHERE id = $1::uuid`
+
+// Covers: B-1
+// The database refuses a send time outside the window, the guard behind the API's
+// check, and counts the 7 days as 168 hours whatever the session's zone: across a clock
+// change a calendar week is 167 hours, which would refuse a time the API took (the
+// slice-reviewer's m3).
+func TestSchedule_DatabaseRefusesASendTimeOutsideTheWindow(t *testing.T) {
+	h := newHarness(t, options{}, llmtest.Answer(sampleRule), llmtest.Answer(validCopy))
+	c := h.contentReady()
+	// A day before New York's clocks go forward, read in that zone.
+	approvedAt := time.Date(2027, 3, 13, 12, 0, 0, 0, time.UTC)
+	insert := func(sendAt time.Time) error {
+		tx, err := h.pool.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(t.Context()) }()
+		if _, err := tx.Exec(t.Context(), "SET LOCAL TIME ZONE 'America/New_York'"); err != nil {
+			t.Fatal(err)
+		}
+		_, err = tx.Exec(t.Context(), insertApprovalAtSQL, c.ID, approvedAt, sendAt)
+		return err
+	}
+	for _, tc := range []struct {
+		after time.Duration
+		ok    bool
+	}{
+		{4 * time.Minute, false},
+		{5 * time.Minute, true},
+		{168 * time.Hour, true},
+		{168*time.Hour + time.Minute, false},
+	} {
+		err := insert(approvedAt.Add(tc.after))
+		if tc.ok && err != nil {
+			t.Errorf("%s after the approval: refused (%v), want taken", tc.after, err)
+		}
+		if !tc.ok && (err == nil || !strings.Contains(err.Error(), "approvals_send_at_window")) {
+			t.Errorf("%s after the approval: %v, want the window's check to refuse it", tc.after, err)
+		}
 	}
 }
 

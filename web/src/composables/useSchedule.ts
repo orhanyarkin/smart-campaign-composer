@@ -4,8 +4,8 @@
 // goes to the server as typed, and the server reads it in that zone.
 
 /** The window of a send time, as the server checks it (approve.go). */
-export const MIN_LEAD_MS = 5 * 60 * 1000
-export const MAX_LEAD_MS = 7 * 24 * 60 * 60 * 1000
+const MIN_LEAD_MS = 5 * 60 * 1000
+const MAX_LEAD_MS = 7 * 24 * 60 * 60 * 1000
 
 /** The minute of a wall time, as `<input type="datetime-local">` holds it. */
 export type WallTime = string

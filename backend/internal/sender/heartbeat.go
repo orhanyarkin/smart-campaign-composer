@@ -13,10 +13,13 @@ const HeartbeatEvery = 5 * time.Second
 const heartbeatSQL = `INSERT INTO worker_heartbeat (id, beat_at) VALUES (true, $1)
 ON CONFLICT (id) DO UPDATE SET beat_at = EXCLUDED.beat_at`
 
-// queueDepthSQL counts the deliveries that are due and wait to be sent, per channel, for
-// the scc_queue_depth series (FR-OBS-02). A send scheduled for later is not a backlog,
-// so its deliveries count only once their time has come (B-1, D-29).
-const queueDepthSQL = `SELECT channel, count(*) FROM deliveries WHERE status = 'queued' AND next_attempt_at <= $1 GROUP BY channel`
+// queueDepthSQL counts the deliveries that wait to be sent, per channel, for the
+// scc_queue_depth series (FR-OBS-02), retries waiting out their backoff included. A send
+// scheduled for later is not a backlog, so its deliveries count only once its time has
+// come: the claim's own guard on the approval's send time (B-1, D-29; the
+// slice-reviewer's M2).
+const queueDepthSQL = `SELECT d.channel, count(*) FROM deliveries d JOIN approvals a ON a.campaign_id = d.campaign_id
+WHERE d.status = 'queued' AND (a.send_at IS NULL OR a.send_at <= $1) GROUP BY d.channel`
 
 // heartbeat writes the heartbeat right away, then every Heartbeat while the send loop
 // runs, so the dashboard can tell a worker that stopped from a send that waits (D-26).

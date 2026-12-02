@@ -5,17 +5,11 @@ import { useId } from 'vue'
 // a view switch, so it does not look like UiSegmented, which only changes what is shown
 // (the ux-reviewer's U8, B-1). Native inputs in their labels inside a fieldset named by
 // `legend`, so the keyboard moves between them with the arrow keys and a screen reader
-// reads the question (NFR-A11Y-01). The mark takes the accent colour, the browser's own
-// drawing, like UiCheckbox's box. The legend is hidden when a section title above
-// already asks the question.
-const {
-  legend,
-  options,
-  hideLegend = false,
-} = defineProps<{
+// reads the question (NFR-A11Y-01). The legend is for screen readers only: the section
+// title above it asks the question on screen. The marks are drawn with the tokens (N6).
+const { legend, options } = defineProps<{
   legend: string
   options: readonly { value: T; label: string }[]
-  hideLegend?: boolean
 }>()
 
 const model = defineModel<T>({ required: true })
@@ -24,7 +18,7 @@ const name = useId()
 
 <template>
   <fieldset class="ui-radio-group">
-    <legend :class="hideLegend ? 'visually-hidden' : 't-label'">{{ legend }}</legend>
+    <legend class="visually-hidden">{{ legend }}</legend>
     <label v-for="o in options" :key="o.value" class="ui-radio">
       <input v-model="model" class="ui-radio-input" type="radio" :name="name" :value="o.value" />
       <span class="ui-radio-label">{{ o.label }}</span>

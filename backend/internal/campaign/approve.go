@@ -395,11 +395,21 @@ func (s *Approvals) at(t time.Time) string { return t.In(s.Zone).Format(time.RFC
 // MinSendLead and at most MaxSendLead later, both ends included.
 func (s *Approvals) window(sendAt, now time.Time) *SendAtError {
 	earliest, latest := now.Add(MinSendLead), now.Add(MaxSendLead)
+	// The bounds the answer names are times the marketer can type, to the minute: the
+	// earliest rounded up, so a refused minute is never named as the earliest, and the
+	// latest down (the slice-reviewer's m1).
+	shown := earliest.Truncate(time.Minute)
+	if shown.Before(earliest) {
+		shown = shown.Add(time.Minute)
+	}
+	bounds := func(code string) *SendAtError {
+		return &SendAtError{Code: code, Earliest: s.at(shown), Latest: s.at(latest.Truncate(time.Minute))}
+	}
 	switch {
 	case sendAt.Before(earliest):
-		return &SendAtError{Code: codeSendAtTooSoon, Earliest: s.at(earliest), Latest: s.at(latest)}
+		return bounds(codeSendAtTooSoon)
 	case sendAt.After(latest):
-		return &SendAtError{Code: codeSendAtTooLate, Earliest: s.at(earliest), Latest: s.at(latest)}
+		return bounds(codeSendAtTooLate)
 	}
 	return nil
 }

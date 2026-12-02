@@ -244,16 +244,112 @@ func TestSchedule_UserMatchingAfterApprovalIsNotAddedAtSendTime(t *testing.T) {
 	}
 }
 
+// waitForALockWait waits until a session of the test's database waits on a lock: the
+// call another goroutine started is blocked where the test meant it to be.
+func (r *rig) waitForALockWait() {
+	r.t.Helper()
+	r.waitFor("a session to wait on a lock", 10*time.Second, func() bool {
+		return r.count("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") > 0
+	})
+}
+
+// cancelIn runs a cancel of campaign id on its own goroutine and returns its result.
+func cancelIn(approvals *campaign.Approvals, id string) <-chan error {
+	done := make(chan error, 1)
+	go func() {
+		_, err := approvals.Cancel(context.Background(), id)
+		done <- err
+	}()
+	return done
+}
+
+func (r *rig) result(done <-chan error) error {
+	r.t.Helper()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(10 * time.Second):
+		r.t.Fatal("the cancel did not return")
+		return nil
+	}
+}
+
 // Covers: B-1
 // A cancel at the moment the worker takes the first message: the two lock the same rows
 // in the same order, so either the cancel wins and nothing is claimed, or the claim
 // wins and the cancel is refused with every delivery left to send. Never a mix, and
-// never a queued delivery under a cancelled campaign.
+// never a queued delivery under a cancelled campaign. Both orders are forced first, by
+// a transaction of the test that holds what one side would take first; with the
+// cancel's lock order reversed, both fail every time (the slice-reviewer's M1). Then
+// thirty free races.
 func TestSchedule_CancelRacingTheFirstClaimCancelsAllOrSendsAll(t *testing.T) {
 	clk := &clock.Shifted{}
 	r := newRig(t, rigOptions{clock: clk})
 	approvals := &campaign.Approvals{DB: r.pool, Clock: clk, Settings: sendtest.Settings, Zone: time.UTC}
 	sendtest.Users(t, r.pool, 1, 20, "Ayşe")
+	ctx := context.Background()
+	var conflict *campaign.ConflictError
+
+	// The claim locks first: it holds the first delivery when the cancel starts, then
+	// writes what the claim writes, the delivery and the campaign, and commits. The
+	// cancel waits for it, sees the send started, and cancels nothing.
+	first, _ := sendtest.ApproveAt(t, r.pool, clk, sendtest.Copy, clk.Now().Add(time.Hour), "sms")
+	clk.Shift(time.Hour + time.Minute)
+	claim, err := r.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var held int64
+	if err := claim.QueryRow(ctx, "SELECT id FROM deliveries WHERE campaign_id = $1::uuid ORDER BY id LIMIT 1 FOR UPDATE", first).Scan(&held); err != nil {
+		t.Fatal(err)
+	}
+	done := cancelIn(approvals, first)
+	r.waitForALockWait()
+	if _, err := claim.Exec(ctx, "UPDATE deliveries SET status = 'sending', lease_token = gen_random_uuid(), lease_until = $2 WHERE id = $1",
+		held, clk.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := claim.Exec(ctx, "UPDATE campaigns SET status = 'sending' WHERE id = $1::uuid", first); err != nil {
+		t.Fatalf("the claim's campaign write: %v", err)
+	}
+	if err := claim.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.result(done); !errors.As(err, &conflict) || conflict.Code != "send_started" {
+		t.Fatalf("the claim locked first, and the cancel answered %v; want send_started", err)
+	}
+	if n := r.count("SELECT count(*) FROM deliveries WHERE campaign_id = $1::uuid AND status = 'cancelled'", first); n != 0 {
+		t.Fatalf("the claim locked first, and %d deliveries were cancelled", n)
+	}
+	r.exec("UPDATE deliveries SET status = 'failed', lease_token = NULL, lease_until = NULL WHERE campaign_id = $1::uuid", first)
+
+	// The cancel locks first: with the campaign held by the test, the cancel takes every
+	// delivery and waits for the campaign. The real claim then takes none of them; once
+	// the campaign is free the cancel cancels them all.
+	second, _ := sendtest.ApproveAt(t, r.pool, clk, sendtest.Copy, clk.Now().Add(time.Hour), "sms")
+	clk.Shift(time.Hour + time.Minute)
+	hold, err := r.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hold.Exec(ctx, "SELECT id FROM campaigns WHERE id = $1::uuid FOR UPDATE", second); err != nil {
+		t.Fatal(err)
+	}
+	done = cancelIn(approvals, second)
+	r.waitForALockWait()
+	if jobs, err := r.q.Claim(ctx, "sms", 50); err != nil || len(jobs) != 0 {
+		t.Fatalf("the cancel locked first, and the claim took %d deliveries (%v)", len(jobs), err)
+	}
+	if err := hold.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.result(done); err != nil {
+		t.Fatalf("the cancel locked first, and answered %v", err)
+	}
+	if n := r.count("SELECT count(*) FROM deliveries WHERE campaign_id = $1::uuid AND status <> 'cancelled'", second); n != 0 {
+		t.Fatalf("the cancel locked first, and %d deliveries are not cancelled", n)
+	}
+
 	outcomes := map[string]int{}
 	for range 30 {
 		id, _ := sendtest.ApproveAt(t, r.pool, clk, sendtest.Copy, clk.Now().Add(time.Hour), "sms")
@@ -311,15 +407,55 @@ func TestSchedule_CancelRacingTheFirstClaimCancelsAllOrSendsAll(t *testing.T) {
 }
 
 // Covers: B-1
+// A cancel that starts while a transaction holding the campaign writes a delivery the
+// cancel's first lock could not see yet, as an approval still committing does: once it
+// commits, the cancel cancels that delivery too and answers cancelled, not
+// send_started (the slice-reviewer's m2).
+func TestSchedule_CancelWaitingForAnApprovalToCommitCancelsItsDeliveries(t *testing.T) {
+	clk := &clock.Shifted{}
+	r := newRig(t, rigOptions{clock: clk})
+	approvals := &campaign.Approvals{DB: r.pool, Clock: clk, Settings: sendtest.Settings, Zone: time.UTC}
+	id, at := r.scheduled(3, "sms")
+	sendtest.Users(t, r.pool, 4, 4, "Yeni")
+	ctx := context.Background()
+	approval, err := r.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = approval.Rollback(ctx) }()
+	if _, err := approval.Exec(ctx, "SELECT id FROM campaigns WHERE id = $1::uuid FOR UPDATE", id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := approval.Exec(ctx, `INSERT INTO deliveries (campaign_id, user_id, channel, idempotency_key, next_attempt_at, created_at)
+VALUES ($1::uuid, 4, 'sms', $2, $3, $4)`, id, key(id, 4, "sms"), at, clk.Now()); err != nil {
+		t.Fatal(err)
+	}
+	done := cancelIn(approvals, id)
+	r.waitForALockWait()
+	if err := approval.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.result(done); err != nil {
+		t.Fatalf("the cancel answered %v; want cancelled", err)
+	}
+	if n := r.count("SELECT count(*) FROM deliveries WHERE campaign_id = $1::uuid AND status <> 'cancelled'", id); n != 0 {
+		t.Fatalf("%d of 4 deliveries are not cancelled", n)
+	}
+}
+
+// Covers: B-1
 // scc_queue_depth counts what is due: a send scheduled for later is not a backlog until
-// its time comes.
+// its time comes, but a retry waiting out its backoff is (the slice-reviewer's M2).
 func TestSchedule_QueueDepthCountsOnlyDueDeliveries(t *testing.T) {
 	clk := &clock.Shifted{}
 	r := newRig(t, rigOptions{clock: clk})
 	_, at := r.scheduled(3, "sms")
 	sendtest.Users(t, r.pool, 4, 5, "Can")
-	// A campaign approved for now, over all five users.
-	sendtest.Approve(t, r.pool, clk, sendtest.Copy, "sms")
+	// A campaign approved for now, over all five users, two of them waiting to be tried
+	// again in a minute.
+	now, _ := sendtest.Approve(t, r.pool, clk, sendtest.Copy, "sms")
+	r.exec(`UPDATE deliveries SET attempts = 1, next_attempt_at = $2
+WHERE id IN (SELECT id FROM deliveries WHERE campaign_id = $1::uuid ORDER BY id LIMIT 2)`, now, clk.Now().Add(time.Minute))
 	reg := prometheus.NewRegistry()
 	s := r.sender()
 	s.Metrics = sender.NewMetrics(reg)
