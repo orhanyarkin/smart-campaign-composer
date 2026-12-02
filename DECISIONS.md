@@ -18,8 +18,7 @@ D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`). Slice 8
 the code tour before it (`ai-sessions/09b-code-tour`). D-27 and D-28 come from the
 developer tools after slice 8 (`ai-sessions/10b-dev-tools`), which also changed D-11,
 D-12 and D-15. D-29 comes from bonus B-1 (`ai-sessions/11-bonus-schedule`), which also
-changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`), which also
-changed D-15.
+changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -1287,8 +1286,7 @@ changed D-15.
   - `make trivy` (and the CI job that runs it, `image-scan` since D-17) scans every
     image compose runs outside the test profile: backend, web and db, and since D-28
     the devtools image of the opt-in `devtools` profile. HIGH and CRITICAL fail. The
-    test profile's toolchain images, and since D-30 the `demo` profile's recorder of
-    the README demo, are not shipped and are not scanned.
+    test profile's toolchain images are not shipped and are not scanned.
   - Trivy runs from `aquasec/trivy:0.76.2`, pinned by digest in
     `tools/trivy/Dockerfile`, on images saved as tar files and mounted read-only. It
     never gets the Docker socket, which would give it control of the host's Docker.
@@ -2258,74 +2256,33 @@ changed D-15.
 - **Spec:** B-1, FR-APR-03, FR-APR-04, FR-SND-04, FR-OBS-01, FR-OBS-02, A-18; D-01,
   D-06, D-07, D-26.
 
-## D-30 README demo: a Playwright recording of the real app, made into a GIF by hand
-- **Status:** accepted, 2026-12-02. After the copy and developer docs work
-  (`ai-sessions/11c-demo-gif`). The user asked for a short demo GIF at the top of the
-  README: the app's real screen, not a made-up promotional video, recorded with the
-  Playwright the repo already has, from the running stack on the real Claude API.
-  It should show the brief, the audience, the copy streaming in, the approval and the
-  live dashboard, in 30 to 60 seconds, sped up if needed. The file should be small
-  enough to open on GitHub, and a make target should make it again, outside CI. The
-  user approved the plan and chose the dark theme, the cursor and the 5 MB budget.
-- **Context:**
-  - Playwright 1.65 has `page.screencast`: it hands over each frame of the page as a
-    JPEG with the time it was drawn, and `showActions` draws a cursor that moves to each
-    click (read from the installed types, then tried on the stack; `docs/SOURCES.md`).
-    Its frames at JPEG quality 90 keep the text sharp.
-  - Neither the Playwright image nor the toolbox has ffmpeg or gifsicle on its path.
-    The ffmpeg that Playwright carries for its videos has no GIF encoder: it writes
-    VP9 in WebM and PNG images only (checked in the image).
-  - A video file in the repo does not play on a GitHub README. GitHub plays a video in
-    Markdown only if it was uploaded to GitHub, which a make target cannot redo
-    (assumption, from GitHub's behaviour, not checked in its documentation).
-  - No GitHub document found gives a size limit for a README image. Answers on forums
-    put the image proxy's limit near 10 MB (not verified, `docs/SOURCES.md`).
-  - On 2026-12-02 the real API answered fast: the audience in 2.3 s and the copy in
-    8.8 s. With the send's 7.5 s and the reading pauses, the whole flow took 45.5 s.
+## D-30 README demo: a Playwright recording of the real app, kept as a GIF only
+- **Status:** accepted, 2026-12-02 (`ai-sessions/11c-demo-gif`). The user asked for a
+  short demo GIF at the top of the README: the app's real screen, not a made-up
+  promotional video, recorded with Playwright from the running stack on the real
+  Claude API. After seeing it, the user chose to keep only the GIF and its caption:
+  the repository is the product, and the code that made the GIF stays in the session.
 - **Options considered:**
-  - How the screen is captured:
-    1. Playwright's screencast frames with their times, and its own cursor, from a
-       script that drives the real flow. **(chosen)**
-    2. Playwright's video recording (`recordVideo`), a WebM file. One more lossy step
-       before the GIF, and no per-frame times to shorten a wait by.
-    3. HyperFrames (HeyGen), which renders HTML compositions to MP4
-       (`docs/SOURCES.md`). It makes an authored video, the opposite of recording the
-       app, and its MP4 would not play on the README.
-    4. A person recording the screen by hand. It cannot be made again by a command.
-  - The format: a GIF **(chosen)**, an MP4 or WebM (does not play from the repo), or an
-    animated WebP (not tried here).
-  - How many: one GIF at the top **(chosen)**, or one per step. One per step would
-    weigh several times as much for the same frames. The four screenshots further down
-    stay, since CI compares them.
-- **Decision:**
-  - `web/demo/record.ts` drives the CASE sample brief through the running stack from
-    the brief to the completed send, in the dark theme, at 1280×800, and writes the
-    frames and the time each step was reached to `.demo/` (git ignores it). Nothing is
-    stubbed or replayed: unlike the screenshot test, the times, the short-link code
-    and the dashboard are the stack's own, and the send is real, to the mock provider.
-  - `web/demo/encode.ts` makes the GIF: each frame lasts as long as it was on screen,
-    at 12 frames a second, 960 px wide, one palette of 128 colors, only the changed
-    rectangle of each frame, then `gifsicle -O3`. A wait for Claude
-    or for the send is sped up only when it runs over its limit (2.5 s for the
-    audience, 9 s for the copy and for the send). It prints each part's speed, and it
-    refuses a GIF outside 30 to 60 s or over 5 MB, keeping the one already there.
-  - `make demo` builds the `demo` image (the Playwright image with ffmpeg and gifsicle,
-    in its own compose profile), prints the stack's LLM, records and makes the GIF.
-    `make demo-gif` makes it again from the last recording, with no LLM call. Neither
-    is in CI, in `make verify` or in a README `sh` block, and a shell test keeps it so.
+  1. Playwright drives the real flow on the running stack, and its screencast hands
+     over each frame of the page with the time it was drawn; ffmpeg and gifsicle make
+     the GIF. **(chosen)**
+  2. HyperFrames (HeyGen), which renders HTML compositions to video
+     (`docs/SOURCES.md`). It makes an authored video, the opposite of a recording of
+     the app.
+  3. A screen recorded by hand. It is the same screen, but with no record of how it
+     was driven.
+- **Decision:** `docs/media/demo.gif`, recorded on 2026-12-02: the sample brief from
+  the brief to the completed send, dark theme, 45.5 s, 1.9 MB, 960×600, nothing sped
+  up. The recorder and the encoder are not in the repository.
 - **Why:**
-  - It is the app itself, recorded the way the e2e tests drive it, so it cannot show a
-    screen the app does not have.
-  - Recording and encoding apart: the GIF can be tuned without spending on the API
-    again.
-  - The README says what the cursor is, which LLM ran, and whether anything was sped
-    up.
+  - The GIF cannot show a screen the app does not have. Playwright drives it the way
+    the e2e tests drive the app, with the version the repo already pins.
+  - Nothing is stubbed: the audience, the copy, the dashboard and the send are the
+    stack's own, unlike the README screenshots, whose times and dashboard are fixed
+    (A-33).
 - **Cost:**
-  - Each take on the real API costs a few cents and leaves a real campaign, and its
-    sends to the mock provider, in the local database.
-  - The copy differs on each take, so a new take changes the GIF, and every GIF
-    committed stays in the history (about 2 MB each).
-  - One more image to build (about a minute the first time), used only by hand and
-    not scanned by Trivy, since it never runs with the app (D-15).
-  - The demo shows the dark theme and the screenshots the light one (A-33).
-- **Spec:** NFR-OPS-09, NFR-OPS-04, NFR-SEC-07, A-33; D-15.
+  - No command makes the GIF again. A new one means repeating the session's steps,
+    and on the real API a take costs a few cents.
+  - Every GIF committed stays in the history, about 2 MB each.
+  - The demo shows the dark theme and the screenshots the light one.
+- **Spec:** NFR-OPS-09, A-33.

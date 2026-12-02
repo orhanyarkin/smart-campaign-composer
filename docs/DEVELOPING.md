@@ -70,9 +70,6 @@ against the API document).
 - `src/styles/tokens.css` holds every design value. `.claude/skills/ui-taste/` holds the
   visual and writing rules every screen change follows.
 - `e2e/`: the Playwright tests and the README screenshots.
-- `demo/`: not a test. `record.ts` drives the sample brief through the running stack
-  and keeps the frames, and `encode.ts` makes the README's GIF from them (`make demo`,
-  `make demo-gif`, D-30). Neither runs in CI.
 
 ### A campaign through the files
 1. **Brief.** `CampaignView` creates the campaign (`POST /api/campaigns`).

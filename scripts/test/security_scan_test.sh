@@ -5,23 +5,21 @@ makefile="$REPO_ROOT/Makefile"
 compose_file="$REPO_ROOT/compose.yaml"
 ignore_file="$REPO_ROOT/.trivyignore.yaml"
 
-# runtime_images prints the image of every compose service outside the test profile and
-# the demo profile, whose recorder of the README demo is run by hand and never with the
-# app (D-30).
+# runtime_images prints the image of every compose service outside the test profile.
 # A service may take its image from an anchor (`x-backend: &backend` ... `<<: *backend`).
 runtime_images() {
   awk '
-    function flush() { if (svc != "" && !tooling) print svc "\t" image }
+    function flush() { if (svc != "" && !test_profile) print svc "\t" image }
     # Top-level anchors and the image each one sets.
     /^x-[A-Za-z0-9_-]+: &[A-Za-z0-9_-]+/ { anchor = $2; sub(/^&/, "", anchor); next }
     anchor != "" && /^  image:/ { anchor_image[anchor] = $2; next }
     /^[^ #]/ { anchor = "" }
     /^services:/ { in_services = 1; next }
     in_services && /^[^ #]/ { flush(); in_services = 0; svc = "" }
-    in_services && /^  [A-Za-z0-9_-]+:/ { flush(); svc = $1; sub(/:$/, "", svc); image = ""; tooling = 0; next }
+    in_services && /^  [A-Za-z0-9_-]+:/ { flush(); svc = $1; sub(/:$/, "", svc); image = ""; test_profile = 0; next }
     in_services && /^    <<: \*/ { ref = $2; sub(/^\*/, "", ref); if (image == "" && ref in anchor_image) image = anchor_image[ref] }
     in_services && /^    image:/ { image = $2 }
-    in_services && /^    profiles:.*(test|demo)/ { tooling = 1 }
+    in_services && /^    profiles:.*test/ { test_profile = 1 }
     END { if (in_services) flush() }
   ' "${1:-$compose_file}"
 }

@@ -252,22 +252,6 @@ services:
     # Chromium needs more shared memory than Docker's 64 MB default.
     shm_size: 1gb
 
-  # The README demo (NFR-OPS-09, D-30): `make demo` records the running stack into .demo/
-  # and makes docs/media/demo.gif from it, `make demo-gif` makes the GIF again from the
-  # last recording. Its own profile keeps it out of `up`, the tests and CI.
-  demo:
-    profiles: [demo]
-    image: scc-demo:local
-    build:
-      context: web
-      target: demo
-    environment:
-      DEMO_BASE_URL: http://web:8080
-    volumes:
-      - ./.demo:/raw
-      - ./docs/media:/out
-    shm_size: 1gb
-
   # The image scanner: `make trivy` mounts the saved image tar files next to it.
   trivy:
     profiles: [test]

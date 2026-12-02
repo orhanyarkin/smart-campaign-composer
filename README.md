@@ -7,12 +7,12 @@ runs in Docker.
 
 ![The app on the real Claude API: the sample brief typed in, the audience drawn and counted, the SMS and the email streaming in and checked, the approval, and the live dashboard of the send](docs/media/demo.gif)
 
-The app itself, recorded from the running stack with the real Claude API, in the dark
-theme. Playwright types the sample brief and clicks through the steps, and draws the
-cursor. The audience, the copy and the dashboard are the stack's own answers, and the
-send is real, to the mock provider. A wait for Claude or for the send is sped up only
-when it runs long. In this take none was, so it plays in real time
-([how it is made](#screens)).
+The app itself, recorded with Playwright from the running stack on the real Claude
+API, in the dark theme and in real time, with nothing sped up. Playwright typed the
+sample brief, clicked through the steps and drew the cursor. The audience, the copy
+and the dashboard are the stack's own answers, and the send is real, to the mock
+provider. How it was recorded is in the session that made it,
+[`ai-sessions/11c-demo-gif`](ai-sessions/11c-demo-gif.txt) (D-30).
 
 > **Status:** the core is done: slices 0-8 (slice 6 was merged into slice 5). A brief
 > becomes a validated audience rule, counted per channel on 5,000 seeded users, and
@@ -172,20 +172,12 @@ The database password is a labelled default for local development only, which th
 refuses in production (D-12, [security](docs/SECURITY.md)).
 
 ### Screens
-The demo at the top is `docs/media/demo.gif`, and `make demo` records it again: the
-sample brief from the brief to the completed send, on the running stack and with the
-LLM that stack runs, which it prints (NFR-OPS-09, D-30). On the real Claude API a take
-costs a few cents, and each take leaves a real campaign and its sends to the mock
-provider in the database. It keeps the frames in `.demo/`, so `make demo-gif` can make
-the GIF again with no LLM call. The GIF must last 30 to 60 seconds and stay under 5 MB.
-Neither command runs in CI.
-
-The images below are the sample brief in the light theme, from the e2e test against
-the running stack. CI compares them on every run and fails when one is stale;
-`make e2e` elsewhere drives the screens without comparing them, since fonts can render
-a few pixels apart on another architecture, such as an Apple Silicon Mac.
-`make screenshots` rewrites them on a linux/amd64 machine, like CI's. The times and
-the short-link code are fixed for the images (A-33).
+The sample brief in the light theme, from the e2e test against the running stack. CI
+compares them on every run and fails when one is stale; `make e2e` elsewhere drives
+the screens without comparing them, since fonts can render a few pixels apart on
+another architecture, such as an Apple Silicon Mac. `make screenshots` rewrites them
+on a linux/amd64 machine, like CI's. The times and the short-link code are fixed for
+the images (A-33).
 
 ![The audience step: the rule in plain Turkish and the count per channel](web/e2e/screenshots/01-kitle.png)
 
@@ -222,7 +214,6 @@ Every target runs in containers. `make help` lists them all.
 | `make smoke` | A fresh `docker compose up`, `make status`, the developer tools started and `make devtools-check`, `make e2e` (the browser tests and the API happy path), then down |
 | `make devtools-check` | Against the running developer tools (below): Swagger UI and its document, the api through its proxy, Postgres through `db-proxy` |
 | `make screenshots` | Against the running stack, on linux/amd64: rewrites the README images in `web/e2e/screenshots/` (A-33) |
-| `make demo`, `make demo-gif` | Against the running stack, with its LLM: records the README demo and makes `docs/media/demo.gif`. `make demo-gif` makes the GIF again from the last recording, with no LLM call. Not in CI ([screens](#screens)) |
 | `make security` | gitleaks (tree and history), govulncheck, `npm audit --audit-level=high`, and `make trivy` |
 | `make trivy` | Trivy over every image compose runs (backend, web, db, devtools); HIGH and CRITICAL fail |
 | `make test-go`, `make test-web`, `make test-shell` | One part of `make test`. `PKG` (a Go package), `FILE` (a vitest or shell test file) and `TEST` (part of the test names) run less: `make test-go PKG=./internal/segment TEST=TestCompileRule`. `make e2e TEST=…` does the same for the browser tests ([one test](docs/DEVELOPING.md#run-one-test)) |

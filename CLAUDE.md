@@ -95,10 +95,6 @@ Everything runs in containers; `make help` lists the targets.
   the command and its estimate, and the user runs it; without `YES=1` it only prints
   the plan and the estimate. `make eval-report RUN=<file>` grades a recorded run again
   with no call.
-- `make demo` records the README demo GIF from the running stack, with its LLM (D-30).
-  On the real API a take costs a few cents, so it runs only when the user asks for a new
-  GIF. `make demo-gif` makes the GIF again from the last recording, with no call. Show
-  the user a new GIF before committing it. Neither runs in CI.
 - Go module changes run on the host (`cd backend && go get … && go mod tidy`), since
   the toolbox mounts the repo read-only.
 - After a session export: `scripts/scrub-sessions --fix`, then `--check`.
@@ -150,8 +146,7 @@ Everything runs in containers; `make help` lists the targets.
 - `web/`: Vite + Vue 3 + TypeScript. `src/views`, `src/api`, `src/styles` (`tokens.css`,
   the only place for design values, and `base.css`), `src/components/ui` (the shared
   components), `src/composables`, `public/theme-init.js`, `e2e/` (Playwright),
-  `demo/` (the README demo's recorder, not a test), `nginx.conf`, `eslint.config.js`.
-  Every UI change follows `.claude/skills/ui-taste/`.
+  `nginx.conf`, `eslint.config.js`. Every UI change follows `.claude/skills/ui-taste/`.
 - `scripts/`: `trace-check`, `readme-commands`, `scrub-sessions` and the allowlist;
   `scripts/test/` holds the shell tests and their runner.
 - `tools/Dockerfile`: the toolbox image for tests, lint and scripts;
@@ -163,8 +158,7 @@ Everything runs in containers; `make help` lists the targets.
 - `.trivyignore.yaml`: image-scan exceptions, each with a path, a reason and an expiry.
 - `compose.yaml`: the app services, plus the `test` profile (`tools`, `test-db`,
   `web-dev`, `e2e`, `trivy`), the `eval` profile (`eval`, which may write only
-  under `eval/`), the `devtools` profile (`api-docs`, `db-proxy`) and the `demo`
-  profile (`demo`, which writes `.demo/` and `docs/media/`).
+  under `eval/`) and the `devtools` profile (`api-docs`, `db-proxy`).
   `compose.ci.yaml`: CI only, the toolbox's Go cache mounts for the lint and test jobs
   (D-17).
 - `.github/workflows/ci.yml`: the jobs `lint`, `test`, `security`, `image-scan`,

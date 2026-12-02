@@ -8,11 +8,10 @@ COMPOSE ?= docker compose
 TOOLS := $(COMPOSE) --profile test run --rm tools
 GO := $(COMPOSE) --profile test run --rm -w /src/backend tools
 WEB := $(COMPOSE) --profile test run --rm web-dev
-# Every image compose runs outside the test and demo profiles, the devtools profile's
-# included.
+# Every image compose runs outside the test profile, the devtools profile's included.
 SCAN_IMAGES := scc-backend:local scc-web:local scc-db:local scc-devtools:local
 
-.PHONY: help tools-image web-image test test-go test-web test-shell lint lint-go lint-web lint-shell typecheck trace security gitleaks npm-audit govulncheck trivy test-down status e2e devtools-check screenshots demo demo-gif smoke verify eval eval-report
+.PHONY: help tools-image web-image test test-go test-web test-shell lint lint-go lint-web lint-shell typecheck trace security gitleaks npm-audit govulncheck trivy test-down status e2e devtools-check screenshots smoke verify eval eval-report
 
 verify: lint typecheck test trace smoke ## Run before saying a task is done: what CI checks but the security scans and the README run
 
@@ -130,26 +129,6 @@ screenshots: ## Rewrite the README screenshots against the running stack (on lin
 	$(COMPOSE) --profile test run --rm --user "$$(id -u):$$(id -g)" -e HOME=/tmp \
 	  -e UPDATE_SCREENSHOTS=1 -v "$(CURDIR)/web/e2e/screenshots:/app/e2e/screenshots" \
 	  e2e npx playwright test screenshots.spec.ts --update-snapshots=all --output /tmp/test-results
-
-# The README demo (NFR-OPS-09, D-30): `make demo` records the sample brief on the
-# running stack, from the brief to the completed send, into .demo/ (git ignores it), then
-# makes docs/media/demo.gif from it. It uses the LLM the stack runs and prints which. On
-# the real Claude API a take costs a few cents, and each take leaves a real campaign and
-# its sends to the mock provider in the database. `make demo-gif` makes the GIF again from
-# the last recording, with no LLM call. Neither is in CI or in verify. They run as the
-# host user, so the files they write are the user's.
-DEMO := $(COMPOSE) --profile demo run --rm --user "$$(id -u):$$(id -g)" -e HOME=/tmp demo
-
-demo: ## Record the README demo GIF on the running stack, with its LLM (not in CI)
-	$(COMPOSE) --profile demo build --quiet demo
-	mkdir -p .demo docs/media
-	$(DEMO) node demo/record.ts
-	$(DEMO) node demo/encode.ts
-
-demo-gif: ## Make the README demo GIF again from the last recording, with no LLM call
-	$(COMPOSE) --profile demo build --quiet demo
-	mkdir -p docs/media
-	$(DEMO) node demo/encode.ts
 
 # The eval (EVAL-01) calls the real Claude API, so it spends money: it needs the key in
 # the environment compose reads and YES=1, and without YES it only prints the plan and
