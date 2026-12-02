@@ -72,6 +72,29 @@ and the sessions after it moved up by one, so slice 7 is `09-dashboard` and slic
 | `10b-dev-tools` | The API document and the developer tools, after slice 8 |
 | `11-bonus-schedule` | Bonus B-1, the scheduled send |
 
+## The advisor
+Besides the agents in `.claude/agents/`, the sessions ran with Claude Code's advisor: a
+second model that the working agent consults, which sees the whole conversation and
+answers with advice. The agent called it before it committed to an approach and before
+it called a piece of work done. It was Fable 5.2 throughout, set in the user's own
+Claude Code settings, not in this repository, so a clone does not get it. Each call
+shows in the exports as "Advising using Fable 5.2", and its answer as "Advisor has
+reviewed the conversation": 46 calls in 19 of the 20 sessions. `07-approval`'s export
+shows none. Most of it was rendered from the raw transcript by a script (below).
+
+Its advice reaches the agent alone, and the export's next lines show what the agent
+did with it. Three examples:
+- `03-skeleton.txt:5821`: right after an advisor review, the agent saw that its proof
+  of gosec's SQL rules had used `database/sql`, while the project uses pgx. That led to
+  the SQL guard test and to the slice-reviewer ([LOOKING-BACK](../docs/LOOKING-BACK.md)).
+- `05-content.txt:6074`: before a push, it named failures `make verify` would hit once
+  Docker was back, and the agent fixed them first.
+- `05c-marketer-ux.txt:9440`: it found old wording that SPEC still held across a line
+  break, a status line that changed height, and a weak test.
+
+The independent reviews are the slice-reviewer's and the ux-reviewer's, each in a
+fresh context, with their findings posted on the pull requests.
+
 ## 07-approval: rendered from the raw transcript
 
 Claude Code compacted this session automatically while it sat idle near its end, and

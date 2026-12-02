@@ -372,6 +372,11 @@ for, and how it is checked (NFR-OPS-05).
 Removed before delivery (TOOL-04): the plugin `frontend-design`, planned for the UI
 foundation in slice 1, which no session ever loaded.
 
+Not in `.claude/`, so not in the table: Claude Code's advisor, a second model
+(Fable 5.2) that the working agent consulted before it committed to an approach and
+before it called work done, 46 times in 19 of the 20 sessions. It is set in the user's
+own settings, so a clone does not get it ([the sessions' note](ai-sessions/README.md#the-advisor)).
+
 The hooks run on the contributor's machine, so they need host tools that the app itself
 does not (NFR-OPS-03): bash, jq, Go (for gofmt) and `npm ci` in `web/` (for prettier).
 
