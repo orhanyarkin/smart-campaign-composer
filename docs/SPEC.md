@@ -2078,8 +2078,9 @@ attempts.**
 - Accept:
   - One Playwright test drives brief -> audience -> stream -> approve -> completed
     dashboard, with the mock LLM and the mock provider's default failure profile.
-  - Screenshots are compared in CI (A-33) and are the README images. CI fails when
-    they are stale, and `make screenshots` rewrites them.
+  - Screenshots are compared in CI (A-33) and are the README screenshots. CI fails
+    when they are stale, and `make screenshots` rewrites them. The demo GIF above them
+    is not one of them (NFR-OPS-09).
 - Tests: e2e `marketer runs sample brief to completed dashboard`, e2e
   `marketer's screens match the README images`
 - Proof: `Makefile#screenshots:`
@@ -2173,20 +2174,24 @@ with Git for Windows checked the shell scripts out with CRLF, which breaks `make
 - Accept:
   - Every text file is checked out with LF line endings whatever the clone's
     `core.autocrlf` says (`.gitattributes`: `* text=auto eol=lf`), and is stored with LF.
-    PNG and woff2 files are binary and never converted. A clone made with
+    PNG, GIF and woff2 files are binary and never converted. A clone made with
     `core.autocrlf=true` has no CR in a script, a Markdown or an SQL file, and its
     scripts run.
   - No two paths, of files or of folders, differ only in case, no path holds a character
     or a name Windows refuses, there is no symlink, no path is over 150 characters, and
     every file that starts with `#!` is executable. Each scan first runs on a sample of
     what it must refuse.
-  - The Makefile needs nothing newer than GNU make 3.81 (the version macOS has carried,
-    assumption), except `.SHELLFLAGS`, which 3.81 ignores. A recipe of several commands
-    therefore stops on a failure by itself (`&&`, `|| exit 1`, an explicit exit). This
-    is read from the Makefile, not run on 3.81.
+  - The Makefile needs nothing newer than GNU make 3.81 (the version macOS carries),
+    except `.SHELLFLAGS`, which 3.81 ignores. A recipe of several commands therefore
+    stops on a failure by itself (`&&`, `|| exit 1`, an explicit exit). On a MacBook
+    with Apple Silicon and make 3.81, `docker compose up`, `make status`, `make e2e`
+    (9 of 9), `make test` and `make help` passed (the user, 2026-12-02). The other
+    targets are read from the Makefile, not run on 3.81.
   - Every base image has a linux/arm64 build as well as linux/amd64, so Apple Silicon
     runs them natively. The three pinned by digest (Swagger UI, Trivy, distroless) are
-    multi-platform indexes. Checked against the registries on 2026-12-02, not by a test.
+    multi-platform indexes. Checked against the registries on 2026-12-02, not by a
+    test. The run above on Apple Silicon used them all but the Trivy and Swagger UI
+    images, which only `make trivy` and the devtools profile build.
   - The scripts that run on the host (`scripts/readme-commands`,
     `scripts/scrub-sessions`, the hooks) use no bash 4 feature, so the bash 3.2 of
     macOS runs them (read, not tested). On Windows the commands run in WSL 2.
@@ -2198,6 +2203,24 @@ with Git for Windows checked the shell scripts out with CRLF, which breaks `make
   `test_makefile_needs_no_make_newer_than_macos_ships`
 - Code: `.gitattributes`, `.editorconfig` (editors that read it write LF too),
   `scripts/test/portability_test.sh`, `README.md` (Setup)
+
+**NFR-OPS-09 The README opens with a demo recorded from the real app (D-30).**
+Added after 11b at the user's request (`ai-sessions/11c-demo-gif`).
+- Accept:
+  - The README's first image is `docs/media/demo.gif`: the sample campaign from the
+    brief to the completed send, recorded with Playwright from the running stack on
+    the real Claude API, in the dark theme. Nothing in it is stubbed or replayed.
+  - It plays in 30 to 60 seconds and is small enough to open on the README: 45.5 s and
+    1.9 MB, nothing sped up.
+  - The code that recorded it is not in the repository's tree (the user's decision).
+    It is in the history: commit 249b183
+    (https://github.com/orhanyarkin/smart-campaign-composer/commit/249b183) adds the
+    recorder and the encoder, and commit 1ef2ce1
+    (https://github.com/orhanyarkin/smart-campaign-composer/commit/1ef2ce1) takes
+    them out. The README's caption links both commits, and the session that made it,
+    whose export shows only the first lines of each file written.
+- Proof: `README.md#docs/media/demo.gif`, `docs/media/demo.gif#GIF89a`
+- Code: `docs/media/demo.gif`, `README.md`
 
 ### 7.6 Accessibility (NFR-A11Y)
 **NFR-A11Y-01 Keyboard, focus, live regions, contrast and motion.**
@@ -2993,8 +3016,9 @@ the generated copy (2026-12-01).
 - **A-32 Spec location:** the spec lives at `docs/SPEC.md`.
 - **A-33 Screenshots:**
   - Playwright `toHaveScreenshot` runs in the pinned Playwright image.
-  - Screenshots use the light theme only (`colorScheme: 'light'`), so the README images
-    show a single theme.
+  - Screenshots use the light theme only (`colorScheme: 'light'`), so the README
+    screenshots show a single theme. The demo GIF at the top of the README is in the
+    dark theme, by the user's choice, and outside this rule (D-30, NFR-OPS-09).
   - The steps before the send come from the live stack, the same on every run with the
     demo LLM and the seed, apart from two things in the API's answers: the times (when
     the audience was counted, when the campaign was approved) and the campaign's

@@ -5,9 +5,10 @@ letter after the number marks a session between the numbered ones. `03b`, `04b`,
 and `06b` continue the slice of the session before them. The others are work of their
 own: `05c-marketer-ux` and `07b-marketing-copy` are pull requests between slices,
 `09b` is a read-only code tour (below), `10b-dev-tools` the API document and the
-developer tools after slice 8 (D-27, D-28), and `11b-copy-and-docs` the copy and docs
-work after B-1. Every file is scrubbed with `scripts/scrub-sessions --fix`, then
-`--check`, before it is committed (DEL-06).
+developer tools after slice 8 (D-27, D-28), `11b-copy-and-docs` the copy and docs
+work after B-1, and `11c-demo-gif` the README's demo GIF (D-30). Every file is
+scrubbed with `scripts/scrub-sessions --fix`, then `--check`, before it is committed
+(DEL-06).
 
 ## A note from the author
 
@@ -74,6 +75,7 @@ and the sessions after it moved up by one, so slice 7 is `09-dashboard` and slic
 | `10b-dev-tools` | The API document and the developer tools, after slice 8 |
 | `11-bonus-schedule` | Bonus B-1, the scheduled send |
 | `11b-copy-and-docs` | After B-1: UI copy without semicolons (FR-UI-03), the developer guide, the same clone on every OS (NFR-OPS-08), the docs checked against the code |
+| `11c-demo-gif` | After 11b: the README demo GIF (D-30, NFR-OPS-09), and the macOS run in NFR-OPS-08 |
 
 ## The advisor
 Besides the agents in `.claude/agents/`, the sessions ran with Claude Code's advisor: a

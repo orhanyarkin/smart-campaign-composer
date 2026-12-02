@@ -31,6 +31,9 @@ link and the date it was checked where it is made. In one list:
   "SMS encoding")
 - The `security-guidance` plugin's behaviour: its own README, version 2.0.21 (read
   2026-12-01)
+- HyperFrames, considered for the README demo (D-30):
+  https://github.com/heygen-com/hyperframes and
+  https://developers.heygen.com/hyperframes-overview (checked 2026-12-02)
 
 SPEC §13 holds the research behind the spec, each with its source and checked date:
 the Claude API (effort, structured outputs, streaming, prompt caching, prices), SMS

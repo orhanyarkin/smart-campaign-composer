@@ -18,7 +18,7 @@ D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`). Slice 8
 the code tour before it (`ai-sessions/09b-code-tour`). D-27 and D-28 come from the
 developer tools after slice 8 (`ai-sessions/10b-dev-tools`), which also changed D-11,
 D-12 and D-15. D-29 comes from bonus B-1 (`ai-sessions/11-bonus-schedule`), which also
-changed D-07.
+changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -28,9 +28,9 @@ changed D-07.
   marked *(reconstructed)* is the obvious alternative to the recorded answer, not a
   quote. An option marked *(not raised)* was not discussed in the interview.
 - Facts about the outside world (API behaviour, prices, regulation, providers) are not
-  repeated here. They are cited in `docs/SPEC.md` §13, checked 2026-11-28. The one
-  exception is D-11: its library versions and maintenance facts name their sources in
-  the entry.
+  repeated here. They are cited in `docs/SPEC.md` §13, checked 2026-11-28. The two
+  exceptions are D-11 and D-30: their library versions, tools and maintenance facts
+  name their sources in the entry.
 
 | ID | Decision | Status |
 |---|---|---|
@@ -63,6 +63,7 @@ changed D-07.
 | D-27 | API document: OpenAPI 3.1 written by hand, held to the code by tests | accepted |
 | D-28 | Developer tools: Swagger UI and a database port, opt-in, on 127.0.0.1 only | accepted |
 | D-29 | Scheduled send: the time lives in the queue, the audience freezes at approval | accepted |
+| D-30 | README demo: a Playwright recording of the real app, kept as a GIF only | accepted |
 
 ---
 
@@ -2255,3 +2256,45 @@ changed D-07.
     answers name.
 - **Spec:** B-1, FR-APR-03, FR-APR-04, FR-SND-04, FR-OBS-01, FR-OBS-02, A-18; D-01,
   D-06, D-07, D-26.
+
+## D-30 README demo: a Playwright recording of the real app, kept as a GIF only
+- **Status:** accepted, 2026-12-02 (`ai-sessions/11c-demo-gif`).
+- **Context:**
+  - The user asked for a short demo GIF at the top of the README: the app's real
+    screen, not a made-up promotional video, recorded with Playwright from the
+    running stack on the real Claude API, 30 to 60 seconds, small enough to open on
+    GitHub. The user chose the dark theme, a visible cursor and a 5 MB budget.
+  - Playwright 1.65 hands over each frame of a page with the time it was drawn
+    (`page.screencast`) and can draw a cursor that moves to each click
+    (`showActions`): https://playwright.dev/docs/videos, checked 2026-12-02, then
+    confirmed in the types of the installed 1.65.1.
+  - After seeing the GIF, the user chose to keep only the GIF and its caption in the
+    repository, which is the product, and then to keep the code that made it in the
+    history: commit 249b183 adds the recorder and the encoder as they were built, and
+    1ef2ce1 takes them out again.
+- **Options considered:**
+  1. Playwright drives the real flow on the running stack, its screencast frames are
+     kept with their times, and ffmpeg and gifsicle make the GIF. **(chosen by the
+     user)**
+  2. HyperFrames (HeyGen), which renders HTML compositions to video
+     (https://github.com/heygen-com/hyperframes, checked 2026-12-02). It makes an
+     authored video, the opposite of a recording of the app.
+  3. A screen recorded by hand. It is the same screen, but with no record of how it
+     was driven.
+- **Decision:** `docs/media/demo.gif`, recorded on 2026-12-02: the sample campaign
+  from the brief to the completed send, in the dark theme the user chose, 45.5 s,
+  1.9 MB, 960×600, nothing sped up. The recorder and the encoder are not in the
+  repository's tree, only in its history (249b183).
+- **Why:**
+  - The GIF cannot show a screen the app does not have. Playwright drives it the way
+    the e2e tests drive the app, with the version the repo already pins.
+  - Nothing is stubbed: the audience, the copy, the dashboard and the send are the
+    stack's own, unlike the README screenshots, whose times and dashboard are fixed
+    (A-33).
+- **Cost:**
+  - No command makes the GIF again. A new one means taking the recorder out of
+    249b183 and running it, and on the real API a take costs about 5 to 10 cents
+    (estimate, from the token sizes and prices in `eval/prices.json`).
+  - Every GIF committed stays in the history, about 2 MB each.
+  - The demo shows the dark theme and the screenshots the light one.
+- **Spec:** NFR-OPS-09, NFR-OPS-04, A-33.

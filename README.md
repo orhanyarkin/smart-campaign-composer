@@ -5,7 +5,19 @@ rule and SMS/email copy, a human approves it, and the messages go through a queu
 mock provider while a dashboard shows live status. Vue frontend, Go backend; everything
 runs in Docker.
 
-![The messages step: the SMS and the email as the longest name gets them, checked](web/e2e/screenshots/02-mesajlar.png)
+![The app on the real Claude API: the sample brief typed in, the audience drawn and counted, the SMS and the email streaming in and checked, the approval, and the live dashboard of the send](docs/media/demo.gif)
+
+The app itself, recorded with Playwright from the running stack on the real Claude
+API, in the dark theme and in real time, with nothing sped up. Playwright typed the
+sample brief, clicked through the steps and drew the cursor. The audience, the copy
+and the dashboard are the stack's own answers, and the send is real, to the mock
+provider. The whole code that recorded it is in commit
+[249b183](https://github.com/orhanyarkin/smart-campaign-composer/commit/249b183),
+and the next commit,
+[1ef2ce1](https://github.com/orhanyarkin/smart-campaign-composer/commit/1ef2ce1),
+takes it out of the tree again. The session that made it,
+[`ai-sessions/11c-demo-gif`](ai-sessions/11c-demo-gif.txt), shows how, but only the
+first lines of each file it wrote (D-30).
 
 > **Status:** the core is done: slices 0-8 (slice 6 was merged into slice 5). A brief
 > becomes a validated audience rule, counted per channel on 5,000 seeded users, and
@@ -74,7 +86,7 @@ requirement IDs):
 | A seed of a few thousand users | 5,000 deterministic users with names, contacts, cities, consents and shopping events |
 | A mock provider with errors, latency and 429 | Random 5xx, slow and dropped answers, its own rate limit with 429, and dedupe by key |
 | `docker compose up`, `make test` | One command each, with no `.env`; CI runs this README's commands on a fresh checkout |
-| `README.md`, `DECISIONS.md`, `ai-sessions/` | This page; 29 decisions with their options and costs; every session, scrubbed |
+| `README.md`, `DECISIONS.md`, `ai-sessions/` | This page; 30 decisions with their options and costs; every session, scrubbed |
 | Scope note: say what is not done | [Not done](#not-done) |
 | Bonus: CI pipeline | Done: six GitHub Actions jobs on every pull request |
 | Bonus: scheduled send | Done: on approval the marketer picks "Hemen" or a date and time in Türkiye time, 5 minutes to 7 days ahead; the audience freezes at approval and consent is checked again at send; the time lives in the queue, so a restarted worker still sends on time; the dashboard shows when it starts, says when it is late, and cancels it until the first message is taken (D-29) |
@@ -95,11 +107,13 @@ the repo: `scripts/readme-commands` needs bash and jq, and `scripts/scrub-sessio
 needs bash and perl. Contributors and CI use them; running the app does not.
 
 The repository is meant to run the same on Linux, macOS and Windows (NFR-OPS-08). It
-was built and is tested on Linux, under WSL 2 and in CI; on the other two, what is
-written below was checked by reading, not run:
-- **macOS:** the Makefile uses nothing newer than GNU make 3.81 (read from it, not run
-  on 3.81). Apple Silicon should run every image natively, since each base image is
-  also built for linux/arm64 (the registries, checked 2026-12-02).
+was built and is tested on Linux, under WSL 2 on Windows and in CI, and the user has
+run it on macOS:
+- **macOS:** on a MacBook with Apple Silicon and GNU make 3.81, `docker compose up`,
+  `make status`, `make e2e` (9 of 9), `make test` and `make help` passed (the user,
+  2026-12-02). Each base image is also built for linux/arm64 (the registries, checked
+  2026-12-02), so the images run natively. The other targets were not run there: that
+  they use nothing newer than make 3.81 is read from the Makefile.
 - **Windows:** run the commands in WSL 2, with Docker Desktop's WSL integration on. A
   clone made with Git for Windows works too: `.gitattributes` keeps every text file
   LF, whatever `core.autocrlf` says (a test clones the way Git for Windows does). A
