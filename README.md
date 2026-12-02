@@ -379,8 +379,10 @@ does not (NFR-OPS-03): bash, jq, Go (for gofmt) and `npm ci` in `web/` (for pret
 At delivery the user had Claude give a tour of the code and answered its questions
 (`ai-sessions/09b-code-tour.txt`). It found no correctness bug; three of its findings
 are fixed in slice 8 and four are known limitations. [The long form](docs/LOOKING-BACK.md)
-holds what held up, what is more than it needs to be, and the full list of where the
-agent was wrong, each with the session line that shows it. The most striking:
+holds what held up, what is more than it needs to be, the three components that would be
+split next (`SendDashboard.vue`, `ContentEditor.vue`, `ApprovalPanel.vue`), and the full
+list of where the agent was wrong, each with the session line that shows it. The most
+striking:
 - **A changed discount got through.** The number check let `%  35` pass against a
   brief's %30, the content error D-04 calls the most dangerous; the slice-reviewer
   found it (`05b-content.txt:3544`).
