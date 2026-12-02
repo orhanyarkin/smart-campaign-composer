@@ -1,9 +1,11 @@
 # Session exports
 
 One Claude Code session per slice step, exported with `/export` as `NN-<name>.txt`. A
-letter after the number (`03b`, `05c`) continues the session before it; `09b` is the
-one exception, a read-only code tour (below). Every file is scrubbed with
-`scripts/scrub-sessions --fix`, then `--check`, before it is committed (DEL-06).
+letter after the number (`03b`, `05c`) continues the session before it, with two
+exceptions: `09b` is a read-only code tour (below), and `10b-dev-tools` is work of its
+own after slice 8, the API document and the developer tools (D-27, D-28). Every file is
+scrubbed with `scripts/scrub-sessions --fix`, then `--check`, before it is committed
+(DEL-06).
 
 ## A note from the author
 
