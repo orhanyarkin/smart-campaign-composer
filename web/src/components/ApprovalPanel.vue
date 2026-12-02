@@ -215,7 +215,7 @@ const capital = (s: string) => `${s.charAt(0).toLocaleUpperCase('tr')}${s.slice(
 
 const sendAtHint = computed(
   () =>
-    `${capital(zoneName(zone.value))} ile, şu andan en az 5 dakika, en çok 7 gün sonrası seçilebilir.`,
+    `${capital(zoneName(zone.value))} ile, şu andan en az 5\u00a0dakika, en çok 7\u00a0gün sonrası seçilebilir.`,
 )
 
 /** The approval counted again: its counts replace the ones on screen, which stay beside. */

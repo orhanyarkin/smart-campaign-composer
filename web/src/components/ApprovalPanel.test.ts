@@ -433,7 +433,7 @@ it('ApprovalPanel sends the chosen date and time as typed, in Türkiye time', as
     expect(field.attributes('min')).toBe('2026-11-30T14:10')
     expect(field.attributes('max')).toBe('2026-12-07T14:05')
     expect(wrapper.text()).toContain(
-      'Türkiye saati ile, şu andan en az 5 dakika, en çok 7 gün sonrası seçilebilir.',
+      'Türkiye saati ile, şu andan en az 5\u00a0dakika, en çok 7\u00a0gün sonrası seçilebilir.',
     )
     expect(wrapper.text()).not.toContain('Europe/Istanbul')
 

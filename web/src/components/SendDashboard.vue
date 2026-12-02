@@ -418,14 +418,18 @@ const startedMeanwhile = shallowRef(false)
 /** The cancel can be offered: the send waits to start, and the server did not say otherwise. */
 const cancellable = computed(() => waitsToStart.value && !startedMeanwhile.value)
 const keepButton = useTemplateRef<InstanceType<typeof UiButton>>('keep')
+const cancelActions = useTemplateRef<HTMLElement>('cancelActions')
 
-/** Opens the question, and takes the focus to its safe answer, in view on a phone too. */
+/**
+ * Opens the question, and takes the focus to its safe answer, in view on a phone too:
+ * the answers stop short of the screen's bottom edge, where a browser's toolbar can
+ * cover them (their scroll margin, the ux-reviewer's R3).
+ */
 async function askCancel() {
   confirming.value = true
   await nextTick()
-  const el = keepButton.value?.$el as HTMLElement | undefined
-  el?.scrollIntoView?.({ block: 'nearest' })
-  el?.focus()
+  cancelActions.value?.scrollIntoView?.({ block: 'nearest' })
+  ;(keepButton.value?.$el as HTMLElement | undefined)?.focus({ preventScroll: true })
 }
 
 async function doCancel() {
@@ -799,12 +803,11 @@ onBeforeUnmount(() => clearTimeout(announceTimer))
         <template v-if="confirming">
           <UiBanner tone="warning" title="Gönderim iptal edilsin mi?">
             <p>
-              İptal geri alınamaz. Hiçbir mesaj gönderilmez ve bu kampanya yeniden onaylanamaz.
-              Göndermek isterseniz yeni bir kampanya başlatıp brief'i yeniden yazmanız ve mesajları
-              yeniden üretmeniz gerekir.
+              İptal geri alınamaz. Hiçbir mesaj gönderilmez, göndermek isterseniz yeni bir kampanya
+              başlatmanız gerekir.
             </p>
           </UiBanner>
-          <div class="send-board-cancel-actions">
+          <div ref="cancelActions" class="send-board-cancel-actions">
             <UiButton variant="primary" :disabled="cancelling" @click="doCancel">{{
               cancelling ? 'İptal ediliyor…' : 'Gönderimi iptal et'
             }}</UiButton>
@@ -879,6 +882,8 @@ onBeforeUnmount(() => clearTimeout(announceTimer))
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
+  /* Room below the answers when they scroll into view (R3). */
+  scroll-margin-bottom: var(--space-6);
 }
 
 /* A count and its word, and "e-posta", stay on one line (U12). */

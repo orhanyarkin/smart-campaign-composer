@@ -905,7 +905,7 @@ it('SendDashboard cancels a scheduled send only after a confirmation', async () 
   const question = wrapper.get('.ui-banner')
   expect(question.text()).toContain('Gönderim iptal edilsin mi?')
   expect(question.text()).toContain(
-    "İptal geri alınamaz. Hiçbir mesaj gönderilmez ve bu kampanya yeniden onaylanamaz. Göndermek isterseniz yeni bir kampanya başlatıp brief'i yeniden yazmanız ve mesajları yeniden üretmeniz gerekir.",
+    'İptal geri alınamaz. Hiçbir mesaj gönderilmez, göndermek isterseniz yeni bir kampanya başlatmanız gerekir.',
   )
   await button(wrapper, 'Vazgeç').trigger('click')
   expect(wrapper.find('.ui-banner').exists()).toBe(false)
