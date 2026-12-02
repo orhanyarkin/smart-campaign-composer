@@ -1,0 +1,10 @@
+# Editors that read this file write LF on every platform, so a file saved on Windows
+# runs in the containers as it is (NFR-OPS-08; .gitattributes does the same for git).
+# Only the line ending, the charset and the final newline: gofmt and Prettier
+# (web/.prettierrc.json) own the rest of the formatting.
+root = true
+
+[*]
+end_of_line = lf
+charset = utf-8
+insert_final_newline = true

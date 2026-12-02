@@ -2159,6 +2159,37 @@ Added after S8 at the user's request (`ai-sessions/10b-dev-tools`).
   `Makefile` (`devtools-check`, `smoke`, `trivy`), `.github/dependabot.yml`,
   `scripts/test/compose_test.sh`
 
+**NFR-OPS-08 A clone works the same on Linux, macOS and Windows.**
+Added after B-1 at the user's request (`ai-sessions/12-copy-and-docs`): a clone made
+with Git for Windows checked the shell scripts out with CRLF, which breaks `make test`.
+- Accept:
+  - Every text file is checked out with LF line endings whatever the clone's
+    `core.autocrlf` says (`.gitattributes`: `* text=auto eol=lf`), and is stored with LF.
+    PNG and woff2 files are binary and never converted. A clone made with
+    `core.autocrlf=true` has no CR in a script, a Markdown or an SQL file, and its
+    scripts run.
+  - No two paths differ only in case, no path holds a character or a name Windows
+    refuses, there is no symlink, no path is over 150 characters, and every file that
+    starts with `#!` is executable.
+  - The Makefile needs nothing newer than GNU make 3.81 (the version macOS has carried,
+    assumption), except `.SHELLFLAGS`, which 3.81 ignores. A recipe of several commands
+    therefore stops on a failure by itself (`&&`, `|| exit 1`, an explicit exit). This
+    is read from the Makefile, not run on 3.81.
+  - Every base image has a linux/arm64 build as well as linux/amd64, so Apple Silicon
+    runs them natively. The three pinned by digest (Swagger UI, Trivy, distroless) are
+    multi-platform indexes. Checked against the registries on 2026-12-02, not by a test.
+  - The scripts that run on the host (`scripts/readme-commands`,
+    `scripts/scrub-sessions`, the hooks) use no bash 4 feature, so the bash 3.2 of
+    macOS runs them (read, not tested). On Windows the commands run in WSL 2.
+  - Only the screenshot comparison depends on the platform, and it runs in CI only
+    (A-33).
+- Tests: `test_gitattributes_keeps_lf_in_a_windows_style_clone`,
+  `test_every_tracked_file_is_lf_text_or_binary`,
+  `test_paths_work_on_windows_macos_and_linux`,
+  `test_makefile_needs_no_make_newer_than_macos_ships`
+- Code: `.gitattributes`, `.editorconfig` (editors that read it write LF too),
+  `scripts/test/portability_test.sh`, `README.md` (Setup)
+
 ### 7.6 Accessibility (NFR-A11Y)
 **NFR-A11Y-01 Keyboard, focus, live regions, contrast and motion.**
 - Accept:
@@ -3350,7 +3381,7 @@ https://mevzuat.gov.tr/anasayfa/MevzuatFihristDetayIframe?MevzuatNo=20914&Mevzua
 | `.env` / `.env.example` | DEL-05, NFR-SEC-04 |
 | Seed of a few thousand users | FR-SEED-01 |
 | Mock provider with errors, latency, 429 | FR-MCK-01..05 |
-| `docker compose up`, `make test`, README, DECISIONS, ai-sessions | DEL-01..06 |
+| `docker compose up`, `make test`, README, DECISIONS, ai-sessions | DEL-01..06; the same clone on Linux, macOS and Windows: NFR-OPS-08 |
 | Scope note (unfinished items in README) | §2.3, DEL-03 |
 | Bonus CI | DEL-07 |
 | Bonus scheduled send | B-1 |

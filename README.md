@@ -92,6 +92,15 @@ Two repo scripts run on the host instead, because they drive Docker or rewrite f
 the repo: `scripts/readme-commands` needs bash and jq, and `scripts/scrub-sessions`
 needs bash and perl. Contributors and CI use them; running the app does not.
 
+Linux, macOS and Windows all work (NFR-OPS-08):
+- **macOS:** GNU make 3.81 or newer is enough. Apple Silicon runs every image
+  natively, since each base image is also built for linux/arm64 (the registries,
+  checked 2026-12-02).
+- **Windows:** run the commands in WSL 2, with Docker Desktop's WSL integration on. A
+  clone made with Git for Windows works too: `.gitattributes` keeps every text file
+  LF, whatever `core.autocrlf` says. A clone made before that file existed has CRLF
+  scripts, and `make test` fails on them. Clone it again.
+
 <!-- ci-skip: CI is already a checkout of the repo -->
 ```sh
 git clone https://github.com/orhanyarkin/smart-campaign-composer.git
