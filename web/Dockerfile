@@ -2,7 +2,7 @@
 
 # The build context is web/.
 
-FROM node:26.13.1-alpine AS deps
+FROM node:26.14.0-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
