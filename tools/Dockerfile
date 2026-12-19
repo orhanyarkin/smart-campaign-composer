@@ -4,7 +4,7 @@ FROM zricethezav/gitleaks:v8.30.1 AS gitleaks
 # golangci-lint v2.15.0, built with go1.27.0.
 FROM golangci/golangci-lint:v2.15.0 AS golangci
 
-FROM golang:1.27.4-trixie
+FROM golang:1.27.5-trixie
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends jq shellcheck \
