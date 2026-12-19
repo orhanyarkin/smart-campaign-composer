@@ -2,7 +2,7 @@
 # needs only Docker (with compose v2), make and git (NFR-OPS-03).
 FROM zricethezav/gitleaks:v8.30.1 AS gitleaks
 # golangci-lint v2.15.0, built with go1.27.0.
-FROM golangci/golangci-lint:v2.15.0 AS golangci
+FROM golangci/golangci-lint:v2.16.0 AS golangci
 
 FROM golang:1.27.4-trixie
 
