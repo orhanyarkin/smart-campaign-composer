@@ -670,6 +670,7 @@ attempts.**
   `TestGeneration_TransportErrorsDoNotConsumeRepairAttempts`,
   `TestGeneration_RejectedRequestEndsWithLLMRejectedAndIsNotRetried`,
   `TestGeneration_CutOffErrorBodyCountsByItsStatus`,
+  `TestGeneration_RetriesTimeoutConflictAndDroppedConnection`,
   `TestGeneration_CountsFailedAttemptsByReason`,
   `TestGeneration_LogsSchemaViolationAsAnomalyWithoutContent`,
   `TestAudienceAPI_ReturnsAttemptsUsed` (the attempt rows hold the raw output)
@@ -744,7 +745,7 @@ attempts.**
       `llm_unavailable`, `llm_rejected`, `sms_budget_too_small`, a broken connection, a
       cancel, and `superseded` (the page loads the current state).
     - A stream from the LLM that breaks after it started is not retried: the SDK
-      retries a request only until its response starts (SDK v2.23.0,
+      retries a request only until its response starts (SDK v2.25.0,
       `internal/requestconfig`), and the docs say the SDK ends the stream with an error
       on an `error` event (the streaming page, "Error events",
       https://platform.claude.com/docs/en/build-with-claude/streaming, checked
@@ -1470,7 +1471,7 @@ attempts.**
   - The adapter uses the official Go SDK (`anthropic-sdk-go/v2`, D-11). Its retry count
     and request timeout are always set from config, never left at the SDK defaults:
     `LLM_MAX_RETRIES` (default 2, 0-5), and the request timeout is the call's FR-LLM-03
-    deadline. In SDK v2.23.0 the request timeout bounds one HTTP request, and a request
+    deadline. In SDK v2.25.0 the request timeout bounds one HTTP request, and a request
     that times out is retried (its `internal/requestconfig`), so the adapter also puts
     the deadline on the call's context, which spans every retry. The SDK's own limit on
     a silent stream (5 minutes) is off, so that deadline is the only one (D-11).
@@ -1495,6 +1496,7 @@ attempts.**
   `TestMockLLM_DemoModeHandlesSampleBrief`, `TestMockLLM_DemoModeReadsItsVocabulary`,
   `TestMockLLM_DemoContentPassesEveryCheck`,
   `TestGeneration_CutOffErrorBodyCountsByItsStatus`,
+  `TestGeneration_RetriesTimeoutConflictAndDroppedConnection`,
   `TestAnthropicAdapter_ReadsTheAnswerFromTheLastTextBlock`,
   `TestAnthropicAdapter_StreamsAnswerTextAndRecordsUsage`
 - Code: `internal/config`, `internal/llm/anthropic`, `internal/llm/llmtest` (the

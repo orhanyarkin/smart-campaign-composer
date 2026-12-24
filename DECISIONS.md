@@ -1018,6 +1018,19 @@ call before seeing its numbers, and the thresholds were not changed after the re
       `TestGeneration_CutOffErrorBodyCountsByItsStatus` fixes it. The eval counts any
       answer with an error status as not billed (FR-LLM-01), so such a call now adds 0 to
       `EVAL_MAX_USD` instead of its ceiling.
+  - Update to v2.25.0 (2026-12-18), made 2026-12-24, after the comparison with the 5.6
+    models (D-09), whose runs were made on v2.23.0. Its source was compared with
+    v2.23.0:
+    - Retries, backoff, timeouts, the stream reader, the accumulator, the call's
+      parameters and answer, and the `anthropic-version` it sends are the same. The
+      error type is the same too; only new error-code constants were added.
+    - One change is in the client code: the SDK's default HTTP client now keeps HTTP/2 on
+      a bare transport. It does not reach us, since the adapter passes its own
+      `http.Client`.
+    - `TestGeneration_RetriesTimeoutConflictAndDroppedConnection` was added for retries
+      no test held: a 408, a 409 and a dropped connection. It passes on both versions.
+      The SDK's `x-should-retry` header and its own backoff times are still held by no
+      test. The update was not tried on the real Claude API.
   - Cost: the module's `go.mod` lists AWS, Google and OpenTelemetry dependencies for its
     Bedrock, Vertex and telemetry sub-packages. Only imported packages are compiled,
     but `go.sum` grows.

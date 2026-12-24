@@ -417,6 +417,94 @@ func TestGeneration_RejectedRequestEndsWithLLMRejectedAndIsNotRetried(t *testing
 }
 
 // Covers: FR-CNT-08, FR-LLM-01
+// The SDK also retries a 408, a 409 and a connection that drops before any answer (D-11),
+// inside one attempt. When the retries run out the stage ends with llm_unavailable: a 408
+// or a 409 is a 4xx, but not a rejected request.
+func TestGeneration_RetriesTimeoutConflictAndDroppedConnection(t *testing.T) {
+	const retries = 1
+	for _, tc := range []struct {
+		name   string
+		status int // 0: the server closes the connection without an answer
+	}{
+		{"408", http.StatusRequestTimeout},
+		{"409", http.StatusConflict},
+		{"dropped connection", 0},
+	} {
+		// server fails the first `failures` requests and hands the rest to a server that
+		// answers. It returns the retry counts the SDK put on the failed requests.
+		server := func(t *testing.T, failures int) (string, func() []string) {
+			t.Helper()
+			var mu sync.Mutex
+			var failed []string
+			healthy := newLLMServer(t, answer(`{"n":3}`))
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				fail := len(failed) < failures
+				if fail {
+					failed = append(failed, r.Header.Get("X-Stainless-Retry-Count"))
+				}
+				mu.Unlock()
+				switch {
+				case !fail:
+					healthy.Config.Handler.ServeHTTP(w, r)
+				case tc.status == 0:
+					// With no answer there is no Retry-After-Ms: the SDK waits about half a second.
+					if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+						_ = conn.Close()
+					}
+				default:
+					w.Header().Set("Retry-After-Ms", "1")
+					w.WriteHeader(tc.status)
+				}
+			}))
+			t.Cleanup(srv.Close)
+			return srv.URL, func() []string {
+				mu.Lock()
+				defer mu.Unlock()
+				return append([]string(nil), failed...)
+			}
+		}
+
+		t.Run(tc.name+", then an answer", func(t *testing.T) {
+			url, failed := server(t, 1)
+			h := newHTTPHarness(t, url, retries, time.Minute)
+			res, err := h.gen.Generate(t.Context(), newTask(llm.StageContent, (&rejectAll{}).validate))
+			if err != nil || string(res.Output) != `{"n":3}` {
+				t.Fatalf("output %q, error %v; want the answer of the retry", res.Output, err)
+			}
+			if len(res.Attempts) != 1 || len(failed()) != 1 {
+				t.Errorf("%d attempts and %d failed requests, want 1 and 1: a retry is not a repair attempt", len(res.Attempts), len(failed()))
+			}
+		})
+
+		for _, mode := range []string{"plain", "streamed"} {
+			t.Run(tc.name+" on every try, "+mode, func(t *testing.T) {
+				url, failed := server(t, 1000)
+				h := newHTTPHarness(t, url, retries, time.Minute)
+				task := newTask(llm.StageContent, (&rejectAll{}).validate)
+
+				var res llm.Result
+				var err error
+				if mode == "streamed" {
+					res, err = h.gen.GenerateStream(t.Context(), task, nil)
+				} else {
+					res, err = h.gen.Generate(t.Context(), task)
+				}
+				if got := llm.CodeOf(err); got != llm.CodeUnavailable {
+					t.Fatalf("error code = %q (%v), want %q", got, err, llm.CodeUnavailable)
+				}
+				if got := failed(); fmt.Sprint(got) != "[0 1]" {
+					t.Errorf("retry counts of the requests = %v, want [0 1]: the first request and %d retry", got, retries)
+				}
+				if len(res.Attempts) != 1 || res.Attempts[0].Reason != llm.ReasonUnavailable || res.Attempts[0].HTTPStatus != tc.status {
+					t.Errorf("attempts = %+v, want one with reason %s and status %d", res.Attempts, llm.ReasonUnavailable, tc.status)
+				}
+			})
+		}
+	}
+}
+
+// Covers: FR-CNT-08, FR-LLM-01
 // An error answer whose body is cut off by a dropped connection counts by its status
 // (the SDK since v2.21.0, D-11): a 400 ends the stage with llm_rejected after one
 // request, and a 503 is retried like any other. Before, both counted as a connection

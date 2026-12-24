@@ -16,7 +16,7 @@
 //   - No fallbacks field: server-side refusal fallback is off, because refusals are
 //     final (S-11, D-03).
 //
-// Retries and timeouts follow the SDK source at v2.23.0 (internal/requestconfig):
+// Retries and timeouts follow the SDK source at v2.25.0 (internal/requestconfig):
 //   - option.WithMaxRetries is the number of retries after the first request. The SDK
 //     retries 408, 409, 429, 5xx, connection errors and its own per-request timeout,
 //     unless the answer's x-should-retry header says otherwise. An error answer whose
@@ -119,7 +119,7 @@ func (c *Client) Complete(ctx context.Context, req llm.Request) (llm.Response, e
 // to onText as it arrives. Thinking comes first and is not passed on. Of an answer with
 // more than one text block, onText gets the first one that has text, since text already
 // shown cannot be taken back; the returned answer is the last block, as in Complete. The
-// request retries only until the response starts (SDK v2.23.0, internal/requestconfig); a
+// request retries only until the response starts (SDK v2.25.0, internal/requestconfig); a
 // stream that breaks after that, or an error event in it, ends the call with an error.
 func (c *Client) Stream(ctx context.Context, req llm.Request, onText func(string)) (llm.Response, error) {
 	if err := checkRequest(req); err != nil {
