@@ -31,11 +31,10 @@ https://hub.docker.com/_/postgres, checked 2026-11-28.)
 
 **Image scan exceptions.** An exception goes only into `.trivyignore.yaml`, limited to
 one path, with its reason and an `expired_at` date. When the date passes, the finding
-counts again and CI fails until someone looks again. Today the only exceptions are 26
-Go standard-library CVEs in the `gosu` binary of the upstream postgres image, which
-expire on 2027-02-26: none of the affected packages is linked into that binary (checked
-with `go tool nm`). Trivy gets the images as saved tar files and never the Docker
-socket.
+counts again and CI fails until someone looks again. Today there are none: the 26 that
+covered the `gosu` binary of the upstream postgres image went when the db image started
+to build `gosu` itself (D-15). The file stays, with an empty list, and the scan still
+reads it. Trivy gets the images as saved tar files and never the Docker socket.
 
 **Dependency updates** (NFR-SEC-08). Dependabot proposes weekly updates for the Go
 modules, the npm packages, the GitHub Actions and the base image of every Dockerfile
@@ -49,7 +48,8 @@ https://docs.github.com/en/code-security/dependabot/dependabot-alerts/configurin
 checked 2026-11-29); this file does not turn them on. They are on for this repository.
 
 **The db image is for local development only.** It is the upstream postgres image with
-its Alpine packages upgraded. A real deployment uses a managed Postgres service, so
+its Alpine packages upgraded and its `gosu` built again with the backend's Go, from the
+release's source, pinned by checksum. A real deployment uses a managed Postgres service, so
 neither its `gosu` nor the local password reaches production.
 
 **Links in the messages** (FR-CNT-15, FR-CNT-16, NFR-SEC-05). The SMS short link

@@ -500,7 +500,7 @@ Score pass or fail, with the fix for every fail. Do not ship with a fail.
 | Job | Use | Version, licence |
 |---|---|---|
 | Motion | CSS transitions and Vue `<Transition>` | built in |
-| Font | `@fontsource-variable/geist`, self-hosted | 5.3.0, OFL-1.1 |
+| Font | `@fontsource-variable/geist`, self-hosted | 5.3.1, OFL-1.1 |
 | Icons | lucide shapes copied into `icons.ts` | lucide-static 1.84.0, ISC |
 | Components | our own, no UI library (D-11) | |
 

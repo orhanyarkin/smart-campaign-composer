@@ -188,6 +188,12 @@ services:
     security_opt: ["no-new-privileges:true"]
     ports:
       - "127.0.0.1:8080:8080"
+    # The name the e2e browser uses. Chromium 161 (Playwright 1.66) preloads HSTS for the
+    # whole "web" top-level domain, so it opens http://web:8080 as https and fails;
+    # ".internal" is reserved for private use (sources in D-11).
+    networks:
+      default:
+        aliases: [web.internal]
     healthcheck:
       <<: *healthcheck
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
@@ -246,7 +252,7 @@ services:
       context: web
       target: e2e
     environment:
-      E2E_BASE_URL: http://web:8080
+      E2E_BASE_URL: http://web.internal:8080
       # CI sets CI=true: only then are the README images compared (A-33).
       CI: ${CI:-}
     # Chromium needs more shared memory than Docker's 64 MB default.

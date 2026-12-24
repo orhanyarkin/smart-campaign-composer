@@ -18,7 +18,8 @@ D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`). Slice 8
 the code tour before it (`ai-sessions/09b-code-tour`). D-27 and D-28 come from the
 developer tools after slice 8 (`ai-sessions/10b-dev-tools`), which also changed D-11,
 D-12 and D-15. D-29 comes from bonus B-1 (`ai-sessions/11-bonus-schedule`), which also
-changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
+changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`). The
+dependency updates of 2026-12-24 (branch `dependency-updates`) changed D-11 and D-15.
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -44,7 +45,7 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
 | D-08 | SMS budget and legal footer | accepted |
 | D-09 | Model selection | accepted |
 | D-10 | Tests run in containers, on real Postgres and mocks | accepted |
-| D-11 | Stack: few dependencies, versions checked 2026-11-28 | accepted |
+| D-11 | Stack: few dependencies, exact versions | accepted |
 | D-12 | Local database password: a labelled default, refused in production | accepted |
 | D-13 | SQL handed to pgx is a constant, with three named exceptions | accepted |
 | D-14 | An independent, read-only reviewer agent at the end of every slice | accepted |
@@ -793,8 +794,10 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
 - **Spec:** NFR-TST-01, NFR-TST-03, NFR-CON-01, NFR-OPS-03, FR-LLM-01, FR-MCK-01,
   FR-MCK-04, A-08, A-28, A-29, S-12.
 
-## D-11 Stack: few dependencies, versions checked 2026-11-28
-- **Status:** accepted, 2026-11-28. Planning session (`ai-sessions/02-plan`).
+## D-11 Stack: few dependencies, exact versions
+- **Status:** accepted, 2026-11-28. Planning session (`ai-sessions/02-plan`). The versions
+  of what was chosen are the ones in use, last updated 2026-12-24; the options and each
+  dated check keep the versions they were made on.
 - **Context:**
   - The spec left the libraries open, and the user prefers few dependencies.
   - Every candidate's latest release and maintenance were checked on 2026-11-28. The
@@ -871,6 +874,22 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
       at most 3 billed responses. Failed 429, 5xx and connection requests are assumed
       not to be billed (assumption).
     - The eval estimate prints this worst-case bound (D-09).
+  - Update to v2.23.0 (2026-12-16), made 2026-12-24. Its source was compared with
+    v2.15.0: the statuses it retries, the backoff, the stream reader and the
+    `anthropic-version` it sends are the same. v2.21.0 changed two things:
+    - It ends a stream that sends nothing for 5 minutes. `LLM_CONTENT_TIMEOUT` can be
+      up to 10 minutes, so this default could end an attempt that still has time left.
+      The adapter turns it off (`option.WithStreamIdleTimeout(0)`): the deadline on the
+      call's context already ends a silent stream, and stays the only limit, as before.
+    - An error answer whose body is cut off by a dropped connection counts by its
+      status. Before, it counted as a connection error whatever the status, so a 400
+      was sent again up to `LLM_MAX_RETRIES` times and ended with `llm_unavailable`.
+      Now it is sent once and ends with `llm_rejected`, as FR-CNT-08 asks of a 4xx; a
+      5xx is still retried. **The user accepted this change (2026-12-24)**: it cannot be
+      turned off, it saves requests, and the bound of 9 holds.
+      `TestGeneration_CutOffErrorBodyCountsByItsStatus` fixes it. The eval counts any
+      answer with an error status as not billed (FR-LLM-01), so such a call now adds 0 to
+      `EVAL_MAX_USD` instead of its ceiling.
   - Cost: the module's `go.mod` lists AWS, Google and OpenTelemetry dependencies for its
     Bedrock, Vertex and telemetry sub-packages. Only imported packages are compiled,
     but `go.sum` grows.
@@ -923,18 +942,18 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
     - pgx;
     - `anthropic-sdk-go/v2`;
     - `client_golang`;
-    - `golang.org/x/text` for Turkish casing (A-16): v0.44.0 (2026-11-09), added in
+    - `golang.org/x/text` for Turkish casing (A-16): v0.45.0 (2026-12-09), added in
       slice 2;
-    - `golang.org/x/net` for the public suffix list (A-15): v0.63.0 (2026-11-17), added
-      in slice 2, only its `publicsuffix` package. Versions and dates from
-      `go list -m golang.org/x/text@latest golang.org/x/net@latest`, checked 2026-11-29.
-    - `getkin/kin-openapi` v0.153.0, for tests only: it checks the api's answers
+    - `golang.org/x/net` for the public suffix list (A-15): v0.65.0 (2026-12-09), added
+      in slice 2, only its `publicsuffix` package. Versions and dates from `go list -m`,
+      checked 2026-12-24.
+    - `getkin/kin-openapi` v0.154.0, for tests only: it checks the api's answers
       against its OpenAPI document (D-27, added after slice 8). No binary links it.
   - Frontend routing: vue-router 4.6.5 (2026-11-13, the `v4-latest` tag, one
     dependency), not 5.5.3, which pulls 16 dependencies for file-based routing we do
     not use. Composables instead of Pinia.
-  - Frontend tooling: Vite 8.4.0, Vitest 5.1.2 with @vue/test-utils 2.6.0,
-    Playwright 1.65.1, ESLint 10.16.0 with eslint-plugin-vue 10.12.1, Prettier 3.10.1,
+  - Frontend tooling: Vite 8.4.2, Vitest 5.1.2 with @vue/test-utils 2.6.0,
+    Playwright 1.66.1, ESLint 10.16.0 with eslint-plugin-vue 10.13.0, Prettier 3.10.1,
     vue-tsc 3.3.14.
     - TypeScript 7.0.2 is the latest release. Slice 0 checks whether vue-tsc supports
       it; if not, it pins the newest TypeScript that vue-tsc does support.
@@ -952,8 +971,9 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
     - @vue/eslint-config-typescript 14.9.0, which brings typescript-eslint 8.74.0;
     - eslint-config-prettier 10.1.9, so ESLint leaves formatting to Prettier;
     - @vue/tsconfig 0.9.1 and @types/node 26.6.11.
-  - `npm audit --audit-level=high` is the gate (DEL-07). Since 2026-11-29 it reports
-    no finding at any level, through two overrides in `web/package.json`:
+  - `npm audit --audit-level=high` is the gate (DEL-07). `npm audit` reports no finding
+    at any level (2026-12-24). Two of the fixes, from 2026-11-29, are overrides in
+    `web/package.json`:
     - The findings: two moderate advisories, also raised as Dependabot alerts, in one
       dev-only chain, @vue/test-utils 2.6.0 -> js-beautify 2.0.3 -> glob 13.0.7 and
       editorconfig 3.0.2 -> minimatch 10.2.6:
@@ -972,7 +992,7 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
     - What: `"overrides": {"js-beautify": {"glob": "14.0.6", "editorconfig": "4.0.1"}}`,
       scoped to js-beautify and pinned exactly like the other dependencies. glob 14.0.6
       asks for minimatch ^11.0.5 and editorconfig 4.0.1 for ~11.0.5; both resolve to
-      11.0.9, the version ESLint already used.
+      the version ESLint uses.
     - Why it is safe, checked on 2026-11-29 in the installed packages: in js-beautify
       2.0.3 only `js/lib/cli.js` requires glob and editorconfig, and only the
       command-line scripts in `js/bin/` load it; its library entry (`js/index.js`) does
@@ -982,6 +1002,11 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
     - Cost and removal: these two versions are outside js-beautify's declared ranges.
       Remove the overrides when a js-beautify release asks for glob >= 14.0.2 and
       editorconfig >= 4, or when @vue/test-utils stops depending on it.
+  - Two later advisories, in dev-only packages, were fixed in the lockfile on 2026-12-24
+    without an override: cross-spawn 7.1.0 (high, GHSA-w3gc-668g-rf8f) to 7.1.2, and
+    minimatch 11.0.9 (low, GHSA-3924-r96c-gp9w) to 11.0.22. `npm audit fix` and
+    `npm update` left minimatch where it was, so its lockfile entry and those of its
+    dependencies were removed and resolved again.
   - Serving: nginx 1.30.8 (the stable line; nginx.org lists "Stable version"
     nginx-1.30.8 and "Mainline version" nginx-1.31.10, and its 1.30.0 changelog entry
     of 14 Apr 2026 reads "1.30.x stable branch": https://nginx.org/en/download.html and
@@ -991,10 +1016,11 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
     a strict Content-Security-Policy (`script-src 'self'`, `img-src 'self'`, no
     inline scripts). Slice 1 must therefore apply the theme before the first paint
     from an external script file, not an inline one (FR-UI-02).
-  - Font: Geist (`@fontsource-variable/geist` 5.3.0, OFL-1.1, self-hosted), the user's
+  - Font: Geist (`@fontsource-variable/geist` 5.3.1, OFL-1.1, self-hosted), the user's
     choice in slice 1 from screenshots of one screen with four candidates in both themes.
     Inter was left out on the user's word (too common). Checked with fontTools in the
-    woff2 files we ship (latin and latin-ext, 2026-11-29): every Turkish letter (ç ğ ı İ
+    woff2 files we ship (latin and latin-ext, 2026-11-29, in 5.3.0; the woff2 files of
+    5.3.1 are the same byte for byte, compared 2026-12-24): every Turkish letter (ç ğ ı İ
     ö ş ü â î û) is there, `tnum` makes the digits equal width, and its TRK `locl` keeps
     "fi" apart in Turkish. Its I and l are both plain bars, the cost of the choice. Also
     checked: Manrope and Onest passed; Atkinson Hyperlegible Next passed but slashes
@@ -1058,7 +1084,7 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
     - Cost: the content column is narrower than the page, and the brief column repeats
       a text the marketer already wrote.
   - Repo tooling (slice 0): one toolbox image, `tools/Dockerfile` on
-    `golang:1.27.4-trixie`, runs the tests, the linters and the repo scripts. It adds
+    `golang:1.27.5-trixie`, runs the tests, the linters and the repo scripts. It adds
     jq and shellcheck from the Debian packages. The shell tests use our own small runner
     (`scripts/test/run.sh`), not bats.
   - Secret scan: gitleaks v8.30.1 (2026-03-21, the latest release), its static binary
@@ -1071,9 +1097,9 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
   - CI actions: only `actions/checkout` v7.0.1, pinned to its commit SHA. Since D-17
     also `actions/cache` v6.1.0, pinned the same way, for the Go caches of `lint` and
     `test`.
-  - Go lint: golangci-lint v2.15.0 (2026-10-16), copied from its image into the
-    toolbox; that binary is built with go1.27.0. `backend/go.mod` says `go 1.27.0`,
-    the floor the code needs; a check in slice 0 showed that this golangci-lint also
+  - Go lint: golangci-lint v2.16.0 (2026-12-09), copied from its image into the
+    toolbox; that binary is built with go1.27.4. `backend/go.mod` says `go 1.27.0`,
+    the floor the code needs; a check in slice 0, on v2.15.0, showed that it also
     analyses a module that says `go 1.27.4`. `uniq-by-line` is off, so one finding
     never hides another on the same line.
   - **gosec does not see pgx (checked in slice 0).** G201 and G202 report SQL built by
@@ -1091,18 +1117,30 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
     18.7. The test server runs on tmpfs with fsync off. Each integration test gets its
     own empty database for now; the per-package template clone of A-28 comes with the
     first real schema in slice 1.
-  - Backend images: one image holds every binary, built on `golang:1.27.4-trixie`
+  - Backend images: one image holds every binary, built on `golang:1.27.5-trixie`
     and run on `gcr.io/distroless/static-debian13:nonroot` (pinned by digest): no
     shell, no package manager, a non-root user. Since there is no curl, each binary
     answers its own Docker healthcheck (`<binary> healthcheck`). Compose runs the
     backend containers read-only with every capability dropped, and publishes the
     ports to 127.0.0.1 only.
-  - Browser tests: `mcr.microsoft.com/playwright:v1.65.1-noble` with
-    `@playwright/test` 1.65.1, the versions matched so the bundled browsers fit. The
-    image ships Node 26.13.1, the same as the web build (`node --version` in both
-    images, checked 2026-11-29). It runs against the compose
+  - Browser tests: `mcr.microsoft.com/playwright:v1.66.1-noble` with
+    `@playwright/test` 1.66.1, the versions matched so the bundled browsers fit. The
+    image ships Node 26.15.1 and the web build runs on 26.14.0 (`node --version` in both
+    images, checked 2026-12-24), both inside the `^26.0.0` of `web/package.json`; the
+    Playwright image picks its own Node, so the two can differ. It runs against the compose
     stack on its network (`make e2e`), with `shm_size` raised for Chromium instead of
-    sharing the host's IPC namespace.
+    sharing the host's IPC namespace. The browser opens the UI at
+    `http://web.internal:8080`, an alias of the `web` service: the Chromium of 1.66.1
+    (161.0.8219.4) preloads HSTS for the whole `web` top-level domain and turns
+    `http://web:8080` into https before any request leaves it. Seen on 2026-12-24 by
+    opening the page with both browsers: this one answers itself with "307 HSTS", also for
+    `foo.web`, and the one of 1.65.1 (159.0.8154.6) opens the page. Chromium's preload
+    list has the entry `web` with `include_subdomains`
+    (https://chromium.googlesource.com/chromium/src/+/refs/heads/main/net/http/transport_security_state_static.json,
+    checked 2026-12-24). `.internal` has none, and ICANN reserved it for private use
+    (https://www.icann.org/en/system/files/correspondence/sinha-to-mohan-09dec24-en.pdf,
+    checked 2026-12-24). `http://localhost:8080`, the address people use, is not
+    affected.
   - Go vulnerabilities: govulncheck from golang.org/x/vuln v1.10.0 (2026-11-17), built
     into the toolbox.
 - **Spec:** A-02, A-03, FR-LLM-01, FR-LLM-03, NFR-REL-04, FR-SND-01, FR-UI-01,
@@ -1267,7 +1305,8 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
 
 ## D-15 Supply chain: image scans with expiring exceptions, and Dependabot
 - **Status:** accepted, 2026-11-28. Added before slice 0 closed, at the user's request
-  (`ai-sessions/03-skeleton`).
+  (`ai-sessions/03-skeleton`). Changed on 2026-12-24, the user's decision: gosu is built
+  in the db image instead of excepted from the scan.
 - **Context:**
   - CI checked secrets (gitleaks), Go code (govulncheck) and web dependencies
     (npm audit), but not the images it runs.
@@ -1282,25 +1321,44 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
     entrypoint.
   - Scan only the images we build, and leave postgres out. *(raised, not chosen)*
   - Scan postgres, and accept the gosu findings in an ignore file, each with a reason
-    and an expiry. **(chosen)**
+    and an expiry. **(chosen until 2026-12-24)**
+  - Build the same gosu version again, with the backend's Go, in `db/Dockerfile`, and
+    leave the entrypoint alone. **(chosen by the user, 2026-12-24)** Four new HIGH CVEs
+    in go1.24.6 would have made the list 30 long, and postgres:19.0-alpine, rebuilt
+    upstream on 2026-12-17, still had the same binary.
 - **Decision on image scanning (Trivy):**
   - `make trivy` (and the CI job that runs it, `image-scan` since D-17) scans every
     image compose runs outside the test profile: backend, web and db, and since D-28
     the devtools image of the opt-in `devtools` profile. HIGH and CRITICAL fail. The
     test profile's toolchain images are not shipped and are not scanned.
-  - Trivy runs from `aquasec/trivy:0.76.2`, pinned by digest in
+  - Trivy runs from `aquasec/trivy:0.77.0`, pinned by digest in
     `tools/trivy/Dockerfile`, on images saved as tar files and mounted read-only. It
     never gets the Docker socket, which would give it control of the host's Docker.
   - The web image and the new db image (`db/Dockerfile`) run `apk upgrade`. The
     upstream postgres entrypoint is left as it is.
   - `.trivyignore.yaml` holds the exceptions. Every entry is limited to a path and has
-    a statement and an `expired_at`. Today it holds the 26 gosu CVEs, each limited to
-    `usr/local/bin/gosu`, expiring 2027-02-26. Their reason, checked 2026-11-28: none
-    of the affected packages is linked into the binary (`go tool nm`), except `os`,
-    which has no `os.Root` symbol; gosu only switches to the postgres user and execs
-    postgres at container start.
-  - Checked in slice 0: with the same file and `expired_at` set to a past date, Trivy
-    reported all 26 again and exited 1.
+    a statement and an `expired_at`. It held 26 gosu CVEs, each limited to
+    `usr/local/bin/gosu`, until gosu was built here; since 2026-12-24 the list is empty.
+  - The empty list stays, as `vulnerabilities: []` with an example entry in a comment.
+    `make trivy` still passes the file to Trivy, and the shell test tries its rules on
+    an entry of its own, so the next exception needs an entry and nothing else.
+  - Checked in slice 0: with the 26 entries' `expired_at` set to a past date, Trivy
+    reported all of them again and exited 1. Checked again on 2026-12-24 with 0.77.0, on
+    upstream's postgres:19.0-alpine and an entry for one of its 30 gosu findings: with a
+    future date Trivy left that one out and reported 29, with a past date all 30.
+- **Decision on gosu (2026-12-24):**
+  - `db/Dockerfile` builds gosu 1.20, the version upstream ships, on the golang image
+    of the backend and the toolbox, and copies it over upstream's binary. The three
+    golang tags must be equal (`test_go_images_use_one_golang_version`).
+  - The source is the archive of the release tag 1.20 (commit 29b939a), pinned by its
+    SHA-256 with `ADD --checksum`: another content stops the build. The archive was
+    compared with a git checkout of that commit and is the same. gosu's own go.sum pins
+    its two modules. The Go module proxy has no `v1.20.0`, since upstream's tags are not
+    semantic versions, so `go install …@v1.20.0` does not work.
+  - Checked 2026-12-24, Trivy 0.77.0 with no ignore file: upstream's binary has 30
+    findings, ours none, and the whole db image none. In compose projects of their own,
+    the new image started on an empty volume, and on one that the old image had filled:
+    the same 11 migrations and 5,000 users, postgres running as uid 70.
   - The db image is for local development and the tests only. A real deployment uses a
     managed Postgres service (README "Security", `docs/SECURITY.md`).
 - **Decision on dependency updates (Dependabot):**
@@ -1340,11 +1398,17 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
     can differ in their Alpine package versions.
   - A new Trivy database can fail a commit that changed nothing. That is the point of
     the scan, and the fix is a rebuild, an upgrade or a new, dated exception.
-  - The exceptions need a look before 2027-02-26, or CI fails then.
+  - gosu is ours to update: Dependabot proposes the golang image under it, not its
+    source, so a new gosu release has to be noticed by hand. GitHub makes the archive;
+    if its bytes ever change for the same tag, the build stops until the checksum is
+    checked and written again.
+  - The golang updates of `backend/`, `tools/` and `db/` most likely arrive as three pull
+    requests (assumption), and each fails alone; they are merged on one branch.
   - nginx's move to its next stable line is a minor update, which Dependabot will not
     propose. Someone has to check nginx.org and change `web/Dockerfile` by hand.
-  - Dependabot pull requests change exact pins. D-11 records the versions as checked
-    on 2026-11-28; after that, the lockfiles and Dockerfiles are the record.
+  - Dependabot pull requests change exact pins, and the lockfiles and Dockerfiles are the
+    record. D-11 and a few other documents name the versions in use too, so an update
+    has to change them by hand in the same pull request.
 - **Spec:** NFR-SEC-07, NFR-SEC-08, DEL-07.
 
 ## D-16 The `.env` Bash hook stays simple: in doubt it blocks

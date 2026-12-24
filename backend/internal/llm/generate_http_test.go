@@ -415,3 +415,57 @@ func TestGeneration_RejectedRequestEndsWithLLMRejectedAndIsNotRetried(t *testing
 		})
 	}
 }
+
+// Covers: FR-CNT-08, FR-LLM-01
+// An error answer whose body is cut off by a dropped connection counts by its status
+// (the SDK since v2.21.0, D-11): a 400 ends the stage with llm_rejected after one
+// request, and a 503 is retried like any other. Before, both counted as a connection
+// error, so the 400 was sent again and ended with llm_unavailable.
+func TestGeneration_CutOffErrorBodyCountsByItsStatus(t *testing.T) {
+	const retries = 2
+	for _, tc := range []struct {
+		status   int
+		requests int32
+		code     llm.Code
+		reason   llm.Reason
+	}{
+		{http.StatusBadRequest, 1, llm.CodeRejected, llm.ReasonRequestRejected},
+		{http.StatusServiceUnavailable, 1 + retries, llm.CodeUnavailable, llm.ReasonUnavailable},
+	} {
+		for _, mode := range []string{"plain", "streamed"} {
+			t.Run(fmt.Sprintf("%d %s", tc.status, mode), func(t *testing.T) {
+				var served atomic.Int32
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					served.Add(1)
+					// More bytes promised than sent: the server closes the connection, and
+					// the body ends early.
+					w.Header().Set("Content-Type", "application/json")
+					w.Header().Set("Content-Length", "500")
+					w.Header().Set("Retry-After-Ms", "1")
+					w.WriteHeader(tc.status)
+					_, _ = w.Write([]byte(`{"type":"error"`))
+				}))
+				t.Cleanup(srv.Close)
+				h := newHTTPHarness(t, srv.URL, retries, time.Minute)
+				task := newTask(llm.StageContent, (&rejectAll{}).validate)
+
+				var res llm.Result
+				var err error
+				if mode == "streamed" {
+					res, err = h.gen.GenerateStream(t.Context(), task, nil)
+				} else {
+					res, err = h.gen.Generate(t.Context(), task)
+				}
+				if got := llm.CodeOf(err); got != tc.code {
+					t.Fatalf("error code = %q (%v), want %q", got, err, tc.code)
+				}
+				if got := served.Load(); got != tc.requests {
+					t.Errorf("the server saw %d requests, want %d", got, tc.requests)
+				}
+				if len(res.Attempts) != 1 || res.Attempts[0].Reason != tc.reason || res.Attempts[0].HTTPStatus != tc.status {
+					t.Errorf("attempts = %+v, want one with reason %s and status %d", res.Attempts, tc.reason, tc.status)
+				}
+			})
+		}
+	}
+}

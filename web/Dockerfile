@@ -2,7 +2,7 @@
 
 # The build context is web/.
 
-FROM node:26.13.1-alpine AS deps
+FROM node:26.14.0-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
@@ -15,8 +15,8 @@ FROM dev AS build
 RUN npm run build
 
 # The browser tests: the pinned Playwright image has the browsers that match
-# @playwright/test 1.65.1, and Node 26.
-FROM mcr.microsoft.com/playwright:v1.65.1-noble AS e2e
+# @playwright/test 1.66.1, and Node 26.
+FROM mcr.microsoft.com/playwright:v1.66.1-noble AS e2e
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci

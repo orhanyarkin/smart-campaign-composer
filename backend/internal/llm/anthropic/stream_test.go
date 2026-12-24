@@ -2,7 +2,9 @@ package anthropic_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -12,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/orhanyarkin/smart-campaign-composer/backend/internal/clock"
@@ -208,4 +211,68 @@ func TestContentStream_UpstreamBreakEndsWithUnavailable(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Covers: FR-LLM-03, FR-CNT-09
+// Only the call's own deadline ends a stream that goes silent. The SDK would end it after
+// 5 minutes (v2.21.0 and later), less than the longest LLM_CONTENT_TIMEOUT, so the
+// adapter turns that limit off (D-11). The minutes pass on synctest's fake clock, over
+// httptest's in-memory network.
+func TestAnthropicAdapter_OnlyTheCallDeadlineEndsASilentStream(t *testing.T) {
+	const deadline = 10 * time.Minute // the longest LLM_CONTENT_TIMEOUT
+	const sdkIdleLimit = 5 * time.Minute
+
+	// stream runs one call against a server that sends the first half of the answer and
+	// goes silent, then the rest. It returns the answer, how long the call took, the number
+	// of requests and the error.
+	stream := func(t *testing.T, silence time.Duration) (llm.Response, time.Duration, int32, error) {
+		t.Helper()
+		var requests atomic.Int32
+		srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests.Add(1)
+			_, _ = io.Copy(io.Discard, r.Body)
+			streamStart(w)
+			textDelta(w, answer[:30])
+			select {
+			case <-time.After(silence):
+			case <-r.Context().Done():
+				return
+			}
+			textDelta(w, answer[30:])
+			streamEnd(w, "end_turn", 40)
+		}))
+		// The adapter's own http.Client uses the default transport, so for this test that
+		// is the one that reaches the in-memory server. No test here runs in parallel.
+		original := http.DefaultTransport
+		http.DefaultTransport = srv.Client().Transport
+		defer func() { http.DefaultTransport = original }()
+
+		req := contentRequest()
+		req.Timeout = deadline
+		clk := clock.System{} // inside the bubble, the fake time
+		started := clk.Now()
+		resp, err := newClient(t, srv, 2, clk).Stream(t.Context(), req, nil)
+		return resp, clk.Now().Sub(started), requests.Load(), err
+	}
+
+	t.Run("a pause past the SDK's limit does not end it", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			resp, took, _, err := stream(t, sdkIdleLimit+time.Minute)
+			if err != nil || resp.Text != answer {
+				t.Fatalf("answer %q, error %v after %v; want the whole answer", resp.Text, err, took)
+			}
+		})
+	})
+
+	t.Run("the deadline does", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			_, took, requests, err := stream(t, time.Hour)
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("error = %v, want context.DeadlineExceeded", err)
+			}
+			if took != deadline || requests != 1 {
+				t.Errorf("the call ended after %v and %d requests, want %v and 1", took, requests, deadline)
+			}
+		})
+	})
 }

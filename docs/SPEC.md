@@ -654,7 +654,8 @@ attempts.**
     deadline (FR-LLM-03). A 4xx that rejects the request (400, 401, 403, 404: a wrong
     key, model or setting) is not retried and ends it with `llm_rejected`, since trying
     again gets the same answer until the configuration is fixed (the code tour's B1,
-    2026-12-01). A cancel by the caller ends it with `canceled`.
+    2026-12-01). An error answer whose body is cut off counts by its status too (D-11).
+    A cancel by the caller ends it with `canceled`.
   - When attempts run out, the error is `generation_failed`, nothing is saved, and the
     output is never used unvalidated.
   - Every attempt increments `scc_llm_attempts_total{stage,outcome,reason}`, a valid one
@@ -667,6 +668,7 @@ attempts.**
   `TestGeneration_TreatsMaxTokensTruncationAsInvalid`,
   `TestGeneration_TransportErrorsDoNotConsumeRepairAttempts`,
   `TestGeneration_RejectedRequestEndsWithLLMRejectedAndIsNotRetried`,
+  `TestGeneration_CutOffErrorBodyCountsByItsStatus`,
   `TestGeneration_CountsFailedAttemptsByReason`,
   `TestGeneration_LogsSchemaViolationAsAnomalyWithoutContent`,
   `TestAudienceAPI_ReturnsAttemptsUsed` (the attempt rows hold the raw output)
@@ -741,11 +743,11 @@ attempts.**
       `llm_unavailable`, `llm_rejected`, `sms_budget_too_small`, a broken connection, a
       cancel, and `superseded` (the page loads the current state).
     - A stream from the LLM that breaks after it started is not retried: the SDK
-      retries a request only until its response starts (SDK v2.15.0,
+      retries a request only until its response starts (SDK v2.23.0,
       `internal/requestconfig`), and the docs say the SDK ends the stream with an error
       on an `error` event (the streaming page, "Error events",
       https://platform.claude.com/docs/en/build-with-claude/streaming, checked
-      2026-11-29). The stage ends with `llm_unavailable`, like any transport error
+      2026-12-24). The stage ends with `llm_unavailable`, like any transport error
       (FR-CNT-08).
 - Tests: `TestContentStream_EmitsFieldDeltasThenValidated`,
   `TestContentStream_EmitsInvalidThenNextAttempt`,
@@ -759,6 +761,7 @@ attempts.**
   `ContentEditor offers approval only once the copy is validated`,
   `TestContentStream_EmitsFailedWithItsCode`,
   `TestContentStream_UpstreamBreakEndsWithUnavailable`,
+  `TestAnthropicAdapter_OnlyTheCallDeadlineEndsASilentStream`,
   `TestAnthropicAdapter_SendsContentSchemaInStreamOrder`, vitest
   `ContentEditor explains each failure and clears the partial text`, vitest
   `ContentEditor treats a stream that ends without a result as failed`, vitest
@@ -1462,9 +1465,10 @@ attempts.**
   - The adapter uses the official Go SDK (`anthropic-sdk-go/v2`, D-11). Its retry count
     and request timeout are always set from config, never left at the SDK defaults:
     `LLM_MAX_RETRIES` (default 2, 0-5), and the request timeout is the call's FR-LLM-03
-    deadline. In SDK v2.15.0 the request timeout bounds one HTTP request, and a request
+    deadline. In SDK v2.23.0 the request timeout bounds one HTTP request, and a request
     that times out is retried (its `internal/requestconfig`), so the adapter also puts
-    the deadline on the call's context, which spans every retry.
+    the deadline on the call's context, which spans every retry. The SDK's own limit on
+    a silent stream (5 minutes) is off, so that deadline is the only one (D-11).
   - Server-side refusal fallback (`fallbacks`) is not sent, although the claude-api
     skill suggests it for these models: a refusal is final (D-03, S-11).
   - Request bound: SDK retries happen inside one attempt and never start a repair
@@ -1485,6 +1489,7 @@ attempts.**
   `TestGeneration_HTTPRequestsPerStageAreBounded`,
   `TestMockLLM_DemoModeHandlesSampleBrief`, `TestMockLLM_DemoModeReadsItsVocabulary`,
   `TestMockLLM_DemoContentPassesEveryCheck`,
+  `TestGeneration_CutOffErrorBodyCountsByItsStatus`,
   `TestAnthropicAdapter_StreamsAnswerTextAndRecordsUsage`
 - Code: `internal/config`, `internal/llm/anthropic`, `internal/llm/llmtest` (the
   scripted test client), `internal/llm/mock` (demo mode)
@@ -1511,6 +1516,7 @@ attempts.**
   - Either timeout -> controlled error `llm_timeout`.
 - Tests: `TestGeneration_TimeoutReturnsControlledError`,
   `TestGeneration_SDKRetriesShareTheAttemptDeadline`,
+  `TestAnthropicAdapter_OnlyTheCallDeadlineEndsASilentStream`,
   `TestGeneration_StageTimeoutCapsTotalTimeAcrossAttempts`
 - Code: `internal/llm`
 
@@ -1938,14 +1944,20 @@ attempts.**
     opt-in `devtools` profile (D-28). A HIGH or CRITICAL finding fails it.
   - Each of those images is one we build. nginx and postgres take the fixed Alpine
     packages at build time (`apk upgrade`); the backend image is distroless.
+  - The db image's `gosu` is built from its release's source, pinned by version and
+    checksum, instead of upstream's binary, whose Go standard library has known
+    vulnerabilities.
+  - The backend, the toolbox (whose Go govulncheck judges) and that `gosu` are built on
+    the same golang image tag.
   - An exception lives only in `.trivyignore.yaml`. It is limited to a path and carries
     a statement and an `expired_at` date. After that date the finding counts again and
-    the job fails until someone looks again.
+    the job fails until someone looks again. The list is empty since 2026-12-24.
   - Trivy gets the images as saved tar files, mounted read-only. It never gets the
     Docker socket.
   - The db image is for local development and the tests only; a real deployment uses a
     managed Postgres service.
 - Tests: `test_trivy_scans_every_image_compose_runs`,
+  `test_go_images_use_one_golang_version`,
   `test_trivy_ignores_have_a_path_a_reason_and_an_expiry`. Proof:
   `.github/workflows/ci.yml#make trivy`
 - Code: `Makefile` (`trivy`), `.trivyignore.yaml`, `db/Dockerfile`, `web/Dockerfile`,
@@ -2189,9 +2201,9 @@ with Git for Windows checked the shell scripts out with CRLF, which breaks `make
     targets are read from the Makefile, not run on 3.81.
   - Every base image has a linux/arm64 build as well as linux/amd64, so Apple Silicon
     runs them natively. The three pinned by digest (Swagger UI, Trivy, distroless) are
-    multi-platform indexes. Checked against the registries on 2026-12-02, not by a
-    test. The run above on Apple Silicon used them all but the Trivy and Swagger UI
-    images, which only `make trivy` and the devtools profile build.
+    multi-platform indexes. Checked against the registries on 2026-12-24, not by a
+    test. The run above on Apple Silicon used the tags of its day, all but the Trivy and
+    Swagger UI images, which only `make trivy` and the devtools profile build.
   - The scripts that run on the host (`scripts/readme-commands`,
     `scripts/scrub-sessions`, the hooks) use no bash 4 feature, so the bash 3.2 of
     macOS runs them (read, not tested). On Windows the commands run in WSL 2.
