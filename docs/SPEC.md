@@ -3123,6 +3123,9 @@ the generated copy (2026-12-01).
     stage p95 rose from 10.5 s to 13.4 s, and the gain was small. D-09 records the
     deviation, and the gap it shows: the phase 2 quality condition looks only at the
     SMS. The rule is not changed now.
+  - **Replacing a default later** (2026-12-24, the user's rule): a newer model has to pass
+    these gates, unchanged, and then win a same-day comparison with the default in use.
+    The thresholds are in D-09, under "When a newer model replaces a default".
   - If none passes, pick the most accurate and record the trade-off.
   - Setting the bars before phase 1 keeps the full results from choosing their own bar.
     The report judges each configuration against them.

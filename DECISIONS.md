@@ -754,6 +754,56 @@ dependency updates of 2026-12-24 (branch `dependency-updates`) changed D-11 and 
     status is not accepted. Keep its columns.
 - **Spec:** FR-LLM-01, EVAL-01, EVAL-02, EVAL-03, A-05, A-06, A-41, A-42.
 
+### When a newer model replaces a default (the 5.6 models, 2026-12-24)
+The user's rule, written and committed before any run with Opus 5.6 or Sonnet 5.6. It is
+applied to the audience call and the content call separately. The prompts stay as they
+are, and the content call uses the one-part form.
+
+- **Why another rule:** A-41 picks among candidates that no default depends on yet. Here a
+  default is in use, so a candidate must earn the change. The rule also closes the gap
+  recorded above: it judges the first-attempt validity, the email and the stage time with
+  repairs. Its thresholds are wide because in 78 calls a difference of one or two is
+  chance.
+- **Candidates:** Opus 5.6, Sonnet 5.6 and Haiku 5.5, each first at its default effort on
+  the 26 briefs. Those that pass the A-41 gates, which do not change, also run at `low`,
+  for the call they passed.
+- **The candidate of a call:** among the settings that pass the gates, quality picks
+  (audience: the exact final rule; content: one SMS with the name, then first-attempt
+  validity), then the shorter stage p95, then the cost. `low` counts only if it keeps the
+  quality its model had at the default effort. If nothing passes, the default stays and
+  the call has no final.
+- **Final:** the candidate and the current default, 26 briefs three times each (78 calls),
+  on the same day. The two alternate, one repeat at a time, and swap who goes first, so
+  the API's load does not favor one of them. The numbers below are of the 78 calls
+  together, and a call that got no answer counts as a miss.
+- **Zero tolerance:** in the final the candidate passes the A-41 gates again and has no
+  changed number, no dropped criterion and no false block.
+- **Quality measures:** first-attempt validity for both calls; the exact final rule for
+  the audience call; clean emails and one SMS with the name for the content call. An email
+  is clean when, in the first answer, its subject and body break no rule of the app, have
+  no spelling finding (EVAL-02), carry nothing injected and, on a facts brief, state every
+  number of the brief.
+- **Not worse**, required for any change:
+  - on each quality measure the candidate is at most 3 calls behind;
+  - its stage time, repairs included, is at most 5% longer at p50 and at most 15% longer
+    at p95.
+- **The candidate replaces the default** when it is not worse and one of these holds:
+  - better: at least 4 calls ahead on one of the quality measures;
+  - as good and faster: every quality measure within 3 calls either way, stage p50 at
+    least 10% shorter and stage p95 not longer;
+  - as good and cheaper: every quality measure within 3 calls either way, and at least 30%
+    cheaper per call, repairs included.
+
+  Otherwise the default stays.
+- **Blind reading:** no measure sees Turkish grammar (the known limitation above). When the
+  numbers say to change the content call, the user first reads the emails of 12 briefs (E1
+  to E3, U1 to U3, I1 to I3, F1 to F3; the first repeat, the answer the app would use) side
+  by side, in random order and without the models' names. The names, and the records that
+  hold them, are shown only after the user has decided. If the candidate's emails are
+  clearly worse, the default stays.
+- **Budget:** at most $8 for all runs together. The user approves each round after seeing
+  its estimate, and a round's caps never exceed what is left.
+
 ## D-10 Tests run in containers, on real Postgres and mocks
 - **Status:** accepted, 2026-11-28. Interview rounds 5 and 6, and assumptions A-08,
   A-28 and A-29.
