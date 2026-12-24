@@ -55,6 +55,21 @@ check_scan_setup() {
   [[ "$recipe" =~ -v\ \"[^\"]*:/scan:ro\" ]] || fail "the image tar files must be mounted read-only (:ro)"
 }
 
+# last_stage dockerfile: prints the lines of its final stage.
+last_stage() {
+  awk '/^FROM / { last = "" } { last = last $0 "\n" } END { printf "%s", last }' "$1"
+}
+
+# check_gosu dockerfile: fails unless gosu's source is a release's archive, pinned by
+# checksum, and the final stage puts the gosu built from it over upstream's (D-15).
+check_gosu() {
+  grep -A1 -E '^ADD --checksum=sha256:[0-9a-f]{64} \\$' "$1" |
+    grep -qE '^    https://github\.com/tianon/gosu/archive/refs/tags/[0-9.]+\.tar\.gz ' ||
+    fail "gosu's source must be a release tag's archive, pinned by checksum"
+  last_stage "$1" | grep -qxF 'COPY --from=gosu /out/gosu /usr/local/bin/gosu' ||
+    fail "the final stage must replace upstream's gosu with the built one"
+}
+
 # Covers: NFR-SEC-07, NFR-OPS-07
 test_trivy_scans_every_image_compose_runs() {
   check_scan_setup "$compose_file" "$makefile"
@@ -66,13 +81,10 @@ test_trivy_scans_every_image_compose_runs() {
   # The Alpine-based images take the fixed packages at build time, in their last stage.
   local dockerfile
   for dockerfile in web/Dockerfile db/Dockerfile tools/devtools/Dockerfile; do
-    awk '/^FROM / { last = "" } { last = last $0 "\n" } END { printf "%s", last }' "$REPO_ROOT/$dockerfile" |
-      grep -qxF 'RUN apk upgrade --no-cache' || fail "$dockerfile must run apk upgrade in its final stage"
+    last_stage "$REPO_ROOT/$dockerfile" | grep -qxF 'RUN apk upgrade --no-cache' ||
+      fail "$dockerfile must run apk upgrade in its final stage"
   done
-  # The db image's own gosu comes from a release's source, pinned by checksum (D-15).
-  grep -A1 -E '^ADD --checksum=sha256:[0-9a-f]{64} \\$' "$REPO_ROOT/db/Dockerfile" |
-    grep -qE '^    https://github\.com/tianon/gosu/archive/refs/tags/[0-9.]+\.tar\.gz ' ||
-    fail "db/Dockerfile must take gosu's source from a release tag, pinned by checksum"
+  check_gosu "$REPO_ROOT/db/Dockerfile"
   # The devtools image copies Swagger UI's files out of its image, pinned by digest
   # (D-28); that image itself is never run.
   grep -qE "^FROM swaggerapi/swagger-ui:v[0-9.]+@sha256:[0-9a-f]{64} AS swagger-ui$" "$REPO_ROOT/tools/devtools/Dockerfile" ||
@@ -84,9 +96,15 @@ test_trivy_scans_every_image_compose_runs() {
   assert_eq "$web_nginx" "$(grep -E '^FROM nginx:' "$REPO_ROOT/tools/devtools/Dockerfile")" \
     "tools/devtools/Dockerfile must use the web image's nginx tag"
 
-  # The check itself catches a service whose image is left out of the scan, and a
-  # writable mount.
+  # The checks themselves catch a built gosu that is not used, a gosu source without its
+  # checksum, a service whose image is left out of the scan, and a writable mount.
   new_temp_dir
+  grep -v '^COPY --from=gosu ' "$REPO_ROOT/db/Dockerfile" >"$TEST_TMP/Dockerfile"
+  assert_status 1 check_gosu "$TEST_TMP/Dockerfile"
+  assert_contains "$OUTPUT" "must replace upstream's gosu"
+  sed 's/^ADD --checksum=sha256:[0-9a-f]* /ADD /' "$REPO_ROOT/db/Dockerfile" >"$TEST_TMP/Dockerfile"
+  assert_status 1 check_gosu "$TEST_TMP/Dockerfile"
+  assert_contains "$OUTPUT" "pinned by checksum"
   cp "$compose_file" "$TEST_TMP/compose.yaml"
   sed 's/^SCAN_IMAGES := .*/SCAN_IMAGES := scc-backend:local scc-web:local/' "$makefile" >"$TEST_TMP/Makefile"
   assert_status 1 check_scan_setup "$TEST_TMP/compose.yaml" "$TEST_TMP/Makefile"

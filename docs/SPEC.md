@@ -2201,9 +2201,9 @@ with Git for Windows checked the shell scripts out with CRLF, which breaks `make
     targets are read from the Makefile, not run on 3.81.
   - Every base image has a linux/arm64 build as well as linux/amd64, so Apple Silicon
     runs them natively. The three pinned by digest (Swagger UI, Trivy, distroless) are
-    multi-platform indexes. Checked against the registries on 2026-12-02, not by a
-    test. The run above on Apple Silicon used them all but the Trivy and Swagger UI
-    images, which only `make trivy` and the devtools profile build.
+    multi-platform indexes. Checked against the registries on 2026-12-24, not by a
+    test. The run above on Apple Silicon used the tags of its day, all but the Trivy and
+    Swagger UI images, which only `make trivy` and the devtools profile build.
   - The scripts that run on the host (`scripts/readme-commands`,
     `scripts/scrub-sessions`, the hooks) use no bash 4 feature, so the bash 3.2 of
     macOS runs them (read, not tested). On Windows the commands run in WSL 2.

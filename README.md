@@ -102,7 +102,7 @@ run it on macOS:
 - **macOS:** on a MacBook with Apple Silicon and GNU make 3.81, `docker compose up`,
   `make status`, `make e2e` (9 of 9), `make test` and `make help` passed (the user,
   2026-12-02). Each base image is also built for linux/arm64 (the registries, checked
-  2026-12-02), so the images run natively. The other targets were not run there: that
+  2026-12-24), so the images run natively. The other targets were not run there: that
   they use nothing newer than make 3.81 is read from the Makefile.
 - **Windows:** run the commands in WSL 2, with Docker Desktop's WSL integration on. A
   clone made with Git for Windows works too: `.gitattributes` keeps every text file

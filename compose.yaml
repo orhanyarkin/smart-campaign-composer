@@ -190,7 +190,7 @@ services:
       - "127.0.0.1:8080:8080"
     # The name the e2e browser uses. Chromium 161 (Playwright 1.66) preloads HSTS for the
     # whole "web" top-level domain, so it opens http://web:8080 as https and fails;
-    # ".internal" is reserved for private networks (D-11).
+    # ".internal" is reserved for private use (sources in D-11).
     networks:
       default:
         aliases: [web.internal]

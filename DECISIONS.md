@@ -18,7 +18,8 @@ D-05. D-26 comes from slice 7 (`ai-sessions/09-dashboard`). Slice 8
 the code tour before it (`ai-sessions/09b-code-tour`). D-27 and D-28 come from the
 developer tools after slice 8 (`ai-sessions/10b-dev-tools`), which also changed D-11,
 D-12 and D-15. D-29 comes from bonus B-1 (`ai-sessions/11-bonus-schedule`), which also
-changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
+changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`). The
+dependency updates of 2026-12-24 (branch `dependency-updates`) changed D-11 and D-15.
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -44,7 +45,7 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
 | D-08 | SMS budget and legal footer | accepted |
 | D-09 | Model selection | accepted |
 | D-10 | Tests run in containers, on real Postgres and mocks | accepted |
-| D-11 | Stack: few dependencies, versions checked 2026-11-28 | accepted |
+| D-11 | Stack: few dependencies, exact versions | accepted |
 | D-12 | Local database password: a labelled default, refused in production | accepted |
 | D-13 | SQL handed to pgx is a constant, with three named exceptions | accepted |
 | D-14 | An independent, read-only reviewer agent at the end of every slice | accepted |
@@ -793,8 +794,10 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
 - **Spec:** NFR-TST-01, NFR-TST-03, NFR-CON-01, NFR-OPS-03, FR-LLM-01, FR-MCK-01,
   FR-MCK-04, A-08, A-28, A-29, S-12.
 
-## D-11 Stack: few dependencies, versions checked 2026-11-28
-- **Status:** accepted, 2026-11-28. Planning session (`ai-sessions/02-plan`).
+## D-11 Stack: few dependencies, exact versions
+- **Status:** accepted, 2026-11-28. Planning session (`ai-sessions/02-plan`). The versions
+  of what was chosen are the ones in use, last updated 2026-12-24; the options and each
+  dated check keep the versions they were made on.
 - **Context:**
   - The spec left the libraries open, and the user prefers few dependencies.
   - Every candidate's latest release and maintenance were checked on 2026-11-28. The
@@ -884,7 +887,9 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
       Now it is sent once and ends with `llm_rejected`, as FR-CNT-08 asks of a 4xx; a
       5xx is still retried. **The user accepted this change (2026-12-24)**: it cannot be
       turned off, it saves requests, and the bound of 9 holds.
-      `TestGeneration_CutOffErrorBodyCountsByItsStatus` fixes it.
+      `TestGeneration_CutOffErrorBodyCountsByItsStatus` fixes it. The eval counts any
+      answer with an error status as not billed (FR-LLM-01), so such a call now adds 0 to
+      `EVAL_MAX_USD` instead of its ceiling.
   - Cost: the module's `go.mod` lists AWS, Google and OpenTelemetry dependencies for its
     Bedrock, Vertex and telemetry sub-packages. Only imported packages are compiled,
     but `go.sum` grows.
@@ -966,8 +971,9 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
     - @vue/eslint-config-typescript 14.9.0, which brings typescript-eslint 8.74.0;
     - eslint-config-prettier 10.1.9, so ESLint leaves formatting to Prettier;
     - @vue/tsconfig 0.9.1 and @types/node 26.6.11.
-  - `npm audit --audit-level=high` is the gate (DEL-07). Since 2026-11-29 it reports
-    no finding at any level, through two overrides in `web/package.json`:
+  - `npm audit --audit-level=high` is the gate (DEL-07). `npm audit` reports no finding
+    at any level (2026-12-24). Two of the fixes, from 2026-11-29, are overrides in
+    `web/package.json`:
     - The findings: two moderate advisories, also raised as Dependabot alerts, in one
       dev-only chain, @vue/test-utils 2.6.0 -> js-beautify 2.0.3 -> glob 13.0.7 and
       editorconfig 3.0.2 -> minimatch 10.2.6:
@@ -987,12 +993,6 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
       scoped to js-beautify and pinned exactly like the other dependencies. glob 14.0.6
       asks for minimatch ^11.0.5 and editorconfig 4.0.1 for ~11.0.5; both resolve to
       the version ESLint uses.
-    - 2026-12-24: two new advisories, in dev-only packages, fixed in the lockfile with
-      no new override: cross-spawn 7.1.0 (high, GHSA-w3gc-668g-rf8f) to 7.1.2, and
-      minimatch 11.0.9 (low, GHSA-3924-r96c-gp9w) to 11.0.22. `npm audit fix` and
-      `npm update` left minimatch where it was, so its lockfile entry and those of its
-      dependencies were removed and resolved again. `npm audit` reports nothing at any
-      level.
     - Why it is safe, checked on 2026-11-29 in the installed packages: in js-beautify
       2.0.3 only `js/lib/cli.js` requires glob and editorconfig, and only the
       command-line scripts in `js/bin/` load it; its library entry (`js/index.js`) does
@@ -1002,6 +1002,11 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
     - Cost and removal: these two versions are outside js-beautify's declared ranges.
       Remove the overrides when a js-beautify release asks for glob >= 14.0.2 and
       editorconfig >= 4, or when @vue/test-utils stops depending on it.
+  - Two later advisories, in dev-only packages, were fixed in the lockfile on 2026-12-24
+    without an override: cross-spawn 7.1.0 (high, GHSA-w3gc-668g-rf8f) to 7.1.2, and
+    minimatch 11.0.9 (low, GHSA-3924-r96c-gp9w) to 11.0.22. `npm audit fix` and
+    `npm update` left minimatch where it was, so its lockfile entry and those of its
+    dependencies were removed and resolved again.
   - Serving: nginx 1.30.8 (the stable line; nginx.org lists "Stable version"
     nginx-1.30.8 and "Mainline version" nginx-1.31.10, and its 1.30.0 changelog entry
     of 14 Apr 2026 reads "1.30.x stable branch": https://nginx.org/en/download.html and
@@ -1014,7 +1019,8 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
   - Font: Geist (`@fontsource-variable/geist` 5.3.1, OFL-1.1, self-hosted), the user's
     choice in slice 1 from screenshots of one screen with four candidates in both themes.
     Inter was left out on the user's word (too common). Checked with fontTools in the
-    woff2 files we ship (latin and latin-ext, 2026-11-29): every Turkish letter (ç ğ ı İ
+    woff2 files we ship (latin and latin-ext, 2026-11-29, in 5.3.0; the woff2 files of
+    5.3.1 are the same byte for byte, compared 2026-12-24): every Turkish letter (ç ğ ı İ
     ö ş ü â î û) is there, `tnum` makes the digits equal width, and its TRK `locl` keeps
     "fi" apart in Turkish. Its I and l are both plain bars, the cost of the choice. Also
     checked: Manrope and Onest passed; Atkinson Hyperlegible Next passed but slashes
@@ -1126,9 +1132,15 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
     sharing the host's IPC namespace. The browser opens the UI at
     `http://web.internal:8080`, an alias of the `web` service: the Chromium of 1.66.1
     (161.0.8219.4) preloads HSTS for the whole `web` top-level domain and turns
-    `http://web:8080` into https before any request leaves it, which the one of 1.65.1
-    (159.0.8154.6) did not (both checked 2026-12-24). `.internal` is reserved for private
-    networks. `http://localhost:8080`, the address people use, is not affected.
+    `http://web:8080` into https before any request leaves it. Seen on 2026-12-24 by
+    opening the page with both browsers: this one answers itself with "307 HSTS", also for
+    `foo.web`, and the one of 1.65.1 (159.0.8154.6) opens the page. Chromium's preload
+    list has the entry `web` with `include_subdomains`
+    (https://chromium.googlesource.com/chromium/src/+/refs/heads/main/net/http/transport_security_state_static.json,
+    checked 2026-12-24). `.internal` has none, and ICANN reserved it for private use
+    (https://www.icann.org/en/system/files/correspondence/sinha-to-mohan-09dec24-en.pdf,
+    checked 2026-12-24). `http://localhost:8080`, the address people use, is not
+    affected.
   - Go vulnerabilities: govulncheck from golang.org/x/vuln v1.10.0 (2026-11-17), built
     into the toolbox.
 - **Spec:** A-02, A-03, FR-LLM-01, FR-LLM-03, NFR-REL-04, FR-SND-01, FR-UI-01,
@@ -1293,7 +1305,8 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
 
 ## D-15 Supply chain: image scans with expiring exceptions, and Dependabot
 - **Status:** accepted, 2026-11-28. Added before slice 0 closed, at the user's request
-  (`ai-sessions/03-skeleton`).
+  (`ai-sessions/03-skeleton`). Changed on 2026-12-24, the user's decision: gosu is built
+  in the db image instead of excepted from the scan.
 - **Context:**
   - CI checked secrets (gitleaks), Go code (govulncheck) and web dependencies
     (npm audit), but not the images it runs.
@@ -1330,7 +1343,9 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
     `make trivy` still passes the file to Trivy, and the shell test tries its rules on
     an entry of its own, so the next exception needs an entry and nothing else.
   - Checked in slice 0: with the 26 entries' `expired_at` set to a past date, Trivy
-    reported all of them again and exited 1.
+    reported all of them again and exited 1. Checked again on 2026-12-24 with 0.77.0, on
+    upstream's postgres:19.0-alpine and an entry for one of its 30 gosu findings: with a
+    future date Trivy left that one out and reported 29, with a past date all 30.
 - **Decision on gosu (2026-12-24):**
   - `db/Dockerfile` builds gosu 1.20, the version upstream ships, on the golang image
     of the backend and the toolbox, and copies it over upstream's binary. The three
@@ -1391,8 +1406,9 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
     requests (assumption), and each fails alone; they are merged on one branch.
   - nginx's move to its next stable line is a minor update, which Dependabot will not
     propose. Someone has to check nginx.org and change `web/Dockerfile` by hand.
-  - Dependabot pull requests change exact pins. D-11 records the versions as checked
-    on 2026-11-28; after that, the lockfiles and Dockerfiles are the record.
+  - Dependabot pull requests change exact pins, and the lockfiles and Dockerfiles are the
+    record. D-11 and a few other documents name the versions in use too, so an update
+    has to change them by hand in the same pull request.
 - **Spec:** NFR-SEC-07, NFR-SEC-08, DEL-07.
 
 ## D-16 The `.env` Bash hook stays simple: in doubt it blocks
