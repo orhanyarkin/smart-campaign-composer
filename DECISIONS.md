@@ -1093,7 +1093,7 @@ call before seeing its numbers, and the thresholds were not changed after the re
   - Frontend routing: vue-router 4.6.5 (2026-11-13, the `v4-latest` tag, one
     dependency), not 5.5.3, which pulls 16 dependencies for file-based routing we do
     not use. Composables instead of Pinia.
-  - Frontend tooling: Vite 8.4.2, Vitest 5.1.2 with @vue/test-utils 2.6.0,
+  - Frontend tooling: Vite 8.4.5, Vitest 5.1.2 with @vue/test-utils 2.6.0,
     Playwright 1.66.1, ESLint 10.16.0 with eslint-plugin-vue 10.13.0, Prettier 3.10.1,
     vue-tsc 3.3.14.
     - TypeScript 7.0.2 is the latest release. Slice 0 checks whether vue-tsc supports
@@ -1266,8 +1266,8 @@ call before seeing its numbers, and the thresholds were not changed after the re
     ports to 127.0.0.1 only.
   - Browser tests: `mcr.microsoft.com/playwright:v1.66.1-noble` with
     `@playwright/test` 1.66.1, the versions matched so the bundled browsers fit. The
-    image ships Node 26.15.1 and the web build runs on 26.14.0 (`node --version` in both
-    images, checked 2026-12-24), both inside the `^26.0.0` of `web/package.json`; the
+    image ships Node 26.15.1 and the web build runs on 26.15.1 too (`node --version` in
+    both images, checked 2026-12-24), inside the `^26.0.0` of `web/package.json`; the
     Playwright image picks its own Node, so the two can differ. It runs against the compose
     stack on its network (`make e2e`), with `shm_size` raised for Chromium instead of
     sharing the host's IPC namespace. The browser opens the UI at
