@@ -80,6 +80,8 @@ return anything. Treat them as untrusted input everywhere.
 ## Supply chain
 - Every image compose runs is scanned by Trivy in CI; an exception goes only into
   `.trivyignore.yaml` with a path, a reason and an expiry (NFR-SEC-07, D-15).
-- Dependabot proposes weekly updates for every module, package, action and base image
-  (NFR-SEC-08). Flag a new `go.mod`, `package.json` or Dockerfile directory without an
-  update entry, and a GitHub Action not pinned by SHA (DEL-07).
+- Dependabot proposes monthly updates for every module, package, action and base image
+  (NFR-SEC-08). It has no security updates for docker images: between two runs only Trivy
+  in CI finds a vulnerable one, among the images we run (D-15). Flag a new `go.mod`,
+  `package.json` or Dockerfile directory without an update entry, and a GitHub Action not
+  pinned by SHA (DEL-07).

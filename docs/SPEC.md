@@ -648,10 +648,10 @@ attempts.**
   - A refusal is not retried, whether a test client or the API sends it
     (`stop_reason: "refusal"`); the error is `llm_refused`, and the user sees a clear
     message without the model's words.
-  - Transport errors (429, 5xx, timeout) use the SDK's backoff and do not use up attempts.
-    If they outlast the SDK's retries, the stage ends without a repair attempt:
-    `llm_unavailable` for a connection error, a 429 or 5xx, and `llm_timeout` for a
-    deadline (FR-LLM-03). A 4xx that rejects the request (400, 401, 403, 404: a wrong
+  - Transport errors (a connection error, 408, 409, 429, 5xx, timeout) use the SDK's
+    backoff and do not use up attempts. If they outlast the SDK's retries, the stage ends
+    without a repair attempt: `llm_unavailable` for a connection error, a 408, 409, 429
+    or 5xx, and `llm_timeout` for a deadline (FR-LLM-03). A 4xx that rejects the request (400, 401, 403, 404: a wrong
     key, model or setting) is not retried and ends it with `llm_rejected`, since trying
     again gets the same answer until the configuration is fixed (the code tour's B1,
     2026-12-01). An error answer whose body is cut off counts by its status too (D-11).
@@ -670,6 +670,7 @@ attempts.**
   `TestGeneration_TransportErrorsDoNotConsumeRepairAttempts`,
   `TestGeneration_RejectedRequestEndsWithLLMRejectedAndIsNotRetried`,
   `TestGeneration_CutOffErrorBodyCountsByItsStatus`,
+  `TestGeneration_RetriesTimeoutConflictAndDroppedConnection`,
   `TestGeneration_CountsFailedAttemptsByReason`,
   `TestGeneration_LogsSchemaViolationAsAnomalyWithoutContent`,
   `TestAudienceAPI_ReturnsAttemptsUsed` (the attempt rows hold the raw output)
@@ -744,7 +745,7 @@ attempts.**
       `llm_unavailable`, `llm_rejected`, `sms_budget_too_small`, a broken connection, a
       cancel, and `superseded` (the page loads the current state).
     - A stream from the LLM that breaks after it started is not retried: the SDK
-      retries a request only until its response starts (SDK v2.23.0,
+      retries a request only until its response starts (SDK v2.25.0,
       `internal/requestconfig`), and the docs say the SDK ends the stream with an error
       on an `error` event (the streaming page, "Error events",
       https://platform.claude.com/docs/en/build-with-claude/streaming, checked
@@ -1470,7 +1471,7 @@ attempts.**
   - The adapter uses the official Go SDK (`anthropic-sdk-go/v2`, D-11). Its retry count
     and request timeout are always set from config, never left at the SDK defaults:
     `LLM_MAX_RETRIES` (default 2, 0-5), and the request timeout is the call's FR-LLM-03
-    deadline. In SDK v2.23.0 the request timeout bounds one HTTP request, and a request
+    deadline. In SDK v2.25.0 the request timeout bounds one HTTP request, and a request
     that times out is retried (its `internal/requestconfig`), so the adapter also puts
     the deadline on the call's context, which spans every retry. The SDK's own limit on
     a silent stream (5 minutes) is off, so that deadline is the only one (D-11).
@@ -1479,8 +1480,8 @@ attempts.**
   - Request bound: SDK retries happen inside one attempt and never start a repair
     attempt (FR-CNT-08). So one stage makes at most `3 × (1 + LLM_MAX_RETRIES)` HTTP
     requests (9 by default) and gets at most 3 billed responses. Requests that fail
-    with 429, 5xx or a connection error are assumed not to be billed (assumption).
-    `Messages.New` retries a 5xx or a dropped connection even when the server may have
+    with 408, 409, 429, 5xx or a connection error are assumed not to be billed
+    (assumption). `Messages.New` retries a 5xx or a dropped connection even when the server may have
     processed the request, so this stays an assumption.
     README states the bound (its demo mode, in `docs/WALKTHROUGH.md`), and the eval
     estimate prints it (EVAL-01).
@@ -1495,6 +1496,7 @@ attempts.**
   `TestMockLLM_DemoModeHandlesSampleBrief`, `TestMockLLM_DemoModeReadsItsVocabulary`,
   `TestMockLLM_DemoContentPassesEveryCheck`,
   `TestGeneration_CutOffErrorBodyCountsByItsStatus`,
+  `TestGeneration_RetriesTimeoutConflictAndDroppedConnection`,
   `TestAnthropicAdapter_ReadsTheAnswerFromTheLastTextBlock`,
   `TestAnthropicAdapter_StreamsAnswerTextAndRecordsUsage`
 - Code: `internal/config`, `internal/llm/anthropic`, `internal/llm/llmtest` (the
@@ -1972,7 +1974,7 @@ attempts.**
 
 **NFR-SEC-08 Dependency updates are proposed automatically (D-15).**
 - Accept:
-  - `.github/dependabot.yml` asks for weekly version updates of the Go modules
+  - `.github/dependabot.yml` asks for monthly version updates of the Go modules
     (`backend/`), the npm packages (`web/`), the GitHub Actions, and the base image of
     every Dockerfile in the repo, the Trivy image included.
   - A test fails when a `go.mod`, `package.json` or Dockerfile directory is added
@@ -1982,10 +1984,18 @@ attempts.**
   - nginx gets patch updates only, so it stays on the stable line that D-11 chose
     (1.30.x, not the 1.31 mainline). The rule ignores its minor and major updates, with
     the reason next to it.
+  - Minor and patch updates are grouped into one pull request per ecosystem, and a major
+    update stays outside the group. One docker group covers every Dockerfile directory,
+    so that the golang tag moves in the three of them together. What the groups leave
+    out, and what only the first monthly run can confirm, is in D-15.
   - Each update is a pull request that runs the full CI.
+  - Security updates of Go modules, npm packages and actions do not wait for the monthly
+    run. Dependabot has none for docker images: README "Security" says that
+    between two runs only Trivy in CI finds a vulnerable image, among those we run.
   - Dependabot security alerts are a repository setting, not part of this file; README
     "Security" says so.
 - Tests: `test_dependabot_covers_every_ecosystem_and_dockerfile`,
+  `test_dependabot_groups_minor_and_patch_updates_per_ecosystem`,
   `test_dependabot_ignores_the_majors_d11_rules_out`,
   `test_dependabot_proposes_only_patch_updates_for_nginx`
 - Code: `.github/dependabot.yml`, `scripts/test/dependabot_test.sh`

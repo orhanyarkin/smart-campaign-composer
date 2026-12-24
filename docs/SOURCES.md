@@ -9,6 +9,12 @@ link and the date it was checked where it is made. In one list:
 - GitHub, Dependabot alerts:
   https://docs.github.com/en/code-security/dependabot/dependabot-alerts/configuring-dependabot-alerts
   (checked 2026-11-29)
+- GitHub, Dependabot security updates (raised at the alert, not on the schedule):
+  https://docs.github.com/en/code-security/concepts/supply-chain-security/about-dependabot-security-updates
+  (checked 2026-12-24)
+- GitHub, which ecosystems get security updates (not docker):
+  https://docs.github.com/en/code-security/reference/supply-chain-security/supported-ecosystems-and-repositories
+  (checked 2026-12-24)
 - GitHub, protected branches:
   https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches
   (checked 2026-11-29)

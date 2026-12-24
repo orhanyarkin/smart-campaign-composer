@@ -116,7 +116,7 @@ order the work is done, what each slice closes, and when a slice counts as done.
   - CI jobs: `lint`, `test`, `security`, `trace` and `readme-smoke` (with e2e).
     - `security` runs gitleaks (including `ai-sessions/`), govulncheck and npm audit,
       and, added before S0 closed, Trivy on every runtime image (NFR-SEC-07, D-15).
-    - Dependabot proposes weekly dependency updates as pull requests (NFR-SEC-08).
+    - Dependabot proposes monthly dependency updates as pull requests (NFR-SEC-08).
     - Every action is pinned by SHA, and permissions are `contents: read`.
     - There are no secrets, and `scrub-sessions --check` runs.
   - `.claude` hooks: `block-env-bash.sh` and `format.sh`, with their tests, wired into

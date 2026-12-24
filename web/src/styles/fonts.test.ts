@@ -6,7 +6,7 @@ import { expect, it } from 'vitest'
 
 // The font the app ships must keep every Turkish letter, the circumflexed ones included
 // (the user's rule, slice 2): only the model is asked not to write them, names and
-// brands still may. Dependabot updates the font every week, so the check reads the files
+// brands still may. Dependabot proposes updates of the font, so the check reads the files
 // the build bundles: for each letter, the @font-face whose unicode-range covers it, and
 // that woff2 file's character map.
 

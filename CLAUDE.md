@@ -167,7 +167,8 @@ Everything runs in containers; `make help` lists the targets.
   `compose.ci.yaml`: CI only, the toolbox's Go cache mounts for the lint and test jobs
   (D-17).
 - `.github/workflows/ci.yml`: the jobs `lint`, `test`, `security`, `image-scan`,
-  `trace` and `readme-smoke`. `.github/dependabot.yml`: weekly dependency updates.
+  `trace` and `readme-smoke`. `.github/dependabot.yml`: monthly dependency updates, one
+  group of minor and patch updates per ecosystem.
 - `.claude/`: `settings.json`, `hooks/` (`block-env-bash.sh`, `block-push-main.sh`,
   `format.sh`), `agents/slice-reviewer.md` (run it at the end of each slice, before
   marking the pull request ready), `agents/ux-reviewer.md` (run it on the screenshots

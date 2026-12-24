@@ -20,7 +20,9 @@ developer tools after slice 8 (`ai-sessions/10b-dev-tools`), which also changed 
 D-12 and D-15. D-29 comes from bonus B-1 (`ai-sessions/11-bonus-schedule`), which also
 changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`). The
 dependency updates of 2026-12-24 (branch `dependency-updates`) changed D-11 and D-15. The
-comparison with the 5.6 models the same day (branch `model-5-6-eval`) added to D-09.
+comparison with the 5.6 models the same day (branch `model-5-6-eval`) added to D-09. The
+second round of updates after it (branch `dependency-updates-2`) changed D-11, D-15
+and D-28.
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -999,8 +1001,8 @@ call before seeing its numbers, and the thresholds were not changed after the re
       `LLM_MAX_RETRIES` (default 2), and the FR-LLM-03 deadline per attempt. SDK
       retries share that deadline, and `LLM_STAGE_TIMEOUT` (180 s) caps the whole stage.
     - One stage makes at most `3 × (1 + LLM_MAX_RETRIES)` = 9 HTTP requests and gets
-      at most 3 billed responses. Failed 429, 5xx and connection requests are assumed
-      not to be billed (assumption).
+      at most 3 billed responses. Failed 408, 409, 429, 5xx and connection requests are
+      assumed not to be billed (assumption).
     - The eval estimate prints this worst-case bound (D-09).
   - Update to v2.23.0 (2026-12-16), made 2026-12-24. Its source was compared with
     v2.15.0: the statuses it retries, the backoff, the stream reader and the
@@ -1018,6 +1020,19 @@ call before seeing its numbers, and the thresholds were not changed after the re
       `TestGeneration_CutOffErrorBodyCountsByItsStatus` fixes it. The eval counts any
       answer with an error status as not billed (FR-LLM-01), so such a call now adds 0 to
       `EVAL_MAX_USD` instead of its ceiling.
+  - Update to v2.25.0 (2026-12-18), made 2026-12-24, after the comparison with the 5.6
+    models (D-09), whose runs were made on v2.23.0. Its source was compared with
+    v2.23.0:
+    - Retries, backoff, timeouts, the stream reader, the accumulator, the call's
+      parameters and answer, and the `anthropic-version` it sends are the same. The
+      error type is the same too; only new error-code constants were added.
+    - One change is in the client code: the SDK's default HTTP client now keeps HTTP/2 on
+      a bare transport. It does not reach us, since the adapter passes its own
+      `http.Client`.
+    - `TestGeneration_RetriesTimeoutConflictAndDroppedConnection` was added for retries
+      no test held: a 408, a 409 and a dropped connection. It passes on both versions.
+      The SDK's `x-should-retry` header and its own backoff times are still held by no
+      test. The update was not tried on the real Claude API.
   - Cost: the module's `go.mod` lists AWS, Google and OpenTelemetry dependencies for its
     Bedrock, Vertex and telemetry sub-packages. Only imported packages are compiled,
     but `go.sum` grows.
@@ -1080,7 +1095,7 @@ call before seeing its numbers, and the thresholds were not changed after the re
   - Frontend routing: vue-router 4.6.5 (2026-11-13, the `v4-latest` tag, one
     dependency), not 5.5.3, which pulls 16 dependencies for file-based routing we do
     not use. Composables instead of Pinia.
-  - Frontend tooling: Vite 8.4.2, Vitest 5.1.2 with @vue/test-utils 2.6.0,
+  - Frontend tooling: Vite 8.4.5, Vitest 5.1.2 with @vue/test-utils 2.6.0,
     Playwright 1.66.1, ESLint 10.16.0 with eslint-plugin-vue 10.13.0, Prettier 3.10.1,
     vue-tsc 3.3.14.
     - TypeScript 7.0.2 is the latest release. Slice 0 checks whether vue-tsc supports
@@ -1253,8 +1268,8 @@ call before seeing its numbers, and the thresholds were not changed after the re
     ports to 127.0.0.1 only.
   - Browser tests: `mcr.microsoft.com/playwright:v1.66.1-noble` with
     `@playwright/test` 1.66.1, the versions matched so the bundled browsers fit. The
-    image ships Node 26.15.1 and the web build runs on 26.14.0 (`node --version` in both
-    images, checked 2026-12-24), both inside the `^26.0.0` of `web/package.json`; the
+    image ships Node 26.15.1 and the web build runs on 26.15.1 too (`node --version` in
+    both images, checked 2026-12-24), inside the `^26.0.0` of `web/package.json`; the
     Playwright image picks its own Node, so the two can differ. It runs against the compose
     stack on its network (`make e2e`), with `shm_size` raised for Chromium instead of
     sharing the host's IPC namespace. The browser opens the UI at
@@ -1433,8 +1448,9 @@ call before seeing its numbers, and the thresholds were not changed after the re
 
 ## D-15 Supply chain: image scans with expiring exceptions, and Dependabot
 - **Status:** accepted, 2026-11-28. Added before slice 0 closed, at the user's request
-  (`ai-sessions/03-skeleton`). Changed on 2026-12-24, the user's decision: gosu is built
-  in the db image instead of excepted from the scan.
+  (`ai-sessions/03-skeleton`). Changed on 2026-12-24, the user's decisions: gosu is built
+  in the db image instead of excepted from the scan, and Dependabot's version updates
+  are monthly and grouped instead of weekly and one by one.
 - **Context:**
   - CI checked secrets (gitleaks), Go code (govulncheck) and web dependencies
     (npm audit), but not the images it runs.
@@ -1490,9 +1506,47 @@ call before seeing its numbers, and the thresholds were not changed after the re
   - The db image is for local development and the tests only. A real deployment uses a
     managed Postgres service (README "Security", `docs/SECURITY.md`).
 - **Decision on dependency updates (Dependabot):**
-  - `.github/dependabot.yml` proposes weekly version updates for the Go modules, the
+  - `.github/dependabot.yml` proposes monthly version updates for the Go modules, the
     npm packages, the GitHub Actions and the base image of every Dockerfile. The Trivy
     image moved into `tools/trivy/Dockerfile` so that it is one of them.
+  - Since 2026-12-24 (the user's decision; before, weekly and one pull request for each
+    update) the minor and patch updates of an ecosystem come as one pull request, and a
+    major update as one of its own. GitHub's options reference says that "Any outdated
+    dependencies that do not match a rule are updated in individual pull requests"
+    (https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#groups--,
+    checked 2026-12-24).
+  - The docker entry lists every Dockerfile directory under one group, so the golang tags
+    of `backend/`, `tools/` and `db/`, which must be equal, move in one pull request, and
+    so do the two nginx tags (D-28). **To confirm on the first monthly run:** the docs do
+    not say this of a group without `group-by`, and they describe `group-by:
+    dependency-name` as one pull request "rather than separate pull requests per
+    directory" (the options reference, `group-by`). Dependabot's source says it: it
+    compiles the changes of all listed directories into one pull request
+    (`updater/lib/dependabot/updater/group_update_creation.rb` in
+    https://github.com/dependabot/dependabot-core, read 2026-12-24). `group-by` was not
+    used, because it makes one pull request for each image. If the source was misread,
+    the golang and nginx shell tests fail on the pull requests, so a mismatch cannot
+    slip in.
+  - Two kinds of update stay outside the groups, as the source has it
+    (`semver_grouping_rules.rb`, next to that file):
+    - A dependency whose latest version is a major one. It comes alone, and while that
+      major is open its minor and patch releases are most likely not proposed at all
+      (Node 27 would hide 26.x). To stay on the old major, add an `ignore` for the new
+      one with its reason; the ignored majors are not affected.
+    - An image whose tag is not a version: the backend's distroless base (`nonroot`,
+      pinned by digest) most likely comes as a pull request of its own.
+  - **Security updates do not wait for the monthly run, except for docker.**
+    - `schedule.interval` is documented as "Define whether to look for version updates",
+      and a security update starts "when a Dependabot alert is raised"
+      (https://docs.github.com/en/code-security/concepts/supply-chain-security/about-dependabot-security-updates,
+      checked 2026-12-24). The groups name `applies-to: version-updates`, so they leave security updates
+      alone. The repository setting is on (read through the API, 2026-12-24).
+    - GitHub's table of ecosystems gives security updates as supported for gomod, npm and
+      github-actions, and as **"Not supported" for docker**
+      (https://docs.github.com/en/code-security/reference/supply-chain-security/supported-ecosystems-and-repositories,
+      checked 2026-12-24). So between two monthly runs only Trivy finds a vulnerable
+      image, and only among the ones it scans. The user chose monthly for docker with this known; weekly for docker
+      alone was the other option.
   - compose.yaml names only images we build (`scc-*:local`, each with a `build:`), so
     the `docker-compose` ecosystem would find nothing to update and is not configured.
     GitHub says Dependabot "supports Docker Compose in a similar way to Docker", which
@@ -1530,8 +1584,14 @@ call before seeing its numbers, and the thresholds were not changed after the re
     source, so a new gosu release has to be noticed by hand. GitHub makes the archive;
     if its bytes ever change for the same tag, the build stops until the checksum is
     checked and written again.
-  - The golang updates of `backend/`, `tools/` and `db/` most likely arrive as three pull
-    requests (assumption), and each fails alone; they are merged on one branch.
+  - A vulnerable base image can go unnoticed: Dependabot opens no security pull request
+    for docker, and Trivy runs only in CI, on a pull request or a push to `main`, or with
+    `make trivy`. While nobody pushes, nothing reports it. The toolchain images (node,
+    Playwright, golangci-lint, gitleaks, Trivy itself) are not scanned at all, so for
+    them the monthly update is the only news.
+  - `@playwright/test` (npm) and the Playwright image (docker) must match (D-11) and are
+    in two ecosystems, so their updates most likely arrive as two pull requests, one in
+    each group (assumption); they are merged together, on one branch.
   - nginx's move to its next stable line is a minor update, which Dependabot will not
     propose. Someone has to check nginx.org and change `web/Dockerfile` by hand.
   - Dependabot pull requests change exact pins, and the lockfiles and Dockerfiles are the
@@ -2305,8 +2365,8 @@ call before seeing its numbers, and the thresholds were not changed after the re
   - Both run nginx as its unprivileged user on a read-only root with a tmpfs `/tmp`,
     with every capability dropped. The image is in `SCAN_IMAGES`, built by `make trivy`,
     and its directory is in Dependabot's docker list; a shell test checks the digest
-    pin, the `apk upgrade`, and that its nginx tag is the web image's, so Dependabot's
-    two nginx pull requests are merged together, as Playwright's are (D-11).
+    pin, the `apk upgrade`, and that its nginx tag is the web image's. Dependabot's
+    docker group is there to move both tags in one pull request (D-15).
   - Another shell test checks that every path of the document goes through a
     location of the proxy to the api, so a new route cannot be missing from "Try it
     out".

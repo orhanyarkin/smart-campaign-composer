@@ -1,12 +1,28 @@
 # Dependabot version updates (NFR-SEC-08, D-15). Each update is a pull request that runs
 # the same CI as any change: lint, tests, the security scans and the README smoke run.
+#
+# Once a month, each ecosystem brings its minor and patch updates in one pull request (its
+# group). A major update stays outside the group and comes as a pull request of its own.
+# While it is open, the minor and patch updates of that dependency most likely do not come;
+# ignore a major we do not take, with its reason (D-15).
+#
+# The schedule and the groups are for version updates only. A security update of a Go
+# module, an npm package or an action comes when its alert is raised, not once a month
+# (a repository setting, on for this repository). Dependabot has no security updates for
+# docker: between two monthly runs only Trivy in CI finds a vulnerable image, and
+# only among the images we run (D-15).
 version: 2
 updates:
   - package-ecosystem: gomod
     directory: /backend
     schedule:
-      interval: weekly
+      interval: monthly
     open-pull-requests-limit: 5
+    groups:
+      go-minor-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
 
   # @playwright/test (npm) and the Playwright image in web/Dockerfile (docker) must stay
   # on the same version, so its browsers fit (D-11). They are in two ecosystems here, so
@@ -15,8 +31,13 @@ updates:
   - package-ecosystem: npm
     directory: /web
     schedule:
-      interval: weekly
+      interval: monthly
     open-pull-requests-limit: 5
+    groups:
+      npm-minor-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
     ignore:
       # D-11 chose vue-router 4 (one dependency) over 5 (sixteen, for file-based routing
       # we do not use).
@@ -30,14 +51,18 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    groups:
+      actions-minor-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
 
   # Every base image is in a Dockerfile; compose.yaml only names images we build.
-  # web/Dockerfile and tools/devtools/Dockerfile stay on the same nginx tag (D-28, a
-  # shell test checks it): their updates most likely arrive as two pull requests
-  # (assumption); merge them together, on one branch. The same goes for the golang tag of
-  # backend/, tools/ and db/ (D-15, a shell test checks it): a pull request that moves
-  # one of them alone fails that test.
+  # One entry and one group cover every directory, so that tags that must stay equal move in
+  # the same pull request: golang in backend/, tools/ and db/ (D-15), and nginx in web/ and
+  # tools/devtools/ (D-28). The first monthly run has to confirm it (D-15). Shell tests
+  # fail on a pull request that moves one of them alone.
   - package-ecosystem: docker
     directories:
       - /backend
@@ -47,7 +72,12 @@ updates:
       - /tools/trivy
       - /web
     schedule:
-      interval: weekly
+      interval: monthly
+    groups:
+      docker-minor-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
     ignore:
       # D-11: nginx stays on the stable line (1.30.x); 1.31 is mainline. Only patch
       # releases are proposed. A move to the next stable line is a minor update, so it

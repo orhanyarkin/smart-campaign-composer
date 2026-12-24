@@ -36,16 +36,28 @@ covered the `gosu` binary of the upstream postgres image went when the db image 
 to build `gosu` itself (D-15). The file stays, with an empty list, and the scan still
 reads it. Trivy gets the images as saved tar files and never the Docker socket.
 
-**Dependency updates** (NFR-SEC-08). Dependabot proposes weekly updates for the Go
+**Dependency updates** (NFR-SEC-08). Dependabot proposes monthly updates for the Go
 modules, the npm packages, the GitHub Actions and the base image of every Dockerfile
-(`.github/dependabot.yml`). Each one is a pull request that runs the full CI, scans
-included. It skips the majors that D-11 rules out (vue-router 5 and TypeScript 7), and
-proposes only patch releases of nginx, which stays on its stable line (1.30.x; 1.31 is
-mainline; sources in D-11). Moving to the next stable line is done by hand. Dependabot
-*security alerts* are a separate repository setting (Settings → Advanced Security,
-under "Security and quality", per GitHub's "Configuring Dependabot alerts",
+(`.github/dependabot.yml`). Minor and patch updates are grouped into one pull request
+per ecosystem, a major update stays outside the group (D-15 has the exceptions), and
+each runs the full CI, scans included. It skips the majors that D-11 rules out
+(vue-router 5 and TypeScript 7), and proposes only patch releases of nginx, which stays
+on its stable line (1.30.x; 1.31 is mainline; sources in D-11). Moving to the next
+stable line is done by hand. Dependabot *security alerts* are a separate repository
+setting (Settings → Advanced Security, under "Security and quality", per GitHub's
+"Configuring Dependabot alerts",
 https://docs.github.com/en/code-security/dependabot/dependabot-alerts/configuring-dependabot-alerts,
 checked 2026-11-29); this file does not turn them on. They are on for this repository.
+
+**Security updates do not wait for the monthly run, except for images.** For a Go module,
+an npm package or an action, Dependabot opens a pull request when the alert is raised
+(this is on for the repository too). **For Docker images it opens none**: GitHub lists
+docker's security updates as "Not supported"
+(https://docs.github.com/en/code-security/reference/supply-chain-security/supported-ecosystems-and-repositories,
+checked 2026-12-24). Between two monthly runs only Trivy finds a vulnerable image, among
+the four it scans, and it runs only in CI, on a pull request or a push to `main`, or with
+`make trivy`. While nobody pushes, nothing reports it. The toolchain images of the tests
+are not scanned.
 
 **The db image is for local development only.** It is the upstream postgres image with
 its Alpine packages upgraded and its `gosu` built again with the backend's Go, from the
