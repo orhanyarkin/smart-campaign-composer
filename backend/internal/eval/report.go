@@ -225,7 +225,14 @@ func Report(g Graded) string {
 		w("**PARTIAL:** the run stopped at its cap or was interrupted. Every call it paid for is below.\n\n")
 	}
 	o := h.Options
-	w("- Variables: `%s`.\n", variables(o, true))
+	if len(rec.Runs) > 0 {
+		w("- Pooled from %d runs, every rate and percentile over all their calls:\n", len(rec.Runs))
+		for _, r := range rec.Runs {
+			w("  - `%s`, %s, commit `%s`: `%s`\n", r.Label, r.Started, r.Commit, variables(r.Options, true))
+		}
+	} else {
+		w("- Variables: `%s`.\n", variables(o, true))
+	}
 	w("- Calls: %d recorded of %d planned. Cases set `%s`. LLM_MAX_RETRIES=%d.\n", len(rec.Calls), h.Estimate.Calls, h.CasesHash, h.MaxRetries)
 	w("- Code: commit `%s`. The fixed prompts sent are in the record's first line, in full; their hashes:", h.Commit)
 	for _, k := range sortedKeys(h.Prefixes) {
@@ -250,6 +257,9 @@ func Report(g Graded) string {
 	}
 
 	audience, contentStats := split(all)
+	if len(rec.Runs) > 0 {
+		writePooled(&b, all)
+	}
 	if len(audience) > 0 {
 		w("## Audience call\n\n")
 		w("| Model | Effort | Calls | Errors | First valid | Exact rule, first | Exact rule, final | Dropped criteria | False blocks | Wider (injection) | Attempts per call | First attempt p50 / p95 s | Stage p50 / p95 s | Cost per call |\n")

@@ -73,6 +73,10 @@ they also show the measures added since (such as the action verb before the link
 `make eval-report` rewrites them with those, and `git checkout` brings the originals
 back.
 
+`make eval-report RUN="<file> <file> <file>" LABEL=<name>` writes one report over the
+calls of several runs, for runs that alternate two settings: its rates and percentiles
+are of all the calls together, not an average of the runs.
+
 **What it cost** (D-09, `eval/results/ledger.md`): 11 runs, $5.19 computed from usage.
 The Console bill matched the first six, the model choice, at $2.98; the five later runs
 of the content call, for the copy rules, are computed only.

@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"os/signal"
 	"strings"
 	"syscall"
@@ -29,8 +30,9 @@ const (
 type ClientFactory func(cfg config.Eval) (llm.Streamer, error)
 
 // Main is cmd/eval: `run` (the default) runs the eval, and `report -run <record>`
-// grades a recorded run again and rewrites its report, with no call. Make passes the
-// make variables of EVAL-01 as the flags below.
+// grades a recorded run again and rewrites its report, with no call. With several records
+// and a label it writes one report over all their calls. Make passes the make variables
+// of EVAL-01 as the flags below.
 func Main(args []string, env config.Lookup, stdout, stderr io.Writer, newClient ClientFactory, clk clock.Clock) int {
 	if len(args) > 0 && args[0] == "report" {
 		return mainReport(args[1:], stdout, stderr)
@@ -108,20 +110,39 @@ func Main(args []string, env config.Lookup, stdout, stderr io.Writer, newClient 
 func mainReport(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("eval report", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	run := fs.String("run", "", "the record to grade again: eval/results/<date>-<label>.jsonl")
+	run := fs.String("run", "", "the record to grade again: eval/results/<date>-<label>.jsonl; several, space-separated, are pooled into one report")
+	label := fs.String("label", "", "names a pooled report")
 	if err := fs.Parse(args); err != nil {
 		return ExitFailed
 	}
-	if *run == "" {
+	paths := strings.Fields(*run)
+	if len(paths) == 0 {
 		_, _ = fmt.Fprintln(stderr, "eval report: give the record with -run (make eval-report RUN=<file>)")
 		return ExitFailed
 	}
-	rec, err := ReadRecord(*run)
-	if err != nil {
-		_, _ = fmt.Fprintln(stderr, "eval report:", err)
-		return ExitFailed
+	recs := make([]Record, len(paths))
+	for i, p := range paths {
+		var err error
+		if recs[i], err = ReadRecord(p); err != nil {
+			_, _ = fmt.Fprintln(stderr, "eval report:", err)
+			return ExitFailed
+		}
 	}
-	path, err := WriteReport(rec, *run)
+	rec, target := recs[0], paths[0]
+	if len(recs) > 1 {
+		var err error
+		if rec, err = Pool(*label, recs); err != nil {
+			_, _ = fmt.Fprintln(stderr, "eval report:", err)
+			return ExitFailed
+		}
+		// A run's own report must not be overwritten by a pooled one.
+		target = pooledPath(rec, paths[0])
+		if _, err := os.Stat(target); err == nil {
+			_, _ = fmt.Fprintf(stderr, "eval report: %s is a run's record; give the pooled report another label\n", target)
+			return ExitFailed
+		}
+	}
+	path, err := WriteReport(rec, target)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "eval report:", err)
 		return ExitFailed

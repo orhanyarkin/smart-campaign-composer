@@ -2604,7 +2604,11 @@ is verified.
   - Each run writes, under `eval/results/` (committed):
     - `<date>-<label>.jsonl`: every attempt's raw answer, stop reason, usage and
       latency. The graders read only this record, so `make eval-report RUN=<file>`
-      grades a run again without a call, for example after a grader fix. It grades
+      grades a run again without a call, for example after a grader fix. With several
+      files in `RUN` and a `LABEL` it writes one report over all their calls: every rate
+      and percentile is of the calls together, not an average of the runs (D-09, the
+      final of a comparison). It refuses runs with other cases, prompts, schemas,
+      settings or prices. It grades
       against today's case set; when that set's hash differs from the one the record
       names, the report says so at its top, since a gold rule may have changed under
       the run (the code tour's B7, 2026-12-01). Its first line pins what was measured: the git revision, marked dirty when `backend/` had
@@ -2640,6 +2644,9 @@ is verified.
   `TestEval_RejectsAPromptFormTheAppDoesNotHave`,
   `TestEval_CountsAnAttemptWithoutAnswerAsError`,
   `TestEval_RegradesARunFromItsRecordWithoutCalls`,
+  `TestEvalReport_PoolsRunsOverEveryCallNotTheirAverages`,
+  `TestEvalReport_RefusesToPoolRunsThatMeasuredDifferentThings`,
+  `TestEval_WritesAPooledReportWithoutTouchingTheRunsOwn`,
   `TestEvalReport_WarnsWhenTheCaseSetChangedSinceTheRun`,
   `TestEval_WritesRecordReportAndLedgerRow`,
   `TestEval_FlagsAnswerServedByAnotherModel`,
