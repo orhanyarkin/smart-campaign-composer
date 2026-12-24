@@ -69,6 +69,10 @@ test_trivy_scans_every_image_compose_runs() {
     awk '/^FROM / { last = "" } { last = last $0 "\n" } END { printf "%s", last }' "$REPO_ROOT/$dockerfile" |
       grep -qxF 'RUN apk upgrade --no-cache' || fail "$dockerfile must run apk upgrade in its final stage"
   done
+  # The db image's own gosu comes from a release's source, pinned by checksum (D-15).
+  grep -A1 -E '^ADD --checksum=sha256:[0-9a-f]{64} \\$' "$REPO_ROOT/db/Dockerfile" |
+    grep -qE '^    https://github\.com/tianon/gosu/archive/refs/tags/[0-9.]+\.tar\.gz ' ||
+    fail "db/Dockerfile must take gosu's source from a release tag, pinned by checksum"
   # The devtools image copies Swagger UI's files out of its image, pinned by digest
   # (D-28); that image itself is never run.
   grep -qE "^FROM swaggerapi/swagger-ui:v[0-9.]+@sha256:[0-9a-f]{64} AS swagger-ui$" "$REPO_ROOT/tools/devtools/Dockerfile" ||
@@ -90,6 +94,46 @@ test_trivy_scans_every_image_compose_runs() {
   sed 's|:/scan:ro"|:/scan"|' "$makefile" >"$TEST_TMP/Makefile"
   assert_status 1 check_scan_setup "$TEST_TMP/compose.yaml" "$TEST_TMP/Makefile"
   assert_contains "$OUTPUT" "mounted read-only"
+}
+
+# check_go_images root: fails unless the backend, the toolbox and the db image's gosu are
+# built on the same golang tag, with its patch version, and no other Dockerfile uses
+# another one.
+check_go_images() {
+  local root="$1" file tag want=""
+  for file in backend/Dockerfile tools/Dockerfile db/Dockerfile; do
+    grep -qE '^FROM golang:[0-9]+\.[0-9]+\.[0-9]+-[a-z]+( AS [a-z]+)?$' "$root/$file" ||
+      fail "$file has no stage on a golang image with a full version"
+  done
+  while IFS=: read -r file _ tag; do
+    tag="${tag%% *}"
+    want="${want:-$tag}"
+    [[ "$tag" == "$want" ]] || fail "$file builds on golang:$tag, another on golang:$want; they must match"
+  done < <(cd "$root" && find . -name Dockerfile -not -path '*/node_modules/*' -exec grep -HE '^FROM golang:' {} + | sort)
+}
+
+# Covers: NFR-SEC-07
+# govulncheck runs on the toolbox's Go and judges its standard library, so its answer
+# holds for the backend's binaries only when both are built with the same Go. gosu is
+# rebuilt to get that Go's fixes too.
+test_go_images_use_one_golang_version() {
+  check_go_images "$REPO_ROOT"
+
+  # The check itself catches each of the three when it moves alone, and a floating tag.
+  new_temp_dir
+  local file dir
+  for file in backend tools db; do
+    for dir in backend tools db; do
+      mkdir -p "$TEST_TMP/$dir"
+      cp "$REPO_ROOT/$dir/Dockerfile" "$TEST_TMP/$dir/Dockerfile"
+    done
+    sed -i -E 's/^(FROM golang:[0-9]+\.[0-9]+)\.[0-9]+/\1.99/' "$TEST_TMP/$file/Dockerfile"
+    assert_status 1 check_go_images "$TEST_TMP"
+    assert_contains "$OUTPUT" "they must match"
+    sed -i -E 's/^(FROM golang:[0-9]+\.[0-9]+)\.99/\1/' "$TEST_TMP/$file/Dockerfile"
+    assert_status 1 check_go_images "$TEST_TMP"
+    assert_contains "$OUTPUT" "$file/Dockerfile has no stage on a golang image with a full version"
+  done
 }
 
 # gitleaks_recipe prints the recipe lines of the gitleaks target.
@@ -129,9 +173,11 @@ test_gitleaks_tree_scan_skips_only_env_files() {
 }
 
 # check_ignores file: fails unless every entry has an id, at least one path, a statement
-# and an expired_at date.
+# and an expired_at date. A file without entries must say so with `vulnerabilities: []`,
+# so a list that the check cannot read does not pass as an empty one.
 check_ignores() {
   awk '
+    /^vulnerabilities: \[\]$/ { empty = 1 }
     function check() {
       if (id == "") return
       if (!paths) problems = problems id ": no paths (an ignore must be limited to a path)\n"
@@ -152,7 +198,8 @@ check_ignores() {
     /^    [a-z_]+:/ { in_paths = 0; in_statement = 0 }
     END {
       check()
-      if (n == 0) problems = problems "no entries under vulnerabilities\n"
+      if (n == 0 && !empty) problems = problems "no entries, and no `vulnerabilities: []` that says so\n"
+      if (n > 0 && empty) problems = problems "`vulnerabilities: []` beside entries\n"
       printf "%s", problems
       exit problems != ""
     }
@@ -164,11 +211,22 @@ test_trivy_ignores_have_a_path_a_reason_and_an_expiry() {
   [[ -f "$ignore_file" ]] || fail "missing $ignore_file"
   assert_status 0 check_ignores "$ignore_file"
 
-  # The check catches an entry without a path, a reason or an expiry.
+  # The list may be empty, so the rules are tried on an entry of the test's own: the
+  # check accepts it whole, and catches it without a path, a reason or an expiry.
   new_temp_dir
-  local mutation
-  for mutation in '/^      - usr\/local\/bin\/gosu$/d' '/^      .* is not linked/d' '/^    expired_at:/d'; do
-    awk 'BEGIN { n = 0 } /^  - id:/ { n++ } n <= 1 { print }' "$ignore_file" | sed -E "$mutation" >"$TEST_TMP/ignore.yaml"
+  local entry="$TEST_TMP/entry.yaml" mutation
+  printf '%s\n' 'vulnerabilities:' '  - id: CVE-2026-00000' '    paths:' \
+    '      - usr/local/bin/example' '    statement: >-' \
+    '      HIGH in example: the package is not linked.' '    expired_at: 2027-01-31' >"$entry"
+  assert_status 0 check_ignores "$entry"
+  for mutation in '/^      - usr/d' '/^      HIGH/d' '/^    expired_at:/d'; do
+    sed "$mutation" "$entry" >"$TEST_TMP/ignore.yaml"
     assert_status 1 check_ignores "$TEST_TMP/ignore.yaml"
+    assert_contains "$OUTPUT" "CVE-2026-00000: no"
   done
+  # ... and a list that lost its entries, or one marked empty that has some.
+  echo 'vulnerabilities:' >"$TEST_TMP/ignore.yaml"
+  assert_status 1 check_ignores "$TEST_TMP/ignore.yaml"
+  sed 's/^vulnerabilities:$/vulnerabilities: []/' "$entry" >"$TEST_TMP/ignore.yaml"
+  assert_status 1 check_ignores "$TEST_TMP/ignore.yaml"
 }

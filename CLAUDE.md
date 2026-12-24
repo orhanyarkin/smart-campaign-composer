@@ -156,8 +156,11 @@ Everything runs in containers; `make help` lists the targets.
   working-tree secret scan, which skips the local env files git ignores;
   `tools/devtools/`: the developer tools' image (Swagger UI and the database proxy,
   D-28).
-- `db/Dockerfile`: the local-development Postgres (upstream plus `apk upgrade`).
-- `.trivyignore.yaml`: image-scan exceptions, each with a path, a reason and an expiry.
+- `db/Dockerfile`: the local-development Postgres (upstream plus `apk upgrade`, and its
+  `gosu` built again from a pinned source). Its golang tag is the same as in
+  `backend/Dockerfile` and `tools/Dockerfile`; a shell test checks it.
+- `.trivyignore.yaml`: image-scan exceptions, each with a path, a reason and an expiry;
+  none today.
 - `compose.yaml`: the app services, plus the `test` profile (`tools`, `test-db`,
   `web-dev`, `e2e`, `trivy`), the `eval` profile (`eval`, which may write only
   under `eval/`) and the `devtools` profile (`api-docs`, `db-proxy`).

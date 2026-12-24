@@ -35,7 +35,9 @@ updates:
   # Every base image is in a Dockerfile; compose.yaml only names images we build.
   # web/Dockerfile and tools/devtools/Dockerfile stay on the same nginx tag (D-28, a
   # shell test checks it): their updates most likely arrive as two pull requests
-  # (assumption); merge them together, on one branch.
+  # (assumption); merge them together, on one branch. The same goes for the golang tag of
+  # backend/, tools/ and db/ (D-15, a shell test checks it): a pull request that moves
+  # one of them alone fails that test.
   - package-ecosystem: docker
     directories:
       - /backend

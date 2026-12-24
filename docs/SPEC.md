@@ -1938,14 +1938,20 @@ attempts.**
     opt-in `devtools` profile (D-28). A HIGH or CRITICAL finding fails it.
   - Each of those images is one we build. nginx and postgres take the fixed Alpine
     packages at build time (`apk upgrade`); the backend image is distroless.
+  - The db image's `gosu` is built from its release's source, pinned by version and
+    checksum, instead of upstream's binary, whose Go standard library has known
+    vulnerabilities.
+  - The backend, the toolbox (whose Go govulncheck judges) and that `gosu` are built on
+    the same golang image tag.
   - An exception lives only in `.trivyignore.yaml`. It is limited to a path and carries
     a statement and an `expired_at` date. After that date the finding counts again and
-    the job fails until someone looks again.
+    the job fails until someone looks again. The list is empty since 2026-12-24.
   - Trivy gets the images as saved tar files, mounted read-only. It never gets the
     Docker socket.
   - The db image is for local development and the tests only; a real deployment uses a
     managed Postgres service.
 - Tests: `test_trivy_scans_every_image_compose_runs`,
+  `test_go_images_use_one_golang_version`,
   `test_trivy_ignores_have_a_path_a_reason_and_an_expiry`. Proof:
   `.github/workflows/ci.yml#make trivy`
 - Code: `Makefile` (`trivy`), `.trivyignore.yaml`, `db/Dockerfile`, `web/Dockerfile`,

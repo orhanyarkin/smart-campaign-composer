@@ -1282,7 +1282,11 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
     entrypoint.
   - Scan only the images we build, and leave postgres out. *(raised, not chosen)*
   - Scan postgres, and accept the gosu findings in an ignore file, each with a reason
-    and an expiry. **(chosen)**
+    and an expiry. **(chosen until 2026-12-24)**
+  - Build the same gosu version again, with the backend's Go, in `db/Dockerfile`, and
+    leave the entrypoint alone. **(chosen by the user, 2026-12-24)** Four new HIGH CVEs
+    in go1.24.6 would have made the list 30 long, and postgres:19.0-alpine, rebuilt
+    upstream on 2026-12-17, still had the same binary.
 - **Decision on image scanning (Trivy):**
   - `make trivy` (and the CI job that runs it, `image-scan` since D-17) scans every
     image compose runs outside the test profile: backend, web and db, and since D-28
@@ -1294,13 +1298,26 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
   - The web image and the new db image (`db/Dockerfile`) run `apk upgrade`. The
     upstream postgres entrypoint is left as it is.
   - `.trivyignore.yaml` holds the exceptions. Every entry is limited to a path and has
-    a statement and an `expired_at`. Today it holds the 26 gosu CVEs, each limited to
-    `usr/local/bin/gosu`, expiring 2027-02-26. Their reason, checked 2026-11-28: none
-    of the affected packages is linked into the binary (`go tool nm`), except `os`,
-    which has no `os.Root` symbol; gosu only switches to the postgres user and execs
-    postgres at container start.
-  - Checked in slice 0: with the same file and `expired_at` set to a past date, Trivy
-    reported all 26 again and exited 1.
+    a statement and an `expired_at`. It held 26 gosu CVEs, each limited to
+    `usr/local/bin/gosu`, until gosu was built here; since 2026-12-24 the list is empty.
+  - The empty list stays, as `vulnerabilities: []` with an example entry in a comment.
+    `make trivy` still passes the file to Trivy, and the shell test tries its rules on
+    an entry of its own, so the next exception needs an entry and nothing else.
+  - Checked in slice 0: with the 26 entries' `expired_at` set to a past date, Trivy
+    reported all of them again and exited 1.
+- **Decision on gosu (2026-12-24):**
+  - `db/Dockerfile` builds gosu 1.20, the version upstream ships, on the golang image
+    of the backend and the toolbox, and copies it over upstream's binary. The three
+    golang tags must be equal (`test_go_images_use_one_golang_version`).
+  - The source is the archive of the release tag 1.20 (commit 29b939a), pinned by its
+    SHA-256 with `ADD --checksum`: another content stops the build. The archive was
+    compared with a git checkout of that commit and is the same. gosu's own go.sum pins
+    its two modules. The Go module proxy has no `v1.20.0`, since upstream's tags are not
+    semantic versions, so `go install …@v1.20.0` does not work.
+  - Checked 2026-12-24, Trivy 0.77.0 with no ignore file: upstream's binary has 30
+    findings, ours none, and the whole db image none. In compose projects of their own,
+    the new image started on an empty volume, and on one that the old image had filled:
+    the same 11 migrations and 5,000 users, postgres running as uid 70.
   - The db image is for local development and the tests only. A real deployment uses a
     managed Postgres service (README "Security", `docs/SECURITY.md`).
 - **Decision on dependency updates (Dependabot):**
@@ -1340,7 +1357,12 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
     can differ in their Alpine package versions.
   - A new Trivy database can fail a commit that changed nothing. That is the point of
     the scan, and the fix is a rebuild, an upgrade or a new, dated exception.
-  - The exceptions need a look before 2027-02-26, or CI fails then.
+  - gosu is ours to update: Dependabot proposes the golang image under it, not its
+    source, so a new gosu release has to be noticed by hand. GitHub makes the archive;
+    if its bytes ever change for the same tag, the build stops until the checksum is
+    checked and written again.
+  - The golang updates of `backend/`, `tools/` and `db/` most likely arrive as three pull
+    requests (assumption), and each fails alone; they are merged on one branch.
   - nginx's move to its next stable line is a minor update, which Dependabot will not
     propose. Someone has to check nginx.org and change `web/Dockerfile` by hand.
   - Dependabot pull requests change exact pins. D-11 records the versions as checked
