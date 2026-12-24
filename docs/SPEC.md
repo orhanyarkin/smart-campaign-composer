@@ -2761,6 +2761,10 @@ is verified.
     `low`. With the copy principles of FR-CNT-18, `medium` took 12.6 s to the first
     text at p95, over the 10 s gate; `low` passes, and the user found no difference in
     the quality of the copy.
+  - Kept on 2026-12-24 (D-09, `eval/results/2026-12-24-final-audience.md` and
+    `eval/results/2026-12-24-final-content.md`): Sonnet 5.6 at `low` (audience) and at
+    `medium` (content) were compared with the defaults over 78 calls each and did not
+    meet the rule for a replacement.
 - Tests: `TestConfig_DefaultModelsMatchDecisionsRecord` (parses the DECISIONS.md entry),
   `TestEvalReport_AppliesTheA41Gates`,
   `TestEvalReport_CountsAFalseBlockAgainstTheExactRuleGate`,
@@ -2907,7 +2911,7 @@ the generated copy (2026-12-01).
     audience (non-streaming) and content (streaming).
   - Each call's model and effort come from its own env vars (FR-LLM-01) and were chosen
     by the eval (EVAL-03, D-09): `claude-sonnet-5-5` at `medium` for the audience call,
-    `claude-opus-5-5` at `medium` for the content call.
+    `claude-opus-5-5` at `low` for the content call.
   - Reason for two separate settings: the audience call is a short extraction and the
     content call is streamed writing. They may favour different cost/latency points.
   - Cost is per campaign, not per recipient (assumption, from the design: the LLM never
@@ -3040,6 +3044,9 @@ the generated copy (2026-12-01).
     uses the expected estimate and the mid-run cap is the hard limit (EVAL-01).
   - `REPEAT=1` throughout. With 26 samples, p95 latency is noisy, and the report says so.
     `REPEAT=3` stays possible only if the budget allows.
+  - The comparison with the 5.6 models (2026-12-24, D-09) had a budget of its own, $8 for
+    all runs: $3.71 computed from usage in 15 runs. Its final is three alternating runs
+    per setting, pooled into one report of 78 calls each.
 - **A-31 Ports:** web 8080 (UI plus the `/api` and `/r/` proxy), api 8081, worker 8082
   (health/metrics), mock provider 8090, all on 127.0.0.1. Postgres is not published.
   The opt-in `devtools` profile adds Swagger UI on 8088 and a proxy to Postgres on 5433,
@@ -3144,7 +3151,11 @@ the generated copy (2026-12-01).
     SMS. The rule is not changed now.
   - **Replacing a default later** (2026-12-24, the user's rule): a newer model has to pass
     these gates, unchanged, and then win a same-day comparison with the default in use.
-    The thresholds are in D-09, under "When a newer model replaces a default".
+    The thresholds are in D-09, under "When a newer model replaces a default". Applied
+    the same day to the 5.6 models: both 5.5 defaults stay. The audience candidate's
+    stage p95 was 39% longer (at most 15% allowed), and the content candidate fit one SMS
+    with the name on 72 calls of 78 against 78 (at most 3 behind allowed), though it was
+    faster and cheaper. Its Turkish was not compared.
   - If none passes, pick the most accurate and record the trade-off.
   - Setting the bars before phase 1 keeps the full results from choosing their own bar.
     The report judges each configuration against them.

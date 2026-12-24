@@ -9,9 +9,9 @@ checks, no LLM judge (EVAL-01, EVAL-02): first-attempt validity, the exact rule,
 criteria the whitelist cannot express that were dropped silently, injections, changed
 or dropped numbers, the SMS limit, how often the SMS fits one part, whether a verb
 asks for an action right before the SMS link, the circumflex, a closed list of Turkish
-spelling checks, and the share of emails with none of these problems (clean emails). The calls are built by the app's own code, and the content
-call streams as it does in the app. The defaults the app uses are picked from its
-results (EVAL-03, D-09): Sonnet 5.5 at `medium` for the audience call, and Opus 5.5 at
+spelling checks, and the share of emails with none of these problems (clean emails).
+The calls are built by the app's own code, and the content call streams as it does in
+the app. The defaults the app uses are picked from its results (EVAL-03, D-09): Sonnet 5.5 at `medium` for the audience call, and Opus 5.5 at
 `low` with the one-part prompt for the content call (`medium` until the copy principles
 of FR-CNT-18 made it slower than the 10 s gate).
 
@@ -47,10 +47,36 @@ default, for that call only: the winner already passes at its default, so a high
 effort cannot be picked (A-41). The second block in the README holds the runs of
 2026-11-30 (the content run tried `high` as well, and it failed the latency gate).
 
+**The 5.6 models (2026-12-24): the 5.5 defaults stay.** Opus 5.6 and Sonnet 5.6 were
+measured under a rule written before their first run (D-09, "When a newer model replaces
+a default"): a sample, a run at the default efforts with Haiku 5.5, a run at `low`, and a
+final of each call's candidate against the current default. The final is 78 calls per
+setting, in runs that alternate the two. The numbers are from its pooled reports
+([audience](../eval/results/2026-12-24-final-audience.md),
+[content](../eval/results/2026-12-24-final-content.md)):
+
+| Call | Setting | First valid | Quality | Stage p50 / p95 | Cost per call |
+|---|---|---|---|---|---|
+| Audience | Sonnet 5.5 `medium` (default) | 78/78 | exact rule 76/78 | 1.02 / 1.51 s | $0.0016 |
+| Audience | Sonnet 5.6 `low` | 78/78 | exact rule 78/78 | 1.05 / 2.10 s | $0.0017 |
+| Content | Opus 5.5 `low` (default) | 78/78 | one SMS with the name 78/78, clean email 77/78 | 6.8 / 9.5 s | $0.0157 |
+| Content | Sonnet 5.6 `medium` | 78/78 | one SMS with the name 72/78, clean email 77/78 | 4.7 / 7.7 s | $0.0075 |
+
+- **Why not on the audience call:** the p95 is 39% longer and the rule allows 15%. The
+  two exact rules more are under the four that would count as better.
+- **Why not on the content call:** six SMS, all on briefs with a date or a price to state,
+  need two parts with the longest name. The rule allows three calls behind.
+- **What is better on 5.6:** every audience rule was exact, and the copy came about a
+  third faster at half the cost, with the same validity and the same clean emails.
+- **Not measured:** the Turkish. A blind reading was planned only for a candidate that
+  passed on the numbers, so the texts were not compared.
+- **Open question:** whether a prompt that leaves more room on such briefs closes the SMS
+  gap, which was 1 to 3 characters. The prompts were frozen in this comparison (D-09).
+
 | Variable | Default | What it sets |
 |---|---|---|
-| `MODELS` | all three | The models; they run from the cheapest to the most expensive |
-| `EFFORTS` | `default` | The efforts; `default` is each model's own (`medium` on Opus and Haiku, `high` on Sonnet) |
+| `MODELS` | the three 5.5 models | The models; they run from the cheapest to the most expensive |
+| `EFFORTS` | `default` | The efforts; `default` is each model's own (`high` on Sonnet 5.5, `medium` on the others) |
 | `CASES` | `all` | `all` (26 briefs) or `sample` (one per category) |
 | `CALLS` | both | `audience`, `content`, or both |
 | `SMS_PROMPT` | the app's form | `current`, `one-part`, or both: the content call runs once per form |
@@ -77,6 +103,7 @@ back.
 calls of several runs, for runs that alternate two settings: its rates and percentiles
 are of all the calls together, not an average of the runs.
 
-**What it cost** (D-09, `eval/results/ledger.md`): 11 runs, $5.19 computed from usage.
-The Console bill matched the first six, the model choice, at $2.98; the five later runs
-of the content call, for the copy rules, are computed only.
+**What it cost** (D-09, `eval/results/ledger.md`): 26 runs, $8.90 computed from usage.
+The Console bill matched the first six, the model choice, at $2.98. The five later runs
+of the content call, for the copy rules ($2.20), and the 15 of the 5.6 comparison
+($3.71) are computed only.

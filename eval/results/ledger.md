@@ -7,6 +7,12 @@ Note, 2026-11-30: the Console shows $0.36 for the workspace, the three sample ru
 below together (computed $0.0542 + $0.0048 + $0.2970 = $0.3560); it does not split
 the amount per run, so their Console cells stay empty.
 
+Note, 2026-12-24: the 15 runs of that day compare Opus 5.6 and Sonnet 5.6 with the 5.5
+defaults ($3.7096 computed, of a budget of $8). The 12 `final-*` runs are pooled in
+[final-audience](2026-12-24-final-audience.md) and
+[final-content](2026-12-24-final-content.md), which made no call and have no row. Both
+defaults stay (D-09).
+
 | Date | Run | Variables | Calls | Expected | Worst-case bound | Computed | Partial | Console |
 |---|---|---|---|---|---|---|---|---|
 | 2026-11-30 | [sample-haiku](2026-11-30-sample-haiku.md) | `MODELS="claude-haiku-5-5" EFFORTS="default" CASES=all CALLS="audience content" SMS_PROMPT="current one-part" EVAL_MAX_USD=0.5` | 78 of 78 | $0.08 | $1.00 | $0.0542 | no | - |

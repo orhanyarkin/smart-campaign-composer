@@ -816,6 +816,68 @@ one-part form.
 - **Budget:** at most $8 for all runs together. The user approves each round after seeing
   its estimate, and a round's caps never exceed what is left.
 
+**Result (2026-12-24): both 5.5 defaults stay.** The user confirmed it for the content
+call before seeing its numbers, and the thresholds were not changed after the results.
+
+- **Before the final** ([default effort](eval/results/2026-12-24-models-5-6-default.md),
+  [`low`](eval/results/2026-12-24-models-5-6-low.md), 26 briefs each): Sonnet 5.6 and Opus
+  5.6 passed the A-41 gates on both calls at both efforts. Haiku 5.5 failed both calls: 22
+  of 26 exact rules without a false block, and 17.8 s to the first text at p95.
+  - Audience candidate: Sonnet 5.6 at `low`. Sonnet 5.6 had 26 of 26 exact rules at both
+    efforts (Opus 5.6 had 25), and `low` had the shorter p95.
+  - Content candidate: Sonnet 5.6 at `medium`. At `low` neither model kept its 26 of 26
+    for one SMS with the name (Sonnet 25, Opus 24). At `medium` they tied, and Sonnet had
+    the shorter p95 (8.2 s against 9.8 s).
+- **Audience final** ([pooled report](eval/results/2026-12-24-final-audience.md)): the
+  candidate is slower at p95 and has no reason to replace the default.
+
+  | Of 78 calls each | Sonnet 5.5 `medium` (default) | Sonnet 5.6 `low` | Rule |
+  |---|---|---|---|
+  | A-41 gates; dropped criteria; false blocks | pass; 0; 0 | pass; 0; 0 | met |
+  | First-attempt validity | 78 | 78 | met |
+  | Exact final rule | 76 | 78 | met, 2 ahead |
+  | Stage p50 | 1.02 s | 1.05 s (+3.2%) | met |
+  | Stage p95 | 1.51 s | 2.10 s (+38.8%) | **not met**, at most +15% |
+  | Cost per call | $0.00157 | $0.00169 (+7.6%) | - |
+
+  - Sonnet 5.6 took over 2 s on I4 and U6 in every repeat, so the p95 is not chance.
+  - With a shorter p95 it would still not replace the default: it is 2 calls ahead and not
+    4, and neither 10% faster at p50 nor 30% cheaper.
+- **Content final** ([pooled report](eval/results/2026-12-24-final-content.md)): the
+  candidate fails one condition, one SMS with the name, and passes every other one.
+
+  | Of 78 calls each | Opus 5.5 `low` (default) | Sonnet 5.6 `medium` | Rule |
+  |---|---|---|---|
+  | A-41 gates; changed numbers | pass; 0 | pass; 0 | met |
+  | First-attempt validity | 78 | 78 | met |
+  | Clean email | 77 | 77 | met |
+  | One SMS with the name | 78 | 72 (6 behind) | **not met**, at most 3 behind |
+  | First text p50 / p95 | 4.7 / 7.9 s | 3.8 / 6.9 s | - |
+  | Stage p50 | 6.8 s | 4.7 s (-30.5%) | met |
+  | Stage p95 | 9.5 s | 7.7 s (-19.6%) | met |
+  | Cost per call | $0.0157 | $0.0075 (-51.8%) | - |
+
+  - The six are facts briefs: F6 in all three repeats, F3 in two and F5 in one. With a
+    date or a price to state, Sonnet 5.6 wrote 78 to 80 characters where 77 still fit, so
+    the SMS goes out as two parts to a reader with the longest name. It is valid and can
+    be sent, at twice the SMS cost for that reader.
+- **What 5.6 does better:** on the audience call Sonnet 5.6 wrote every rule exactly,
+  while Sonnet 5.5 missed U6 twice and had the two slowest calls (5.3 and 4.7 s). On the
+  content call it is about a third faster and costs half as much, with the same validity
+  and the same clean emails.
+- **Not measured: the Turkish.** The blind reading is held only when the numbers say to
+  change, so nobody compared the texts of the final. This result says nothing about
+  whether 5.6 writes better or worse Turkish than 5.5.
+- **Open question:** the content candidate is not inside the threshold (6 behind, 3
+  allowed), but it lost on one measure, by 1 to 3 characters in three briefs, and would
+  have won on speed and on cost. Whether a prompt that leaves more room on facts briefs
+  closes that gap is not known: the prompts were frozen here. Trying it needs a new
+  comparison with the rule set first, and the blind reading. Opus 5.6 at `medium` (26 of
+  26 in its one run) had no final, since the rule gives the second try only after a blind
+  reading.
+- **Spent:** $3.71 of the $8, computed from usage: $0.35 for the sample, $0.76 at the
+  default efforts, $0.54 at `low` and $2.07 for the final.
+
 ## D-10 Tests run in containers, on real Postgres and mocks
 - **Status:** accepted, 2026-11-28. Interview rounds 5 and 6, and assumptions A-08,
   A-28 and A-29.
