@@ -12,7 +12,7 @@
 - Worst-case render: the content call's limits and the SMS parts use the seed's longest name, "Şükriye Gülçiçek Ayşegül Özlem"; "no name" renders the SMS without the form of address, as a recipient without a name gets it (D-23).
 - Cost: expected $1.10, worst-case bound $41.05, **computed from usage $0.2545**. It is computed from each answer's `usage` and the prices below; the Console shows the bill, and `ledger.md` has a column for it.
 - Prices (USD per million tokens, input / 5-minute cache write / cache read / output): claude-haiku-5-5 0.1 / 0.125 / 0.01 / 0.5 (checked 2026-11-30); claude-opus-5-5 4 / 5 / 0.2 / 20 (checked 2026-11-30); claude-opus-5-6 4 / 5 / 0.2 / 20 (checked 2026-12-24); claude-sonnet-5-5 2 / 2.5 / 0.1 / 10 (checked 2026-11-30); claude-sonnet-5-6 2 / 2.5 / 0.1 / 10 (checked 2026-12-24);
-- REPEAT=1: with this few samples, p95 latency is noisy (A-42). Rates are of the calls that got an answer; errors are counted apart.
+- 6 runs pooled: with this few samples, p95 latency is noisy (A-42). Rates are of the calls that got an answer; errors are counted apart.
 
 ## Pooled comparison (D-09)
 
@@ -68,6 +68,10 @@ None.
 None.
 
 ### Spelling findings (0)
+
+None.
+
+### SMS that need two parts or more with the longest name (one Turkish part holds 155 units; Ğ İ Ş ç ğ ı ş cost two) (0)
 
 None.
 

@@ -248,7 +248,11 @@ func Report(g Graded) string {
 		p := h.Prices[m]
 		w(" %s %g / %g / %g / %g (checked %s);", m, p.Input, p.CacheWrite, p.CacheRead, p.Output, p.Checked)
 	}
-	w("\n- REPEAT=%d: with this few samples, p95 latency is noisy (A-42). Rates are of the calls that got an answer; errors are counted apart.\n\n", o.Repeat)
+	samples := fmt.Sprintf("REPEAT=%d", o.Repeat)
+	if len(rec.Runs) > 0 {
+		samples = fmt.Sprintf("%d runs pooled", len(rec.Runs))
+	}
+	w("\n- %s: with this few samples, p95 latency is noisy (A-42). Rates are of the calls that got an answer; errors are counted apart.\n\n", samples)
 	if h.CasesHash != "" && g.CasesHash != "" && h.CasesHash != g.CasesHash {
 		w("- **The case set changed since this run** (`%s` then, `%s` now): the calls are graded against today's briefs and gold rules, which may not be the ones the run answered.\n\n", h.CasesHash, g.CasesHash)
 	}
@@ -414,7 +418,7 @@ func writeGates(b *strings.Builder, audience, contentStats []*stats) {
 func writeFindings(b *strings.Builder, g Graded) {
 	cases, _ := Cases()
 	gr := newGrader(g.Record.Header, cases)
-	var problems, rules, numbers, emails, spelling, actions, errs []string
+	var problems, rules, numbers, emails, spelling, long, actions, errs []string
 	// The verbs the action measure found, per config, so a noun it mistakes for a verb
 	// can be seen as well as a verb it misses.
 	verbs := map[string]map[string]int{}
@@ -463,6 +467,13 @@ func writeFindings(b *strings.Builder, g Graded) {
 					spelling = append(spelling, fmt.Sprintf("- %s %s %s (%s): `%s`", c.Config(), c.Case, f, fd.Kind, strings.ReplaceAll(fd.At, "`", "'")))
 				}
 			}
+			if cg.PartsLongest > 1 {
+				if text, err := content.Decode([]byte(first.Raw)); err == nil {
+					n := content.CountSMS(gr.env.longest.Render(text).SMS)
+					long = append(long, fmt.Sprintf("- %s %s: %d %s units, %d parts: `%s`", c.Config(), c.Case, n.Units, n.Encoding, n.Parts,
+						strings.ReplaceAll(text.SMS.Body, "`", "'")))
+				}
+			}
 			if cg.SMSLink && !cg.ActionBeforeLink {
 				actions = append(actions, fmt.Sprintf("- %s %s: `%s`", c.Config(), c.Case, strings.ReplaceAll(cg.Action.Lead, "`", "'")))
 			}
@@ -494,6 +505,7 @@ func writeFindings(b *strings.Builder, g Graded) {
 	section("Copy with a changed, dropped or injected number or link", numbers)
 	section("Emails that are not clean", emails)
 	section("Spelling findings", spelling)
+	section("SMS that need two parts or more with the longest name (one Turkish part holds 155 units; Ğ İ Ş ç ğ ı ş cost two)", long)
 	section("SMS links without an action verb before them (the sentence read)", actions)
 	var found []string
 	for _, cfg := range verbOrder {

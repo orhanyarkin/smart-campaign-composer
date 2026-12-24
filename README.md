@@ -261,12 +261,13 @@ cost $8.90 ([the long form](docs/EVAL.md): what it measures, cost, variables,
 results).
 
 **Opus 5.6 and Sonnet 5.6 were measured on 2026-12-24, and the 5.5 defaults stay** (D-09).
-In the final, 78 calls per setting under a rule written beforehand, Sonnet 5.6 lost on
-one point per call: a 39% longer p95 on the audience call, and on the content call 6 SMS
-of 78 that need two parts, against none. It was also better in places: every audience
-rule exact (78 of 78 against 76), and copy about a third faster at half the cost. The
-Turkish of the two was not compared, since the blind reading was planned only for a
-candidate that passed on the numbers.
+In the final, 78 calls per setting under thresholds set before the first run, Sonnet 5.6
+did not earn the change. On the audience call its p95 was 39% longer, with no gain large
+enough to count; on the content call 6 of its 78 SMS need two parts with the longest name,
+against none. It was also better in places: every audience rule exact (78 of 78 against
+76), and copy about 30% faster at the median at half the cost. The Turkish of the two was
+not compared, since the blind reading was planned only for a candidate that passed on the
+numbers.
 
 The sample:
 

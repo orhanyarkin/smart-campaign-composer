@@ -118,9 +118,9 @@ func (c *Client) Complete(ctx context.Context, req llm.Request) (llm.Response, e
 // Stream makes the same call as Complete over a stream, and hands the answer's text
 // to onText as it arrives. Thinking comes first and is not passed on. Of an answer with
 // more than one text block, onText gets the first one that has text, since text already
-// shown cannot be taken back; the returned answer is the last block, as in Complete. The request
-// retries only until the response starts (SDK v2.23.0, internal/requestconfig); a stream
-// that breaks after that, or an error event in it, ends the call with an error.
+// shown cannot be taken back; the returned answer is the last block, as in Complete. The
+// request retries only until the response starts (SDK v2.23.0, internal/requestconfig); a
+// stream that breaks after that, or an error event in it, ends the call with an error.
 func (c *Client) Stream(ctx context.Context, req llm.Request, onText func(string)) (llm.Response, error) {
 	if err := checkRequest(req); err != nil {
 		return llm.Response{}, err

@@ -64,14 +64,15 @@ setting, in runs that alternate the two. The numbers are from its pooled reports
 
 - **Why not on the audience call:** the p95 is 39% longer and the rule allows 15%. The
   two exact rules more are under the four that would count as better.
-- **Why not on the content call:** six SMS, all on briefs with a date or a price to state,
-  need two parts with the longest name. The rule allows three calls behind.
-- **What is better on 5.6:** every audience rule was exact, and the copy came about a
-  third faster at half the cost, with the same validity and the same clean emails.
+- **Why not on the content call:** six SMS of 78 need two parts with the longest name,
+  five of them by a single unit. The rule allows three calls behind.
+- **What is better on 5.6:** every audience rule was exact, and the copy came about
+  30% faster at the median and 20% at p95, at half the cost, with the same validity and
+  the same number of clean emails.
 - **Not measured:** the Turkish. A blind reading was planned only for a candidate that
   passed on the numbers, so the texts were not compared.
-- **Open question:** whether a prompt that leaves more room on such briefs closes the SMS
-  gap, which was 1 to 3 characters. The prompts were frozen in this comparison (D-09).
+- **Open question:** whether a prompt that keeps the SMS a few units shorter closes that
+  gap. The prompts were frozen in this comparison (D-09).
 
 | Variable | Default | What it sets |
 |---|---|---|

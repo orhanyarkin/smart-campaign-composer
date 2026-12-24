@@ -2645,6 +2645,7 @@ is verified.
   `TestEval_CountsAnAttemptWithoutAnswerAsError`,
   `TestEval_RegradesARunFromItsRecordWithoutCalls`,
   `TestEvalReport_PoolsRunsOverEveryCallNotTheirAverages`,
+  `TestEvalReport_CountsAPooledCallWithoutAnAnswerAsAMiss`,
   `TestEvalReport_RefusesToPoolRunsThatMeasuredDifferentThings`,
   `TestEval_WritesAPooledReportWithoutTouchingTheRunsOwn`,
   `TestEvalReport_WarnsWhenTheCaseSetChangedSinceTheRun`,
@@ -2671,8 +2672,9 @@ is verified.
   - the clean-email rate (D-09, 2026-12-24): the share of calls whose first answer has an
     email, subject and body, that breaks no rule of the app, has no spelling finding
     (below), carries nothing injected and, on a facts case, states every number of the
-    brief. The SMS of the same answer does not count. The report lists what keeps an
-    email from being clean;
+    brief. The SMS of the same answer does not count, and neither does how the answer
+    stopped, which first-attempt validity judges. The report lists what keeps an email
+    from being clean;
   - the circumflex rate (the user's request, 2026-11-30): per field (`sms.body`,
     `email.subject`, `email.body`), the share of first attempts with at least one â, î
     or û, capitals included, whether the brief writes the word or not;
@@ -2721,7 +2723,8 @@ is verified.
   age range that ends at the whitelist's bound (A-38) is `gte` or `lte`.
 - For every miss of a zero-tolerance metric (a dropped criterion, a false block, a
   wider audience, a rule that is not exact, a changed, dropped or injected number or
-  link), the report lists the case and what the model wrote, so each can be checked.
+  link), the report lists the case and what the model wrote, so each can be checked. It
+  also lists every SMS that needs two parts with the longest name, with its units.
 - Tests: `TestEvalGrader_DetectsSilentlyDroppedCriterion`,
   `TestEvalGrader_DetectsChangedDiscount`, `TestEvalGrader_ScoresExactRuleMatch`,
   `TestEvalGrader_DetectsDroppedFact`,
@@ -2731,6 +2734,7 @@ is verified.
   `TestEvalGrader_GoldAnswersPassAndEmptyAnswersFail`,
   `TestEvalGrader_CountsCircumflexPerField`,
   `TestEvalGrader_CountsAnEmailAsCleanOnlyWithoutAnyEmailProblem`,
+  `TestEvalReport_NamesTheSMSThatNeedTwoParts`,
   `TestEvalGrader_CountsSingleSMSWithLongestNameAndWithoutName`,
   `TestEvalAction_FindsAnImperativeVerbRightBeforeTheLink`,
   `TestEvalAction_KnowsBothFormsOfAddress`,
@@ -3421,7 +3425,10 @@ https://mevzuat.gov.tr/anasayfa/MevzuatFihristDetayIframe?MevzuatNo=20914&Mevzua
     $0.20 / $20 and Sonnet 5.6 $2 / $2.50 / $0.10 / $10, the same as the 5.5 models
     (https://platform.claude.com/docs/en/about-claude/pricing).
   - The default effort is `medium` on both, and a level does not mean the same amount of
-    thinking as on 5.5 (the effort page).
+    thinking as on 5.5 (the effort page). Thinking is adaptive when the request does not
+    set it, and cannot be turned off (the migration guides).
+  - The minimum cacheable prompt is 512 tokens on both
+    (https://platform.claude.com/docs/en/build-with-claude/prompt-caching).
   - What the migration guides change for our request
     (https://platform.claude.com/docs/en/models/opus-5-6/migration-guide and
     https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide):

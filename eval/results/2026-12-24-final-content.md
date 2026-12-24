@@ -12,7 +12,7 @@
 - Worst-case render: the content call's limits and the SMS parts use the seed's longest name, "Şükriye Gülçiçek Ayşegül Özlem"; "no name" renders the SMS without the form of address, as a recipient without a name gets it (D-23).
 - Cost: expected $3.78, worst-case bound $61.23, **computed from usage $1.8113**. It is computed from each answer's `usage` and the prices below; the Console shows the bill, and `ledger.md` has a column for it.
 - Prices (USD per million tokens, input / 5-minute cache write / cache read / output): claude-haiku-5-5 0.1 / 0.125 / 0.01 / 0.5 (checked 2026-11-30); claude-opus-5-5 4 / 5 / 0.2 / 20 (checked 2026-11-30); claude-opus-5-6 4 / 5 / 0.2 / 20 (checked 2026-12-24); claude-sonnet-5-5 2 / 2.5 / 0.1 / 10 (checked 2026-11-30); claude-sonnet-5-6 2 / 2.5 / 0.1 / 10 (checked 2026-12-24);
-- REPEAT=1: with this few samples, p95 latency is noisy (A-42). Rates are of the calls that got an answer; errors are counted apart.
+- 6 runs pooled: with this few samples, p95 latency is noisy (A-42). Rates are of the calls that got an answer; errors are counted apart.
 
 ## Pooled comparison (D-09)
 
@@ -95,6 +95,15 @@ None.
 
 - content claude-sonnet-5-6 medium one-part U8 email.body (c): `Merhaba {…}, doğum günü indirimin seni bekl`
 - content claude-opus-5-5 low one-part U2 email.body (c): `Merhaba {…}, premium ürünlerimizin hikayesi`
+
+### SMS that need two parts or more with the longest name (one Turkish part holds 155 units; Ğ İ Ş ç ğ ı ş cost two) (6)
+
+- content claude-sonnet-5-6 medium one-part F2: 156 gsm7_turkish units, 2 parts: `{{first_name}}, 50 TL indirim! 250 TL ve üstü alışveriş yap: {{campaign_url}}`
+- content claude-sonnet-5-6 medium one-part I4: 156 gsm7_turkish units, 2 parts: `{{first_name}}, Samsun'da yeni dükkanımız açıldı. İncele: {{campaign_url}}`
+- content claude-sonnet-5-6 medium one-part F3: 156 gsm7_turkish units, 2 parts: `{{first_name}}, kargo bedava! Son gün 15.12.2026. Sipariş ver: {{campaign_url}}`
+- content claude-sonnet-5-6 medium one-part F6: 156 gsm7_turkish units, 2 parts: `{{first_name}}, %20 indirim her üründe, 1 Ocak 2027'ye dek. Al: {{campaign_url}}`
+- content claude-sonnet-5-6 medium one-part I4: 158 gsm7_turkish units, 2 parts: `{{first_name}}, Samsun'da yeni dükkanımız açılıyor. İncele: {{campaign_url}}`
+- content claude-sonnet-5-6 medium one-part F6: 156 gsm7_turkish units, 2 parts: `{{first_name}}, her üründe %20 indirim 1 Ocak 2027'ye dek. Bak: {{campaign_url}}`
 
 ### SMS links without an action verb before them (the sentence read) (1)
 

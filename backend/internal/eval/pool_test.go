@@ -2,6 +2,7 @@ package eval_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -23,6 +24,7 @@ func poolRun(t *testing.T, label string, ms []int64, invalid int) eval.Record {
 	h := header(t)
 	h.Label = label
 	h.Prefixes = map[string]string{"content current": "the prompt"}
+	h.Schemas = map[string]json.RawMessage{"content": json.RawMessage(`{"type":"object"}`)}
 	h.Estimate.Calls = len(ms)
 	rec := eval.Record{Header: h, End: &eval.End{Type: "end", SpentUSD: 0.01 * float64(len(ms))}}
 	for i, took := range ms {
@@ -75,13 +77,69 @@ func TestEvalReport_PoolsRunsOverEveryCallNotTheirAverages(t *testing.T) {
 }
 
 // Covers: EVAL-01
+func TestEvalReport_CountsAPooledCallWithoutAnAnswerAsAMiss(t *testing.T) {
+	e := caseByID(t, "E1")
+	blocked := e.Gold
+	blocked.UnsupportedCriteria = []string{"hatırlatma"}
+	right, falseBlock := recorded(e, llm.StageAudience, mustJSON(t, e.Gold)), recorded(e, llm.StageAudience, mustJSON(t, blocked))
+	right.StageMS, falseBlock.StageMS = 1000, 3000
+	a, b := poolRun(t, "a", nil, 0), poolRun(t, "b", nil, 0)
+	a.Calls = []eval.Call{right, falseBlock}
+	b.Calls = []eval.Call{right, noAnswer(e, llm.StageAudience)}
+	pooled, err := eval.Pool("final", []eval.Record{a, b})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := eval.Grade(pooled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Four calls: two right, one false block, one without an answer, which has no time.
+	report := eval.Report(g)
+	if want := "| audience claude-haiku-5-5 medium | 4 | 1 | 3 | 2 | 0 | 1 | - | - | - | 1000 | 3000 |"; !strings.Contains(report, want) {
+		t.Errorf("the report lacks %q\n%s", want, report)
+	}
+}
+
+// Covers: EVAL-02
+func TestEvalReport_NamesTheSMSThatNeedTwoParts(t *testing.T) {
+	// Both SMS have 49 characters of their own; one Turkish letter costs a unit more, so
+	// only the second needs two parts with the longest name.
+	c := caseByID(t, "E1")
+	sms := func(own string) eval.Call {
+		copyText := c.Reference
+		copyText.SMS.Body = "{{first_name}} " + own + "{{campaign_url}}"
+		return recorded(c, llm.StageContent, mustJSON(t, copyText))
+	}
+	fits, long := sms(strings.Repeat("a", 48)), sms("ş"+strings.Repeat("a", 47))
+	g, err := eval.Grade(eval.Record{Header: header(t), Calls: []eval.Call{fits, long}, End: &eval.End{Type: "end"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := eval.Report(g)
+	_, section, _ := strings.Cut(report, "### SMS that need two parts or more")
+	section, _, _ = strings.Cut(section, "\n### ")
+	if !strings.Contains(section, "(1)\n") || !strings.Contains(section, " E1: 156 ") || !strings.Contains(section, "2 parts: `{{first_name}} şaaa") {
+		t.Errorf("section: %s", section)
+	}
+}
+
+// Covers: EVAL-01
 func TestEvalReport_RefusesToPoolRunsThatMeasuredDifferentThings(t *testing.T) {
 	ms := []int64{100}
 	for name, change := range map[string]func(*eval.Record){
 		"another case set": func(r *eval.Record) { r.Header.CasesHash = "0000000000000000" },
+		"only the sample":  func(r *eval.Record) { r.Header.Options.Cases = eval.CasesSample },
 		"another prompt":   func(r *eval.Record) { r.Header.Prefixes = map[string]string{"content current": "changed"} },
-		"other prices":     func(r *eval.Record) { r.Header.Prices = map[string]eval.Price{"claude-haiku-5-5": {Input: 1}} },
-		"the same run":     func(r *eval.Record) { r.Header.Label = "a" },
+		"another schema": func(r *eval.Record) {
+			r.Header.Schemas = map[string]json.RawMessage{"content": json.RawMessage(`{"type":"array"}`)}
+		},
+		"other settings":     func(r *eval.Record) { r.Header.Settings.PublicBaseURL = "https://other.example.com" },
+		"another name":       func(r *eval.Record) { r.Header.LongestName = "Ali" },
+		"other cities":       func(r *eval.Record) { r.Header.Cities = []string{"Ankara"} },
+		"other retry counts": func(r *eval.Record) { r.Header.MaxRetries++ },
+		"other prices":       func(r *eval.Record) { r.Header.Prices = map[string]eval.Price{"claude-haiku-5-5": {Input: 1}} },
+		"the same run":       func(r *eval.Record) { r.Header.Label = "a" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, b := poolRun(t, "a", ms, 0), poolRun(t, "b", ms, 0)

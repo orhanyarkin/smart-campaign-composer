@@ -31,7 +31,7 @@ func Pool(label string, recs []Record) (Record, error) {
 			return Record{}, fmt.Errorf("eval: the run %s is given twice", id)
 		}
 		seen[id] = true
-		if r.CasesHash != h.CasesHash || r.LongestName != h.LongestName || r.MaxRetries != h.MaxRetries ||
+		if r.CasesHash != h.CasesHash || r.Options.Cases != h.Options.Cases || r.LongestName != h.LongestName || r.MaxRetries != h.MaxRetries ||
 			!reflect.DeepEqual(r.Settings, h.Settings) || !reflect.DeepEqual(r.Cities, h.Cities) || !reflect.DeepEqual(r.Prices, h.Prices) {
 			return Record{}, fmt.Errorf("eval: the run %s has other cases, settings or prices than %s", id, recs[0].Header.Label)
 		}

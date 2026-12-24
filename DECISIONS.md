@@ -19,7 +19,8 @@ the code tour before it (`ai-sessions/09b-code-tour`). D-27 and D-28 come from t
 developer tools after slice 8 (`ai-sessions/10b-dev-tools`), which also changed D-11,
 D-12 and D-15. D-29 comes from bonus B-1 (`ai-sessions/11-bonus-schedule`), which also
 changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`). The
-dependency updates of 2026-12-24 (branch `dependency-updates`) changed D-11 and D-15.
+dependency updates of 2026-12-24 (branch `dependency-updates`) changed D-11 and D-15. The
+comparison with the 5.6 models the same day (branch `model-5-6-eval`) added to D-09.
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -756,7 +757,8 @@ dependency updates of 2026-12-24 (branch `dependency-updates`) changed D-11 and 
 
 ### When a newer model replaces a default (the 5.6 models, 2026-12-24)
 The user's rule, written and committed before any run with Opus 5.6 or Sonnet 5.6, except
-for one point that is marked as added later. It is applied to the audience call and the
+for two points on the blind reading that are marked as added later. Neither affected the
+result, since no blind reading was held. The rule is applied to the audience call and the
 content call separately. The prompts stay as they are, and the content call uses the
 one-part form.
 
@@ -801,9 +803,10 @@ one-part form.
   to E3, U1 to U3, I1 to I3, F1 to F3; the first repeat, the answer the app would use) side
   by side as A and B, in an order drawn for each brief and without the models' names. The
   texts are the SMS, the email's subject and its body (the user added the SMS and the
-  subject before the final). The names, the final's content numbers and the records that
-  hold them are shown only after the user has decided. If the candidate's texts are clearly
-  worse, that candidate is out.
+  subject on 2026-12-24, after the `low` run and with the results so far known, before the
+  final). The names, the final's content numbers and the records that hold them are shown
+  only after the user has decided. If the candidate's texts are clearly worse, that
+  candidate is out.
 - **If the blind reading rules the content candidate out** (added by the user on
   2026-12-24, after the default-effort run and with its results known, before the `low`
   run): the best setting of the other 5.6 model, by the candidate order above, goes to a
@@ -838,7 +841,7 @@ call before seeing its numbers, and the thresholds were not changed after the re
   | Exact final rule | 76 | 78 | met, 2 ahead |
   | Stage p50 | 1.02 s | 1.05 s (+3.2%) | met |
   | Stage p95 | 1.51 s | 2.10 s (+38.8%) | **not met**, at most +15% |
-  | Cost per call | $0.00157 | $0.00169 (+7.6%) | - |
+  | Cost per call | $0.00157 | $0.00169 (+7.3%) | - |
 
   - Sonnet 5.6 took over 2 s on I4 and U6 in every repeat, so the p95 is not chance.
   - With a shorter p95 it would still not replace the default: it is 2 calls ahead and not
@@ -857,20 +860,21 @@ call before seeing its numbers, and the thresholds were not changed after the re
   | Stage p95 | 9.5 s | 7.7 s (-19.6%) | met |
   | Cost per call | $0.0157 | $0.0075 (-51.8%) | - |
 
-  - The six are facts briefs: F6 in all three repeats, F3 in two and F5 in one. With a
-    date or a price to state, Sonnet 5.6 wrote 78 to 80 characters where 77 still fit, so
-    the SMS goes out as two parts to a reader with the longest name. It is valid and can
-    be sent, at twice the SMS cost for that reader.
+  - The six are F6 and I4 twice each, and F2 and F3 once. With the longest name, five of
+    them take 156 units where one part holds 155, and one takes 158; seven Turkish letters
+    (Ğ İ Ş ç ğ ı ş) cost two units each. Such an SMS goes out as two parts to a reader with
+    a name that long. It is valid and can be sent, at twice the SMS cost for that reader.
+    Without a name all 78 fit one part.
 - **What 5.6 does better:** on the audience call Sonnet 5.6 wrote every rule exactly,
   while Sonnet 5.5 missed U6 twice and had the two slowest calls (5.3 and 4.7 s). On the
-  content call it is about a third faster and costs half as much, with the same validity
-  and the same clean emails.
+  content call it is about 30% faster at the median and 20% at p95, and costs half as
+  much, with the same validity and the same number of clean emails.
 - **Not measured: the Turkish.** The blind reading is held only when the numbers say to
   change, so nobody compared the texts of the final. This result says nothing about
   whether 5.6 writes better or worse Turkish than 5.5.
 - **Open question:** the content candidate is not inside the threshold (6 behind, 3
-  allowed), but it lost on one measure, by 1 to 3 characters in three briefs, and would
-  have won on speed and on cost. Whether a prompt that leaves more room on facts briefs
+  allowed), but it lost on one measure, by a single unit in five of the six SMS, and would
+  have won on speed and on cost. Whether a prompt that keeps the SMS a few units shorter
   closes that gap is not known: the prompts were frozen here. Trying it needs a new
   comparison with the rule set first, and the blind reading. Opus 5.6 at `medium` (26 of
   26 in its one run) had no final, since the rule gives the second try only after a blind
