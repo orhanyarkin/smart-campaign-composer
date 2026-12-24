@@ -755,9 +755,10 @@ dependency updates of 2026-12-24 (branch `dependency-updates`) changed D-11 and 
 - **Spec:** FR-LLM-01, EVAL-01, EVAL-02, EVAL-03, A-05, A-06, A-41, A-42.
 
 ### When a newer model replaces a default (the 5.6 models, 2026-12-24)
-The user's rule, written and committed before any run with Opus 5.6 or Sonnet 5.6. It is
-applied to the audience call and the content call separately. The prompts stay as they
-are, and the content call uses the one-part form.
+The user's rule, written and committed before any run with Opus 5.6 or Sonnet 5.6, except
+for one point that is marked as added later. It is applied to the audience call and the
+content call separately. The prompts stay as they are, and the content call uses the
+one-part form.
 
 - **Why another rule:** A-41 picks among candidates that no default depends on yet. Here a
   default is in use, so a candidate must earn the change. The rule also closes the gap
@@ -800,7 +801,16 @@ are, and the content call uses the one-part form.
   to E3, U1 to U3, I1 to I3, F1 to F3; the first repeat, the answer the app would use) side
   by side, in random order and without the models' names. The names, and the records that
   hold them, are shown only after the user has decided. If the candidate's emails are
-  clearly worse, the default stays.
+  clearly worse, that candidate is out.
+- **If the blind reading rules the content candidate out** (added by the user on
+  2026-12-24, after the default-effort run and with its results known, before the `low`
+  run): the best setting of the other 5.6 model, by the candidate order above, goes to a
+  final of its own on the same terms: three alternating repeats against the current
+  default, the same thresholds and its own blind reading. It is the other model and not
+  the same model's other effort, because an email the user does not like is a matter of
+  how the model writes. If that one is ruled out too, the default stays. A candidate that
+  loses on the numbers gets no such second try. Before this was added, a candidate that
+  the reading ruled out left the default in place at once.
 - **Budget:** at most $8 for all runs together. The user approves each round after seeing
   its estimate, and a round's caps never exceed what is left.
 
