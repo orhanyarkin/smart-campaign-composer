@@ -158,6 +158,60 @@ func TestAnthropicAdapter_StreamsAnswerTextAndRecordsUsage(t *testing.T) {
 	}
 }
 
+// Covers: FR-LLM-01, FR-CNT-09
+// The 5.6 models can write an unfinished JSON block before the answer. The answer is the
+// last text block alone, and the text shown while streaming comes from one block only, so
+// two of them never run together.
+func TestAnthropicAdapter_ReadsTheAnswerFromTheLastTextBlock(t *testing.T) {
+	const unfinished = `{"sms":{"body":"Yarım`
+
+	t.Run("plain", func(t *testing.T) {
+		srv, _ := rawServer(t, func(w http.ResponseWriter) {
+			body, _ := json.Marshal(map[string]any{
+				"id": "msg_test", "type": "message", "role": "assistant", "model": "claude-opus-5-6",
+				"content": []any{
+					map[string]any{"type": "thinking", "thinking": "", "signature": "sig"},
+					map[string]any{"type": "text", "text": unfinished},
+					map[string]any{"type": "text", "text": answer},
+				},
+				"stop_reason": "end_turn", "stop_sequence": nil,
+				"usage": map[string]any{"input_tokens": 10, "output_tokens": 5},
+			})
+			writeJSON(w, http.StatusOK, body)
+		})
+		resp, err := newClient(t, srv, 0, clock.NewFake(epoch)).Complete(t.Context(), contentRequest())
+		if err != nil || resp.Text != answer {
+			t.Fatalf("answer %q, error %v; want the last block alone", resp.Text, err)
+		}
+	})
+
+	for name, tc := range map[string]struct{ first, shown string }{
+		"streamed after an unfinished block": {unfinished, unfinished},
+		"streamed after an empty block":      {"", answer},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, _ := rawServer(t, func(w http.ResponseWriter) {
+				streamStart(w)
+				textDelta(w, tc.first)
+				sse(w, "content_block_stop", map[string]any{"index": 1})
+				sse(w, "content_block_start", map[string]any{"index": 2, "content_block": map[string]any{"type": "text", "text": ""}})
+				sse(w, "content_block_delta", map[string]any{"index": 2, "delta": map[string]any{"type": "text_delta", "text": answer}})
+				sse(w, "content_block_stop", map[string]any{"index": 2})
+				sse(w, "message_delta", map[string]any{"delta": map[string]any{"stop_reason": "end_turn", "stop_sequence": nil}, "usage": map[string]any{"output_tokens": 40}})
+				sse(w, "message_stop", map[string]any{})
+			})
+			var shown string
+			resp, err := newClient(t, srv, 0, clock.NewFake(epoch)).Stream(t.Context(), contentRequest(), func(s string) { shown += s })
+			if err != nil || resp.Text != answer {
+				t.Fatalf("answer %q, error %v; want the last block alone", resp.Text, err)
+			}
+			if shown != tc.shown {
+				t.Errorf("onText got %q, want %q", shown, tc.shown)
+			}
+		})
+	}
+}
+
 // Covers: FR-CNT-09, FR-CNT-08
 // A stream that breaks after it started is not retried: the SDK retries only until the
 // response starts. Whether the API sends an error event or the connection drops, the

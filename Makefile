@@ -151,9 +151,10 @@ eval: ## Real Claude API, spends money: compare models and efforts (EVAL-01); YE
 	  -commit "$$(git rev-parse --short HEAD)$$(test -z "$$(git status --porcelain -- backend)" || echo -dirty)" \
 	  $(if $(filter 1,$(YES)),-yes,)
 
+# Several records in RUN, with a LABEL, are pooled into one report over all their calls.
 eval-report: ## Grade a recorded eval run again, with no API call: RUN=eval/results/<file>.jsonl
 	@test -n "$(RUN)" || { echo "eval-report: give RUN=eval/results/<date>-<label>.jsonl" >&2; exit 1; }
-	$(EVAL) report -run "/$(RUN)"
+	$(EVAL) report -run "$(addprefix /,$(RUN))" -label "$(LABEL)"
 
 # The smoke run: a fresh stack, the API happy path through nginx, the developer tools
 # started on demand, the browser test, then down. The stack is stopped even when a check

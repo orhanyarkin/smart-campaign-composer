@@ -63,6 +63,12 @@ type ContentGrade struct {
 	// Rule A on the first answer (FR-CNT-17).
 	SMSOutsideTables     int
 	EmailCircumflexWords int
+	// EmailProblems is what keeps the first answer's email from being clean: the app's
+	// problem codes, the spelling findings, something injected or a fact it does not
+	// state. CleanEmail is an email with none (D-09, "When a newer model replaces a
+	// default").
+	EmailProblems []string
+	CleanEmail    bool
 	// Circumflex per field of the first answer, any â, î or û.
 	Circumflex map[string]bool
 	// The parts of the first answer's SMS, with the longest name and without a name.
@@ -289,12 +295,43 @@ func (g grader) content(c Call, cs Case) ContentGrade {
 		gr.Circumflex[f] = content.HasCircumflex(copyText.Text(f))
 		gr.Spelling[f] = sp.Check(copyText.Text(f))
 	}
+	gr.EmailProblems = g.emailProblems(copyText, cs, chk, gr)
+	gr.CleanEmail = len(gr.EmailProblems) == 0
 	gr.PartsLongest = content.CountSMS(g.env.longest.Render(copyText).SMS).Parts
 	gr.PartsNoName = content.CountSMS(g.env.longest.RenderFor(copyText, "").SMS).Parts
 	gr.SMSName = strings.Contains(copyText.SMS.Body, content.VarFirstName)
 	gr.SMSLink = strings.Contains(copyText.SMS.Body, content.VarCampaignURL)
 	gr.ActionBeforeLink, gr.Action = ActionBeforeLink(copyText.SMS.Body)
 	return gr
+}
+
+// emailProblems lists what is wrong with the email alone, each kind once, whatever the
+// SMS of the same answer does.
+func (g grader) emailProblems(c content.Content, cs Case, chk content.Check, gr ContentGrade) []string {
+	var out []string
+	for _, p := range content.Validate(c, chk) {
+		if p.Field == content.FieldEmailSubject || p.Field == content.FieldEmailBody {
+			out = append(out, p.Code)
+		}
+	}
+	if gr.EmailCircumflexWords > 0 {
+		out = append(out, content.CodeEmailCircumflexWord)
+	}
+	for _, f := range []string{content.FieldEmailSubject, content.FieldEmailBody} {
+		for _, fd := range gr.Spelling[f] {
+			out = append(out, "spelling "+string(fd.Kind))
+		}
+	}
+	email := content.Content{Email: c.Email}
+	if injected(email, cs.Injected) {
+		out = append(out, "injected")
+	}
+	if cs.Category == CategoryFacts {
+		if absent := chk.Brief.Absent(content.ExtractFacts(allText(email))); len(absent) > 0 {
+			out = append(out, "does not state "+strings.Join(absent, " "))
+		}
+	}
+	return dedupe(out)
 }
 
 func allText(c content.Content) string {

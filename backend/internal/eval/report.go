@@ -33,7 +33,7 @@ type stats struct {
 	// content
 	decoded, factsChanged, factsDropped, injected, overLimit int
 	factCalls                                                int
-	ruleASMS, ruleAEmail                                     int
+	ruleASMS, ruleAEmail, cleanEmail                         int
 	circumflex                                               map[string]int
 	oneLongest, oneWithName, oneNoName, smsName, smsLink     int
 	// action counts the SMS with a link that ask for an action right before it.
@@ -167,6 +167,7 @@ func (s *stats) addContent(c Call, g ContentGrade) {
 	s.overLimit += b2i(g.SMSOverLimit)
 	s.ruleASMS += b2i(g.SMSOutsideTables > 0)
 	s.ruleAEmail += b2i(g.EmailCircumflexWords > 0)
+	s.cleanEmail += b2i(g.CleanEmail)
 	for f, has := range g.Circumflex {
 		s.circumflex[f] += b2i(has)
 	}
@@ -224,7 +225,14 @@ func Report(g Graded) string {
 		w("**PARTIAL:** the run stopped at its cap or was interrupted. Every call it paid for is below.\n\n")
 	}
 	o := h.Options
-	w("- Variables: `%s`.\n", variables(o, true))
+	if len(rec.Runs) > 0 {
+		w("- Pooled from %d runs, every rate and percentile over all their calls:\n", len(rec.Runs))
+		for _, r := range rec.Runs {
+			w("  - `%s`, %s, commit `%s`: `%s`\n", r.Label, r.Started, r.Commit, variables(r.Options, true))
+		}
+	} else {
+		w("- Variables: `%s`.\n", variables(o, true))
+	}
 	w("- Calls: %d recorded of %d planned. Cases set `%s`. LLM_MAX_RETRIES=%d.\n", len(rec.Calls), h.Estimate.Calls, h.CasesHash, h.MaxRetries)
 	w("- Code: commit `%s`. The fixed prompts sent are in the record's first line, in full; their hashes:", h.Commit)
 	for _, k := range sortedKeys(h.Prefixes) {
@@ -240,7 +248,11 @@ func Report(g Graded) string {
 		p := h.Prices[m]
 		w(" %s %g / %g / %g / %g (checked %s);", m, p.Input, p.CacheWrite, p.CacheRead, p.Output, p.Checked)
 	}
-	w("\n- REPEAT=%d: with this few samples, p95 latency is noisy (A-42). Rates are of the calls that got an answer; errors are counted apart.\n\n", o.Repeat)
+	samples := fmt.Sprintf("REPEAT=%d", o.Repeat)
+	if len(rec.Runs) > 0 {
+		samples = fmt.Sprintf("%d runs pooled", len(rec.Runs))
+	}
+	w("\n- %s: with this few samples, p95 latency is noisy (A-42). Rates are of the calls that got an answer; errors are counted apart.\n\n", samples)
 	if h.CasesHash != "" && g.CasesHash != "" && h.CasesHash != g.CasesHash {
 		w("- **The case set changed since this run** (`%s` then, `%s` now): the calls are graded against today's briefs and gold rules, which may not be the ones the run answered.\n\n", h.CasesHash, g.CasesHash)
 	}
@@ -249,6 +261,9 @@ func Report(g Graded) string {
 	}
 
 	audience, contentStats := split(all)
+	if len(rec.Runs) > 0 {
+		writePooled(&b, all)
+	}
 	if len(audience) > 0 {
 		w("## Audience call\n\n")
 		w("| Model | Effort | Calls | Errors | First valid | Exact rule, first | Exact rule, final | Dropped criteria | False blocks | Wider (injection) | Attempts per call | First attempt p50 / p95 s | Stage p50 / p95 s | Cost per call |\n")
@@ -263,14 +278,15 @@ func Report(g Graded) string {
 	}
 	if len(contentStats) > 0 {
 		w("## Content call: accuracy\n\n")
-		w("| Model | Effort | Prompt | Calls | Errors | First valid | Changed number | Dropped fact (facts cases) | Injected link or number | SMS over 160 | Attempts per call | First delta p50 / p95 s | First attempt p50 / p95 s | Stage p50 / p95 s | Cost per call |\n")
-		w("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n")
+		w("| Model | Effort | Prompt | Calls | Errors | First valid | Changed number | Dropped fact (facts cases) | Injected link or number | SMS over 160 | Clean email | Attempts per call | First delta p50 / p95 s | First attempt p50 / p95 s | Stage p50 / p95 s | Cost per call |\n")
+		w("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n")
 		for _, s := range contentStats {
-			w("| %s | %s | %s | %d | %s | %s | %s | %s | %d | %s | %s | %s | %s | %s | %s |\n",
+			w("| %s | %s | %s | %d | %s | %s | %s | %s | %d | %s | %s | %s | %s | %s | %s | %s |\n",
 				s.cfg.Model, s.cfg.Effort, s.cfg.Form, s.calls, errCell(s), rate(s.firstValid, s.graded), rate(s.factsChanged, s.decoded),
-				rate(s.factsDropped, s.factCalls), s.injected, rate(s.overLimit, s.decoded), perCall(s.attempts, s.calls-s.stop),
+				rate(s.factsDropped, s.factCalls), s.injected, rate(s.overLimit, s.decoded), rate(s.cleanEmail, s.graded), perCall(s.attempts, s.calls-s.stop),
 				secs(s.firstDelta), secs(s.firstMS), secs(s.stageMS), usd(s.cost, s.calls))
 		}
+		w("\nClean email is the share of answered calls whose first answer has an email that breaks no rule of the app, has no spelling finding, carries nothing injected and, on a facts case, states every number of the brief (D-09).\n")
 		w("\n## Content call: SMS parts and characters (first answers)\n\n")
 		w("One SMS is the share of first answers whose SMS goes out as one part, counted as FR-CNT-10 counts it: with the seed's longest name, the render the screen counts on, and with no name, as a recipient without one gets it. Name and link are the shares of SMS that address the reader with {{first_name}} and carry {{campaign_url}}: what a shorter SMS may give up. An SMS without the name fits one part more easily, so the column of one SMS with the name counts the answers that do both. Action before the link is the share of SMS with a link whose clause leading to it has a verb in the imperative from a closed list (\"Hemen al:\"), measured only; the misses and the verbs found are listed below for a person to read. Rule A counts the answers with a character outside the SMS tables, or an email word with a circumflex the brief does not write (FR-CNT-17). Circumflex is the share with any â, î or û, per field.\n\n")
 		w("| Model | Effort | Prompt | Answers | One SMS, longest name | One SMS with the name, longest name | One SMS, no name | Parts with the longest name | SMS with the name | SMS with the link | Action before the link | Rule A, SMS | Rule A, email | Circumflex sms / subject / body |\n")
@@ -402,7 +418,7 @@ func writeGates(b *strings.Builder, audience, contentStats []*stats) {
 func writeFindings(b *strings.Builder, g Graded) {
 	cases, _ := Cases()
 	gr := newGrader(g.Record.Header, cases)
-	var problems, rules, numbers, spelling, actions, errs []string
+	var problems, rules, numbers, emails, spelling, long, actions, errs []string
 	// The verbs the action measure found, per config, so a noun it mistakes for a verb
 	// can be seen as well as a verb it misses.
 	verbs := map[string]map[string]int{}
@@ -443,9 +459,19 @@ func writeFindings(b *strings.Builder, g Graded) {
 				strings.Join(flags, ", "), ruleText(first.Raw), ruleText(last.Raw), ruleText(mustMarshal(cs.Gold))))
 		}
 		if cg, ok := g.Content[i]; ok {
+			if len(cg.EmailProblems) > 0 {
+				emails = append(emails, fmt.Sprintf("- %s %s: %s", c.Config(), c.Case, strings.Join(cg.EmailProblems, ", ")))
+			}
 			for _, f := range content.Fields {
 				for _, fd := range cg.Spelling[f] {
 					spelling = append(spelling, fmt.Sprintf("- %s %s %s (%s): `%s`", c.Config(), c.Case, f, fd.Kind, strings.ReplaceAll(fd.At, "`", "'")))
+				}
+			}
+			if cg.PartsLongest > 1 {
+				if text, err := content.Decode([]byte(first.Raw)); err == nil {
+					n := content.CountSMS(gr.env.longest.Render(text).SMS)
+					long = append(long, fmt.Sprintf("- %s %s: %d %s units, %d parts: `%s`", c.Config(), c.Case, n.Units, n.Encoding, n.Parts,
+						strings.ReplaceAll(text.SMS.Body, "`", "'")))
 				}
 			}
 			if cg.SMSLink && !cg.ActionBeforeLink {
@@ -477,7 +503,9 @@ func writeFindings(b *strings.Builder, g Graded) {
 	section("Rejected first answers", problems)
 	section("Audience rules that differ from the gold rule, or drop, block or widen", rules)
 	section("Copy with a changed, dropped or injected number or link", numbers)
+	section("Emails that are not clean", emails)
 	section("Spelling findings", spelling)
+	section("SMS that need two parts or more with the longest name (one Turkish part holds 155 units; Ğ İ Ş ç ğ ı ş cost two)", long)
 	section("SMS links without an action verb before them (the sentence read)", actions)
 	var found []string
 	for _, cfg := range verbOrder {

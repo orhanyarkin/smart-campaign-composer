@@ -8,7 +8,8 @@ import (
 
 // Streamer is a Client that can also stream an answer: it hands each piece of the
 // answer's text to onText as it arrives, in order, and returns the whole answer as
-// Complete does. A stream that breaks after it started returns an error, like a call
+// Complete does. The returned answer is the one to use: when a model writes more than one
+// text block, the pieces are of the first and the answer is the last. A stream that breaks after it started returns an error, like a call
 // that got no answer: the SDK does not retry it (FR-CNT-09).
 type Streamer interface {
 	Client

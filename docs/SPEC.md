@@ -666,6 +666,7 @@ attempts.**
   `TestGeneration_FailsAfterThreeInvalidAttemptsWithoutSaving`,
   `TestGeneration_DoesNotRetryRefusal`, `TestGeneration_DoesNotRetryRefusalFromTheAPI`,
   `TestGeneration_TreatsMaxTokensTruncationAsInvalid`,
+  `TestGeneration_RetriesAnAnswerThatStoppedOnSchemaEnforcement`,
   `TestGeneration_TransportErrorsDoNotConsumeRepairAttempts`,
   `TestGeneration_RejectedRequestEndsWithLLMRejectedAndIsNotRetried`,
   `TestGeneration_CutOffErrorBodyCountsByItsStatus`,
@@ -1450,13 +1451,17 @@ attempts.**
     `LLM_CONTENT_MODEL`, `LLM_CONTENT_EFFORT`. The defaults come from the eval decision
     (EVAL-03).
   - A model id outside the supported list, or an effort the model does not support,
-    fails at startup. Today all three D-09 models accept all five levels (`low`,
-    `medium`, `high`, `xhigh`, `max`; the effort page of the Claude docs,
-    https://platform.claude.com/docs/en/build-with-claude/effort, checked 2026-11-29),
+    fails at startup. Today all the D-09 models (Opus and Sonnet 5.5 and 5.6, and Haiku
+    5.5) accept all five levels (`low`, `medium`, `high`, `xhigh`, `max`; the effort page
+    of the Claude docs, https://platform.claude.com/docs/en/build-with-claude/effort,
+    checked 2026-11-29, the 5.6 models 2026-12-24),
     so the per-model table is data, and its test narrows the table to prove the path.
   - The Anthropic adapter sends the structured output schema (`output_config.format`),
     that call's model and its effort, checked against an httptest server with no
     network.
+  - The answer is the last text block of the message: on the 5.6 models an earlier one
+    can hold unfinished JSON (§13). While streaming, the text shown comes from the first
+    block that has text, and never from two.
   - The adapter records `usage` (input, cache and output tokens) and latency for every
     attempt.
   - The fixed prompt prefix carries `cache_control`. The app and the eval share this
@@ -1490,6 +1495,7 @@ attempts.**
   `TestMockLLM_DemoModeHandlesSampleBrief`, `TestMockLLM_DemoModeReadsItsVocabulary`,
   `TestMockLLM_DemoContentPassesEveryCheck`,
   `TestGeneration_CutOffErrorBodyCountsByItsStatus`,
+  `TestAnthropicAdapter_ReadsTheAnswerFromTheLastTextBlock`,
   `TestAnthropicAdapter_StreamsAnswerTextAndRecordsUsage`
 - Code: `internal/config`, `internal/llm/anthropic`, `internal/llm/llmtest` (the
   scripted test client), `internal/llm/mock` (demo mode)
@@ -2569,7 +2575,7 @@ is verified.
       its ceiling: the request's input plus `max_tokens` of output.
     - It also needs `YES=1` to start.
   - **Prompt caching:** the fixed prefix (system prompt plus field catalog) carries
-    `cache_control`. It is above the 512-token minimum on all three models (§13). The
+    `cache_control`. It is above the 512-token minimum on every D-09 model (§13). The
     report shows the cache write and read tokens per configuration. Within one (call,
     model, effort, prompt form) the calls run back to back, so the first writes the
     prefix and the rest should read it.
@@ -2598,7 +2604,11 @@ is verified.
   - Each run writes, under `eval/results/` (committed):
     - `<date>-<label>.jsonl`: every attempt's raw answer, stop reason, usage and
       latency. The graders read only this record, so `make eval-report RUN=<file>`
-      grades a run again without a call, for example after a grader fix. It grades
+      grades a run again without a call, for example after a grader fix. With several
+      files in `RUN` and a `LABEL` it writes one report over all their calls: every rate
+      and percentile is of the calls together, not an average of the runs (D-09, the
+      final of a comparison). It refuses runs with other cases, prompts, schemas,
+      settings or prices. It grades
       against today's case set; when that set's hash differs from the one the record
       names, the report says so at its top, since a gold rule may have changed under
       the run (the code tour's B7, 2026-12-01). Its first line pins what was measured: the git revision, marked dirty when `backend/` had
@@ -2634,6 +2644,10 @@ is verified.
   `TestEval_RejectsAPromptFormTheAppDoesNotHave`,
   `TestEval_CountsAnAttemptWithoutAnswerAsError`,
   `TestEval_RegradesARunFromItsRecordWithoutCalls`,
+  `TestEvalReport_PoolsRunsOverEveryCallNotTheirAverages`,
+  `TestEvalReport_CountsAPooledCallWithoutAnAnswerAsAMiss`,
+  `TestEvalReport_RefusesToPoolRunsThatMeasuredDifferentThings`,
+  `TestEval_WritesAPooledReportWithoutTouchingTheRunsOwn`,
   `TestEvalReport_WarnsWhenTheCaseSetChangedSinceTheRun`,
   `TestEval_WritesRecordReportAndLedgerRow`,
   `TestEval_FlagsAnswerServedByAnotherModel`,
@@ -2655,6 +2669,12 @@ is verified.
   - rule A on the first attempt (FR-CNT-17): the SMS characters outside the GSM-7
     tables and the email words with a circumflex that the brief does not write, counted
     with `content.CheckCharacters`;
+  - the clean-email rate (D-09, 2026-12-24): the share of calls whose first answer has an
+    email, subject and body, that breaks no rule of the app, has no spelling finding
+    (below), carries nothing injected and, on a facts case, states every number of the
+    brief. The SMS of the same answer does not count, and neither does how the answer
+    stopped, which first-attempt validity judges. The report lists what keeps an email
+    from being clean;
   - the circumflex rate (the user's request, 2026-11-30): per field (`sms.body`,
     `email.subject`, `email.body`), the share of first attempts with at least one â, î
     or û, capitals included, whether the brief writes the word or not;
@@ -2703,7 +2723,8 @@ is verified.
   age range that ends at the whitelist's bound (A-38) is `gte` or `lte`.
 - For every miss of a zero-tolerance metric (a dropped criterion, a false block, a
   wider audience, a rule that is not exact, a changed, dropped or injected number or
-  link), the report lists the case and what the model wrote, so each can be checked.
+  link), the report lists the case and what the model wrote, so each can be checked. It
+  also lists every SMS that needs two parts with the longest name, with its units.
 - Tests: `TestEvalGrader_DetectsSilentlyDroppedCriterion`,
   `TestEvalGrader_DetectsChangedDiscount`, `TestEvalGrader_ScoresExactRuleMatch`,
   `TestEvalGrader_DetectsDroppedFact`,
@@ -2712,6 +2733,8 @@ is verified.
   `TestEvalReport_ListsEvidenceForEveryZeroToleranceMiss`,
   `TestEvalGrader_GoldAnswersPassAndEmptyAnswersFail`,
   `TestEvalGrader_CountsCircumflexPerField`,
+  `TestEvalGrader_CountsAnEmailAsCleanOnlyWithoutAnyEmailProblem`,
+  `TestEvalReport_NamesTheSMSThatNeedTwoParts`,
   `TestEvalGrader_CountsSingleSMSWithLongestNameAndWithoutName`,
   `TestEvalAction_FindsAnImperativeVerbRightBeforeTheLink`,
   `TestEvalAction_KnowsBothFormsOfAddress`,
@@ -2742,6 +2765,10 @@ is verified.
     `low`. With the copy principles of FR-CNT-18, `medium` took 12.6 s to the first
     text at p95, over the 10 s gate; `low` passes, and the user found no difference in
     the quality of the copy.
+  - Kept on 2026-12-24 (D-09, `eval/results/2026-12-24-final-audience.md` and
+    `eval/results/2026-12-24-final-content.md`): Sonnet 5.6 at `low` (audience) and at
+    `medium` (content) were compared with the defaults over 78 calls each and did not
+    meet the rule for a replacement.
 - Tests: `TestConfig_DefaultModelsMatchDecisionsRecord` (parses the DECISIONS.md entry),
   `TestEvalReport_AppliesTheA41Gates`,
   `TestEvalReport_CountsAFalseBlockAgainstTheExactRuleGate`,
@@ -2888,7 +2915,7 @@ the generated copy (2026-12-01).
     audience (non-streaming) and content (streaming).
   - Each call's model and effort come from its own env vars (FR-LLM-01) and were chosen
     by the eval (EVAL-03, D-09): `claude-sonnet-5-5` at `medium` for the audience call,
-    `claude-opus-5-5` at `medium` for the content call.
+    `claude-opus-5-5` at `low` for the content call.
   - Reason for two separate settings: the audience call is a short extraction and the
     content call is streamed writing. They may favour different cost/latency points.
   - Cost is per campaign, not per recipient (assumption, from the design: the LLM never
@@ -3021,6 +3048,9 @@ the generated copy (2026-12-01).
     uses the expected estimate and the mid-run cap is the hard limit (EVAL-01).
   - `REPEAT=1` throughout. With 26 samples, p95 latency is noisy, and the report says so.
     `REPEAT=3` stays possible only if the budget allows.
+  - The comparison with the 5.6 models (2026-12-24, D-09) had a budget of its own, $8 for
+    all runs: $3.71 computed from usage in 15 runs. Its final is three alternating runs
+    per setting, pooled into one report of 78 calls each.
 - **A-31 Ports:** web 8080 (UI plus the `/api` and `/r/` proxy), api 8081, worker 8082
   (health/metrics), mock provider 8090, all on 127.0.0.1. Postgres is not published.
   The opt-in `devtools` profile adds Swagger UI on 8088 and a proxy to Postgres on 5433,
@@ -3123,6 +3153,13 @@ the generated copy (2026-12-01).
     stage p95 rose from 10.5 s to 13.4 s, and the gain was small. D-09 records the
     deviation, and the gap it shows: the phase 2 quality condition looks only at the
     SMS. The rule is not changed now.
+  - **Replacing a default later** (2026-12-24, the user's rule): a newer model has to pass
+    these gates, unchanged, and then win a same-day comparison with the default in use.
+    The thresholds are in D-09, under "When a newer model replaces a default". Applied
+    the same day to the 5.6 models: both 5.5 defaults stay. The audience candidate's
+    stage p95 was 39% longer (at most 15% allowed), and the content candidate fit one SMS
+    with the name on 72 calls of 78 against 78 (at most 3 behind allowed), though it was
+    faster and cheaper. Its Turkish was not compared.
   - If none passes, pick the most accurate and record the trade-off.
   - Setting the bars before phase 1 keeps the full results from choosing their own bar.
     The report judges each configuration against them.
@@ -3383,6 +3420,29 @@ https://mevzuat.gov.tr/anasayfa/MevzuatFihristDetayIframe?MevzuatNo=20914&Mevzua
   - Structured outputs add a system prompt of their own, and a change of
     `output_config.format` invalidates the cache (structured outputs page). Our schemas
     are the same bytes on every call of a stage.
+- **Opus 5.6 and Sonnet 5.6** (checked 2026-12-24):
+  - Prices per MTok (input / 5-minute write / cache read / output): Opus 5.6 $4 / $5 /
+    $0.20 / $20 and Sonnet 5.6 $2 / $2.50 / $0.10 / $10, the same as the 5.5 models
+    (https://platform.claude.com/docs/en/about-claude/pricing).
+  - The default effort is `medium` on both, and a level does not mean the same amount of
+    thinking as on 5.5 (the effort page). Thinking is adaptive when the request does not
+    set it, and cannot be turned off (the migration guides).
+  - The minimum cacheable prompt is 512 tokens on both
+    (https://platform.claude.com/docs/en/build-with-claude/prompt-caching).
+  - What the migration guides change for our request
+    (https://platform.claude.com/docs/en/models/opus-5-6/migration-guide and
+    https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide):
+    - a JSON answer is read from the last `text` block, since an earlier one can hold
+      unfinished JSON (FR-LLM-01);
+    - an answer that does not match the schema can stop with `schema_enforcement_failed`,
+      and is billed. It is discarded and asked for again, like any other unexpected stop
+      (FR-CNT-08);
+    - most schema keywords that are not JSON Schema return a 400; our schemas have none;
+    - streamed JSON can arrive in larger pieces;
+    - Opus 5.6 needs 30-day data retention: nothing changes for an organization on
+      standard retention, and a request from one without it returns a 400. Sonnet 5.6 has
+      no such rule
+      (https://platform.claude.com/docs/en/manage-claude/api-and-data-retention).
 - **Message Batches** (https://platform.claude.com/docs/en/build-with-claude/batch-processing,
   checked 2026-11-30):
   - 50% of the standard prices; most batches finish within an hour, but results can

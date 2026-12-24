@@ -179,6 +179,7 @@ func TestAnthropicAdapter_SendsStructuredOutputSchemaModelAndEffort(t *testing.T
 	// Each call carries its own model and effort.
 	calls := []struct{ model, effort string }{
 		{"claude-opus-5-5", "medium"}, {"claude-haiku-5-5", "low"}, {"claude-sonnet-5-5", "xhigh"},
+		{"claude-opus-5-6", "low"}, {"claude-sonnet-5-6", "medium"},
 	}
 	for _, c := range calls {
 		req := newRequest()

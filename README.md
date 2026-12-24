@@ -256,9 +256,18 @@ asked for, and grades every answer with deterministic checks, no LLM judge (EVAL
 EVAL-02). Its results chose the app's defaults (EVAL-03, D-09): Sonnet 5.5 at `medium`
 for the audience call, Opus 5.5 at `low` with the one-part prompt for the content
 call. It calls the real API, so it is not in CI or `make verify`; without `YES=1` it
-prints the plan and the cost estimate and stops. The key goes into `.env`. The 11 runs
-cost $5.19 ([the long form](docs/EVAL.md): what it measures, cost, variables,
+prints the plan and the cost estimate and stops. The key goes into `.env`. The 26 runs
+cost $8.90 ([the long form](docs/EVAL.md): what it measures, cost, variables,
 results).
+
+**Opus 5.6 and Sonnet 5.6 were measured on 2026-12-24, and the 5.5 defaults stay** (D-09).
+In the final, 78 calls per setting under thresholds set before the first run, Sonnet 5.6
+did not earn the change. On the audience call its p95 was 39% longer, with no gain large
+enough to count; on the content call 6 of its 78 SMS need two parts with the longest name,
+against none. It was also better in places: every audience rule exact (78 of 78 against
+76), and copy about 30% faster at the median at half the cost. The Turkish of the two was
+not compared, since the blind reading was planned only for a candidate that passed on the
+numbers.
 
 The sample:
 
@@ -275,6 +284,20 @@ Phase 1 (models) and phase 2 (efforts), the runs of 2026-11-30:
 make eval SMS_PROMPT="current one-part" EVAL_MAX_USD=4 LABEL=phase1 YES=1
 make eval MODELS=claude-sonnet-5-5 EFFORTS="low medium" CALLS=audience SMS_PROMPT=one-part EVAL_MAX_USD=1 LABEL=phase2-audience YES=1
 make eval MODELS=claude-opus-5-5 EFFORTS="low high" CALLS=content SMS_PROMPT=one-part EVAL_MAX_USD=3 LABEL=phase2-content YES=1
+```
+
+The 5.6 models, the runs of 2026-12-24. The last four are one repeat of the final; it ran
+three times, and the second time each candidate went first:
+
+<!-- ci-skip: needs a real API key -->
+```sh
+make eval MODELS="claude-haiku-5-5 claude-sonnet-5-5 claude-sonnet-5-6 claude-opus-5-5 claude-opus-5-6" CASES=sample SMS_PROMPT=one-part EVAL_MAX_USD=0.6 LABEL=models-5-6-sample YES=1
+make eval MODELS="claude-haiku-5-5 claude-sonnet-5-6 claude-opus-5-6" SMS_PROMPT=one-part EVAL_MAX_USD=1.6 LABEL=models-5-6-default YES=1
+make eval MODELS="claude-sonnet-5-6 claude-opus-5-6" EFFORTS=low SMS_PROMPT=one-part EVAL_MAX_USD=1.5 LABEL=models-5-6-low YES=1
+make eval MODELS=claude-sonnet-5-5 EFFORTS=medium CALLS=audience SMS_PROMPT=one-part EVAL_MAX_USD=0.2 LABEL=final-audience-current-1 YES=1
+make eval MODELS=claude-sonnet-5-6 EFFORTS=low CALLS=audience SMS_PROMPT=one-part EVAL_MAX_USD=0.2 LABEL=final-audience-candidate-1 YES=1
+make eval MODELS=claude-opus-5-5 EFFORTS=low CALLS=content SMS_PROMPT=one-part EVAL_MAX_USD=1 LABEL=final-content-current-1 YES=1
+make eval MODELS=claude-sonnet-5-6 EFFORTS=medium CALLS=content SMS_PROMPT=one-part EVAL_MAX_USD=0.35 LABEL=final-content-candidate-1 YES=1
 ```
 
 ## Beyond the happy path

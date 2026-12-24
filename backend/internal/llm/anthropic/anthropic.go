@@ -6,13 +6,13 @@
 //   - output_config.format (json_schema) and output_config.effort: the structured
 //     outputs and effort pages of the Claude docs
 //     (https://platform.claude.com/docs/en/build-with-claude/structured-outputs and
-//     .../effort). All three D-09 models accept all five effort levels.
+//     .../effort). All the D-09 models accept all five effort levels.
 //   - cache_control on the fixed system prefix: the per-call data goes in the user
 //     message after it, so the cached bytes never change between attempts or calls. The
 //     minimum cacheable prompt is 512 tokens on these models (SPEC §13); a shorter
 //     prefix is sent as it is and simply not cached.
-//   - No thinking field: Opus 5.5, Sonnet 5.5 and Haiku 5.5 think adaptively by default,
-//     and effort is the control. No sampling parameters, no tools, no forced tool choice.
+//   - No thinking field: the D-09 models think adaptively by default, and effort is the
+//     control. No sampling parameters, no tools, no forced tool choice.
 //   - No fallbacks field: server-side refusal fallback is off, because refusals are
 //     final (S-11, D-03).
 //
@@ -37,7 +37,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 
 	sdk "github.com/anthropics/anthropic-sdk-go/v2"
@@ -117,9 +116,11 @@ func (c *Client) Complete(ctx context.Context, req llm.Request) (llm.Response, e
 }
 
 // Stream makes the same call as Complete over a stream, and hands the answer's text
-// to onText as it arrives. Thinking comes first and is not passed on. The request
-// retries only until the response starts (SDK v2.23.0, internal/requestconfig); a stream
-// that breaks after that, or an error event in it, ends the call with an error.
+// to onText as it arrives. Thinking comes first and is not passed on. Of an answer with
+// more than one text block, onText gets the first one that has text, since text already
+// shown cannot be taken back; the returned answer is the last block, as in Complete. The
+// request retries only until the response starts (SDK v2.23.0, internal/requestconfig); a
+// stream that breaks after that, or an error event in it, ends the call with an error.
 func (c *Client) Stream(ctx context.Context, req llm.Request, onText func(string)) (llm.Response, error) {
 	if err := checkRequest(req); err != nil {
 		return llm.Response{}, err
@@ -131,14 +132,20 @@ func (c *Client) Stream(ctx context.Context, req llm.Request, onText func(string
 	stream := c.sdk.Messages.NewStreaming(ctx, params(req), c.options(req)...)
 	defer func() { _ = stream.Close() }() // the call already has its answer or its error
 	var msg sdk.Message
+	shown := int64(-1) // the index of the text block onText gets
 	for stream.Next() {
 		event := stream.Current()
 		if err := msg.Accumulate(event); err != nil {
 			return llm.Response{}, err
 		}
 		if d, ok := event.AsAny().(sdk.ContentBlockDeltaEvent); ok {
-			if text, ok := d.Delta.AsAny().(sdk.TextDelta); ok && onText != nil {
-				onText(text.Text)
+			if text, ok := d.Delta.AsAny().(sdk.TextDelta); ok && onText != nil && text.Text != "" {
+				if shown < 0 {
+					shown = d.Index
+				}
+				if d.Index == shown {
+					onText(text.Text)
+				}
 			}
 		}
 	}
@@ -185,17 +192,19 @@ func apiError(err error) error {
 }
 
 // response reads the answer of a message. Thinking blocks come before the answer
-// (thinking is on by default on these models), so the answer is the text blocks, not
-// the first block.
+// (thinking is on by default on these models), so the answer is not the first block. It
+// is the last text block: on the 5.6 models an earlier one can hold unfinished JSON
+// (https://platform.claude.com/docs/en/models/opus-5-6/migration-guide, "Structured
+// outputs have a new stop reason", checked 2026-12-24).
 func response(msg *sdk.Message, latency time.Duration) llm.Response {
-	var text strings.Builder
+	var text string
 	for _, block := range msg.Content {
 		if tb, ok := block.AsAny().(sdk.TextBlock); ok {
-			text.WriteString(tb.Text)
+			text = tb.Text
 		}
 	}
 	return llm.Response{
-		Text:       text.String(),
+		Text:       text,
 		StopReason: llm.StopReason(msg.StopReason),
 		Usage: llm.Usage{
 			InputTokens:              msg.Usage.InputTokens,

@@ -145,14 +145,17 @@ func TestEval_RunsModelsFromCheapestToMostExpensive(t *testing.T) {
 // Covers: EVAL-01
 func TestEval_DefaultRunUsesEachModelsDefaultEffort(t *testing.T) {
 	o := options()
-	o.Models = []string{"claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"}
+	o.Models = []string{"claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5-6", "claude-opus-5-5", "claude-opus-5-6"}
 	o.Cases = eval.CasesSample
 	p := plan(t, o)
 	efforts := map[string]string{}
 	for _, c := range p.Configs {
 		efforts[c.Model] = c.Effort
 	}
-	want := map[string]string{"claude-haiku-5-5": "medium", "claude-sonnet-5-5": "high", "claude-opus-5-5": "medium"}
+	want := map[string]string{
+		"claude-haiku-5-5": "medium", "claude-sonnet-5-5": "high", "claude-sonnet-5-6": "medium",
+		"claude-opus-5-5": "medium", "claude-opus-5-6": "medium",
+	}
 	if fmt.Sprint(efforts) != fmt.Sprint(want) {
 		t.Fatalf("default efforts %v, want %v", efforts, want)
 	}

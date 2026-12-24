@@ -275,6 +275,30 @@ func TestGeneration_TreatsMaxTokensTruncationAsInvalid(t *testing.T) {
 }
 
 // Covers: FR-CNT-08
+func TestGeneration_RetriesAnAnswerThatStoppedOnSchemaEnforcement(t *testing.T) {
+	// The 5.6 models can stop with schema_enforcement_failed: the answer may not match the
+	// schema, whatever its text looks like. It is thrown away and asked for again.
+	stopped := llmtest.Answer(`{"n":3}`)
+	stopped.Response.StopReason = "schema_enforcement_failed"
+	h := newHarness(t, 180*time.Second, stopped, llmtest.Answer(`{"n":3}`))
+	v := &numbered{}
+
+	res, err := h.gen.Generate(context.Background(), newTask(llm.StageContent, v.validate))
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	if len(res.Attempts) != 2 || res.Attempts[1].Outcome != llm.OutcomeValid {
+		t.Fatalf("attempts %+v, want a second, valid one", res.Attempts)
+	}
+	if first := res.Attempts[0]; first.Outcome != llm.OutcomeInvalid || first.Reason != llm.ReasonUnexpectedStop {
+		t.Errorf("attempt 1 = %+v, want invalid with reason %s", first, llm.ReasonUnexpectedStop)
+	}
+	if got := v.calls(); len(got) != 1 {
+		t.Errorf("the validator saw %v, want only the second answer", got)
+	}
+}
+
+// Covers: FR-CNT-08
 func TestGeneration_CountsFailedAttemptsByReason(t *testing.T) {
 	schemaFault := func(raw []byte) []llm.FieldError {
 		if strings.Contains(string(raw), "shape") {

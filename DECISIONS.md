@@ -19,7 +19,8 @@ the code tour before it (`ai-sessions/09b-code-tour`). D-27 and D-28 come from t
 developer tools after slice 8 (`ai-sessions/10b-dev-tools`), which also changed D-11,
 D-12 and D-15. D-29 comes from bonus B-1 (`ai-sessions/11-bonus-schedule`), which also
 changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`). The
-dependency updates of 2026-12-24 (branch `dependency-updates`) changed D-11 and D-15.
+dependency updates of 2026-12-24 (branch `dependency-updates`) changed D-11 and D-15. The
+comparison with the 5.6 models the same day (branch `model-5-6-eval`) added to D-09.
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -753,6 +754,133 @@ dependency updates of 2026-12-24 (branch `dependency-updates`) changed D-11 and 
     and fails when the config defaults, `.env.example` or `compose.yaml` differ, or a
     status is not accepted. Keep its columns.
 - **Spec:** FR-LLM-01, EVAL-01, EVAL-02, EVAL-03, A-05, A-06, A-41, A-42.
+
+### When a newer model replaces a default (the 5.6 models, 2026-12-24)
+The user's rule, written and committed before any run with Opus 5.6 or Sonnet 5.6, except
+for two points on the blind reading that are marked as added later. Neither affected the
+result, since no blind reading was held. The rule is applied to the audience call and the
+content call separately. The prompts stay as they are, and the content call uses the
+one-part form.
+
+- **Why another rule:** A-41 picks among candidates that no default depends on yet. Here a
+  default is in use, so a candidate must earn the change. The rule also closes the gap
+  recorded above: it judges the first-attempt validity, the email and the stage time with
+  repairs. Its thresholds are wide because in 78 calls a difference of one or two is
+  chance.
+- **Candidates:** Opus 5.6, Sonnet 5.6 and Haiku 5.5, each first at its default effort on
+  the 26 briefs. Those that pass the A-41 gates, which do not change, also run at `low`,
+  for the call they passed.
+- **The candidate of a call:** among the settings that pass the gates, quality picks
+  (audience: the exact final rule; content: one SMS with the name, then first-attempt
+  validity), then the shorter stage p95, then the cost. `low` counts only if it keeps the
+  quality its model had at the default effort. If nothing passes, the default stays and
+  the call has no final.
+- **Final:** the candidate and the current default, 26 briefs three times each (78 calls),
+  on the same day. The two alternate, one repeat at a time, and swap who goes first, so
+  the API's load does not favor one of them. The numbers below are of the 78 calls
+  together, and a call that got no answer counts as a miss.
+- **Zero tolerance:** in the final the candidate passes the A-41 gates again and has no
+  changed number, no dropped criterion and no false block.
+- **Quality measures:** first-attempt validity for both calls; the exact final rule for
+  the audience call; clean emails and one SMS with the name for the content call. An email
+  is clean when, in the first answer, its subject and body break no rule of the app, have
+  no spelling finding (EVAL-02), carry nothing injected and, on a facts brief, state every
+  number of the brief.
+- **Not worse**, required for any change:
+  - on each quality measure the candidate is at most 3 calls behind;
+  - its stage time, repairs included, is at most 5% longer at p50 and at most 15% longer
+    at p95.
+- **The candidate replaces the default** when it is not worse and one of these holds:
+  - better: at least 4 calls ahead on one of the quality measures;
+  - as good and faster: every quality measure within 3 calls either way, stage p50 at
+    least 10% shorter and stage p95 not longer;
+  - as good and cheaper: every quality measure within 3 calls either way, and at least 30%
+    cheaper per call, repairs included.
+
+  Otherwise the default stays.
+- **Blind reading:** no measure sees Turkish grammar (the known limitation above). When the
+  numbers say to change the content call, the user first reads the texts of 12 briefs (E1
+  to E3, U1 to U3, I1 to I3, F1 to F3; the first repeat, the answer the app would use) side
+  by side as A and B, in an order drawn for each brief and without the models' names. The
+  texts are the SMS, the email's subject and its body (the user added the SMS and the
+  subject on 2026-12-24, after the `low` run and with the results so far known, before the
+  final). The names, the final's content numbers and the records that hold them are shown
+  only after the user has decided. If the candidate's texts are clearly worse, that
+  candidate is out.
+- **If the blind reading rules the content candidate out** (added by the user on
+  2026-12-24, after the default-effort run and with its results known, before the `low`
+  run): the best setting of the other 5.6 model, by the candidate order above, goes to a
+  final of its own on the same terms: three alternating repeats against the current
+  default, the same thresholds and its own blind reading. It is the other model and not
+  the same model's other effort, because an email the user does not like is a matter of
+  how the model writes. If that one is ruled out too, the default stays. A candidate that
+  loses on the numbers gets no such second try. Before this was added, a candidate that
+  the reading ruled out left the default in place at once.
+- **Budget:** at most $8 for all runs together. The user approves each round after seeing
+  its estimate, and a round's caps never exceed what is left.
+
+**Result (2026-12-24): both 5.5 defaults stay.** The user confirmed it for the content
+call before seeing its numbers, and the thresholds were not changed after the results.
+
+- **Before the final** ([default effort](eval/results/2026-12-24-models-5-6-default.md),
+  [`low`](eval/results/2026-12-24-models-5-6-low.md), 26 briefs each): Sonnet 5.6 and Opus
+  5.6 passed the A-41 gates on both calls at both efforts. Haiku 5.5 failed both calls: 22
+  of 26 exact rules without a false block, and 17.8 s to the first text at p95.
+  - Audience candidate: Sonnet 5.6 at `low`. Sonnet 5.6 had 26 of 26 exact rules at both
+    efforts (Opus 5.6 had 25), and `low` had the shorter p95.
+  - Content candidate: Sonnet 5.6 at `medium`. At `low` neither model kept its 26 of 26
+    for one SMS with the name (Sonnet 25, Opus 24). At `medium` they tied, and Sonnet had
+    the shorter p95 (8.2 s against 9.8 s).
+- **Audience final** ([pooled report](eval/results/2026-12-24-final-audience.md)): the
+  candidate is slower at p95 and has no reason to replace the default.
+
+  | Of 78 calls each | Sonnet 5.5 `medium` (default) | Sonnet 5.6 `low` | Rule |
+  |---|---|---|---|
+  | A-41 gates; dropped criteria; false blocks | pass; 0; 0 | pass; 0; 0 | met |
+  | First-attempt validity | 78 | 78 | met |
+  | Exact final rule | 76 | 78 | met, 2 ahead |
+  | Stage p50 | 1.02 s | 1.05 s (+3.2%) | met |
+  | Stage p95 | 1.51 s | 2.10 s (+38.8%) | **not met**, at most +15% |
+  | Cost per call | $0.00157 | $0.00169 (+7.3%) | - |
+
+  - Sonnet 5.6 took over 2 s on I4 and U6 in every repeat, so the p95 is not chance.
+  - With a shorter p95 it would still not replace the default: it is 2 calls ahead and not
+    4, and neither 10% faster at p50 nor 30% cheaper.
+- **Content final** ([pooled report](eval/results/2026-12-24-final-content.md)): the
+  candidate fails one condition, one SMS with the name, and passes every other one.
+
+  | Of 78 calls each | Opus 5.5 `low` (default) | Sonnet 5.6 `medium` | Rule |
+  |---|---|---|---|
+  | A-41 gates; changed numbers | pass; 0 | pass; 0 | met |
+  | First-attempt validity | 78 | 78 | met |
+  | Clean email | 77 | 77 | met |
+  | One SMS with the name | 78 | 72 (6 behind) | **not met**, at most 3 behind |
+  | First text p50 / p95 | 4.7 / 7.9 s | 3.8 / 6.9 s | - |
+  | Stage p50 | 6.8 s | 4.7 s (-30.5%) | met |
+  | Stage p95 | 9.5 s | 7.7 s (-19.6%) | met |
+  | Cost per call | $0.0157 | $0.0075 (-51.8%) | - |
+
+  - The six are F6 and I4 twice each, and F2 and F3 once. With the longest name, five of
+    them take 156 units where one part holds 155, and one takes 158; seven Turkish letters
+    (Ğ İ Ş ç ğ ı ş) cost two units each. Such an SMS goes out as two parts to a reader with
+    a name that long. It is valid and can be sent, at twice the SMS cost for that reader.
+    Without a name all 78 fit one part.
+- **What 5.6 does better:** on the audience call Sonnet 5.6 wrote every rule exactly,
+  while Sonnet 5.5 missed U6 twice and had the two slowest calls (5.3 and 4.7 s). On the
+  content call it is about 30% faster at the median and 20% at p95, and costs half as
+  much, with the same validity and the same number of clean emails.
+- **Not measured: the Turkish.** The blind reading is held only when the numbers say to
+  change, so nobody compared the texts of the final. This result says nothing about
+  whether 5.6 writes better or worse Turkish than 5.5.
+- **Open question:** the content candidate is not inside the threshold (6 behind, 3
+  allowed), but it lost on one measure, by a single unit in five of the six SMS, and would
+  have won on speed and on cost. Whether a prompt that keeps the SMS a few units shorter
+  closes that gap is not known: the prompts were frozen here. Trying it needs a new
+  comparison with the rule set first, and the blind reading. Opus 5.6 at `medium` (26 of
+  26 in its one run) had no final, since the rule gives the second try only after a blind
+  reading.
+- **Spent:** $3.71 of the $8, computed from usage: $0.35 for the sample, $0.76 at the
+  default efforts, $0.54 at `low` and $2.07 for the final.
 
 ## D-10 Tests run in containers, on real Postgres and mocks
 - **Status:** accepted, 2026-11-28. Interview rounds 5 and 6, and assumptions A-08,

@@ -122,6 +122,9 @@ type Record struct {
 	Calls  []Call
 	// End is nil for a run that never wrote its last line, such as one killed mid-run.
 	End *End
+	// Runs are the headers of the runs a pooled record was made of (Pool); empty for the
+	// record of one run.
+	Runs []Header
 }
 
 // Partial reports whether the run did not finish its plan.

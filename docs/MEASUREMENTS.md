@@ -34,6 +34,7 @@ second worker started with `docker compose run worker` stood by and took the loc
 the first was stopped; the first, started again, stood by in turn and took the lock
 back once the second stopped.
 
-**The eval** (D-09, `eval/results/ledger.md`): 11 runs, $5.19 computed from usage. The
-Console bill matched the first six, the model choice, at $2.98; the five later runs of
-the content call, for the copy rules, are computed only.
+**The eval** (D-09, `eval/results/ledger.md`): 26 runs, $8.90 computed from usage. The
+Console bill matched the first six, the model choice, at $2.98. The five later runs of
+the content call, for the copy rules ($2.20), and the 15 of the 5.6 comparison ($3.71)
+are computed only.
