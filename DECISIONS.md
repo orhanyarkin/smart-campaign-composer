@@ -923,12 +923,12 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
     - pgx;
     - `anthropic-sdk-go/v2`;
     - `client_golang`;
-    - `golang.org/x/text` for Turkish casing (A-16): v0.44.0 (2026-11-09), added in
+    - `golang.org/x/text` for Turkish casing (A-16): v0.45.0 (2026-12-09), added in
       slice 2;
-    - `golang.org/x/net` for the public suffix list (A-15): v0.63.0 (2026-11-17), added
-      in slice 2, only its `publicsuffix` package. Versions and dates from
-      `go list -m golang.org/x/text@latest golang.org/x/net@latest`, checked 2026-11-29.
-    - `getkin/kin-openapi` v0.153.0, for tests only: it checks the api's answers
+    - `golang.org/x/net` for the public suffix list (A-15): v0.65.0 (2026-12-09), added
+      in slice 2, only its `publicsuffix` package. Versions and dates from `go list -m`,
+      checked 2026-12-24.
+    - `getkin/kin-openapi` v0.154.0, for tests only: it checks the api's answers
       against its OpenAPI document (D-27, added after slice 8). No binary links it.
   - Frontend routing: vue-router 4.6.5 (2026-11-13, the `v4-latest` tag, one
     dependency), not 5.5.3, which pulls 16 dependencies for file-based routing we do
