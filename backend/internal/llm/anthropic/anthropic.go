@@ -16,13 +16,19 @@
 //   - No fallbacks field: server-side refusal fallback is off, because refusals are
 //     final (S-11, D-03).
 //
-// Retries and timeouts follow the SDK source at v2.15.0 (internal/requestconfig):
+// Retries and timeouts follow the SDK source at v2.23.0 (internal/requestconfig):
 //   - option.WithMaxRetries is the number of retries after the first request. The SDK
-//     retries 408, 409, 429, 5xx, connection errors and its own per-request timeout.
+//     retries 408, 409, 429, 5xx, connection errors and its own per-request timeout,
+//     unless the answer's x-should-retry header says otherwise. An error answer whose
+//     body is cut off counts by its status, not as a connection error.
 //   - option.WithRequestTimeout is the timeout of one HTTP request, not of the whole
 //     call: a request that times out is retried. So the deadline of an attempt is also
 //     put on the context, which spans every retry. That is what makes the SDK's retries
 //     share the attempt's deadline (FR-LLM-03).
+//   - option.WithStreamIdleTimeout(0) turns off the SDK's own limit on a silent stream,
+//     5 minutes since v2.21.0. LLM_CONTENT_TIMEOUT can be up to 10 minutes, so that
+//     default could end an attempt that still has time left. The deadline on the
+//     context already ends a stream that stays silent, so nothing waits without a limit.
 package anthropic
 
 import (
@@ -112,7 +118,7 @@ func (c *Client) Complete(ctx context.Context, req llm.Request) (llm.Response, e
 
 // Stream makes the same call as Complete over a stream, and hands the answer's text
 // to onText as it arrives. Thinking comes first and is not passed on. The request
-// retries only until the response starts (SDK v2.15.0, internal/requestconfig); a stream
+// retries only until the response starts (SDK v2.23.0, internal/requestconfig); a stream
 // that breaks after that, or an error event in it, ends the call with an error.
 func (c *Client) Stream(ctx context.Context, req llm.Request, onText func(string)) (llm.Response, error) {
 	if err := checkRequest(req); err != nil {
@@ -159,9 +165,14 @@ func params(req llm.Request) sdk.MessageNewParams {
 }
 
 // options sets the retries and the per-request timeout of every call from config, never
-// the SDK's defaults.
+// the SDK's defaults, and leaves a silent stream to the call's deadline (see the package
+// comment).
 func (c *Client) options(req llm.Request) []option.RequestOption {
-	return []option.RequestOption{option.WithMaxRetries(c.maxRetries), option.WithRequestTimeout(req.Timeout)}
+	return []option.RequestOption{
+		option.WithMaxRetries(c.maxRetries),
+		option.WithRequestTimeout(req.Timeout),
+		option.WithStreamIdleTimeout(0),
+	}
 }
 
 // apiError turns an HTTP error answer into *llm.APIError, with the status and request id

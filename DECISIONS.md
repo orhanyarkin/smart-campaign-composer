@@ -871,6 +871,20 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
       at most 3 billed responses. Failed 429, 5xx and connection requests are assumed
       not to be billed (assumption).
     - The eval estimate prints this worst-case bound (D-09).
+  - Update to v2.23.0 (2026-12-16), made 2026-12-24. Its source was compared with
+    v2.15.0: the statuses it retries, the backoff, the stream reader and the
+    `anthropic-version` it sends are the same. v2.21.0 changed two things:
+    - It ends a stream that sends nothing for 5 minutes. `LLM_CONTENT_TIMEOUT` can be
+      up to 10 minutes, so this default could end an attempt that still has time left.
+      The adapter turns it off (`option.WithStreamIdleTimeout(0)`): the deadline on the
+      call's context already ends a silent stream, and stays the only limit, as before.
+    - An error answer whose body is cut off by a dropped connection counts by its
+      status. Before, it counted as a connection error whatever the status, so a 400
+      was sent again up to `LLM_MAX_RETRIES` times and ended with `llm_unavailable`.
+      Now it is sent once and ends with `llm_rejected`, as FR-CNT-08 asks of a 4xx; a
+      5xx is still retried. **The user accepted this change (2026-12-24)**: it cannot be
+      turned off, it saves requests, and the bound of 9 holds.
+      `TestGeneration_CutOffErrorBodyCountsByItsStatus` fixes it.
   - Cost: the module's `go.mod` lists AWS, Google and OpenTelemetry dependencies for its
     Bedrock, Vertex and telemetry sub-packages. Only imported packages are compiled,
     but `go.sum` grows.
