@@ -1058,7 +1058,7 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
     - Cost: the content column is narrower than the page, and the brief column repeats
       a text the marketer already wrote.
   - Repo tooling (slice 0): one toolbox image, `tools/Dockerfile` on
-    `golang:1.27.4-trixie`, runs the tests, the linters and the repo scripts. It adds
+    `golang:1.27.5-trixie`, runs the tests, the linters and the repo scripts. It adds
     jq and shellcheck from the Debian packages. The shell tests use our own small runner
     (`scripts/test/run.sh`), not bats.
   - Secret scan: gitleaks v8.30.1 (2026-03-21, the latest release), its static binary
@@ -1071,9 +1071,9 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
   - CI actions: only `actions/checkout` v7.0.1, pinned to its commit SHA. Since D-17
     also `actions/cache` v6.1.0, pinned the same way, for the Go caches of `lint` and
     `test`.
-  - Go lint: golangci-lint v2.15.0 (2026-10-16), copied from its image into the
-    toolbox; that binary is built with go1.27.0. `backend/go.mod` says `go 1.27.0`,
-    the floor the code needs; a check in slice 0 showed that this golangci-lint also
+  - Go lint: golangci-lint v2.16.0 (2026-12-09), copied from its image into the
+    toolbox; that binary is built with go1.27.4. `backend/go.mod` says `go 1.27.0`,
+    the floor the code needs; a check in slice 0, on v2.15.0, showed that it also
     analyses a module that says `go 1.27.4`. `uniq-by-line` is off, so one finding
     never hides another on the same line.
   - **gosec does not see pgx (checked in slice 0).** G201 and G202 report SQL built by
@@ -1091,7 +1091,7 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
     18.7. The test server runs on tmpfs with fsync off. Each integration test gets its
     own empty database for now; the per-package template clone of A-28 comes with the
     first real schema in slice 1.
-  - Backend images: one image holds every binary, built on `golang:1.27.4-trixie`
+  - Backend images: one image holds every binary, built on `golang:1.27.5-trixie`
     and run on `gcr.io/distroless/static-debian13:nonroot` (pinned by digest): no
     shell, no package manager, a non-root user. Since there is no curl, each binary
     answers its own Docker healthcheck (`<binary> healthcheck`). Compose runs the
@@ -1288,7 +1288,7 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
     image compose runs outside the test profile: backend, web and db, and since D-28
     the devtools image of the opt-in `devtools` profile. HIGH and CRITICAL fail. The
     test profile's toolchain images are not shipped and are not scanned.
-  - Trivy runs from `aquasec/trivy:0.76.2`, pinned by digest in
+  - Trivy runs from `aquasec/trivy:0.77.0`, pinned by digest in
     `tools/trivy/Dockerfile`, on images saved as tar files and mounted read-only. It
     never gets the Docker socket, which would give it control of the host's Docker.
   - The web image and the new db image (`db/Dockerfile`) run `apk upgrade`. The
