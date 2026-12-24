@@ -797,11 +797,13 @@ one-part form.
 
   Otherwise the default stays.
 - **Blind reading:** no measure sees Turkish grammar (the known limitation above). When the
-  numbers say to change the content call, the user first reads the emails of 12 briefs (E1
+  numbers say to change the content call, the user first reads the texts of 12 briefs (E1
   to E3, U1 to U3, I1 to I3, F1 to F3; the first repeat, the answer the app would use) side
-  by side, in random order and without the models' names. The names, and the records that
-  hold them, are shown only after the user has decided. If the candidate's emails are
-  clearly worse, that candidate is out.
+  by side as A and B, in an order drawn for each brief and without the models' names. The
+  texts are the SMS, the email's subject and its body (the user added the SMS and the
+  subject before the final). The names, the final's content numbers and the records that
+  hold them are shown only after the user has decided. If the candidate's texts are clearly
+  worse, that candidate is out.
 - **If the blind reading rules the content candidate out** (added by the user on
   2026-12-24, after the default-effort run and with its results known, before the `low`
   run): the best setting of the other 5.6 model, by the candidate order above, goes to a
