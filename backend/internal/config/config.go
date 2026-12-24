@@ -159,13 +159,15 @@ type LLMCall struct {
 
 // The effort levels (output_config.effort). The Claude effort page lists all five for
 // every model in SupportedModels, so today an effort is unsupported only when it is not
-// one of these (checked 2026-11-29).
+// one of these (checked 2026-11-29, the 5.6 models 2026-12-24).
 // https://platform.claude.com/docs/en/build-with-claude/effort
 var allEfforts = []string{"low", "medium", "high", "xhigh", "max"}
 
 // modelEfforts maps each supported model id to the effort levels it accepts. The
-// candidates are the three models of D-09; the ids are exact, with no date suffix.
+// candidates are the models of D-09; the ids are exact, with no date suffix.
 var modelEfforts = map[string][]string{
+	"claude-opus-5-6":   allEfforts,
+	"claude-sonnet-5-6": allEfforts,
 	"claude-opus-5-5":   allEfforts,
 	"claude-sonnet-5-5": allEfforts,
 	"claude-haiku-5-5":  allEfforts,
@@ -190,10 +192,13 @@ func CheckModelEffort(model, effort string) error {
 }
 
 // modelDefaultEffort is the effort each model uses when a request sets none: medium on
-// Opus 5.5 and Haiku 5.5, high on Sonnet 5.5 (the effort page of the Claude docs,
+// all but Sonnet 5.5, which uses high (the effort page of the Claude docs,
 // https://platform.claude.com/docs/en/build-with-claude/effort, SPEC §13, checked
-// 2026-11-28). Phase 1 of the eval runs each model at it (EVAL-01).
+// 2026-11-28, the 5.6 models 2026-12-24). Phase 1 of the eval runs each model at it
+// (EVAL-01).
 var modelDefaultEffort = map[string]string{
+	"claude-opus-5-6":   "medium",
+	"claude-sonnet-5-6": "medium",
 	"claude-opus-5-5":   "medium",
 	"claude-sonnet-5-5": "high",
 	"claude-haiku-5-5":  "medium",

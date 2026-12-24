@@ -334,7 +334,7 @@ func TestConfig_RejectsUnsupportedModelOrEffort(t *testing.T) {
 			}
 		}
 	}
-	if got, want := strings.Join(SupportedModels(), ","), "claude-haiku-5-5,claude-opus-5-5,claude-sonnet-5-5"; got != want {
+	if got, want := strings.Join(SupportedModels(), ","), "claude-haiku-5-5,claude-opus-5-5,claude-opus-5-6,claude-sonnet-5-5,claude-sonnet-5-6"; got != want {
 		t.Errorf("SupportedModels() = %s, want %s", got, want)
 	}
 

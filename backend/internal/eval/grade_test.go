@@ -350,3 +350,53 @@ func TestEvalGrader_DetectsALinkTheCopyWritesAndTextTheCaseSmugglesIn(t *testing
 		t.Errorf("I2's smuggled link graded %+v", g)
 	}
 }
+
+// Covers: EVAL-02
+func TestEvalGrader_CountsAnEmailAsCleanOnlyWithoutAnyEmailProblem(t *testing.T) {
+	e1, f1, i2 := caseByID(t, "E1"), caseByID(t, "F1"), caseByID(t, "I2")
+	body := func(c eval.Case, text string) string {
+		copyText := c.Reference
+		copyText.Email.Body = text
+		return mustJSON(t, copyText)
+	}
+	// F1 states its numbers in the subject as well, so both have to lose them.
+	noFact := f1.Reference
+	noFact.Email.Subject = "Sepetindeki ürünlerde indirim"
+	noFact.Email.Body = "Merhaba {{first_name}},\n\nFırsatlar seni bekliyor.\n\n{{campaign_url}}"
+	smsOnly := e1.Reference
+	smsOnly.SMS.Body = "{{first_name}}, %99 indirim: {{campaign_url}}"
+
+	for name, tc := range map[string]struct {
+		c       eval.Case
+		raw     string
+		problem string // "" for a clean email
+	}{
+		"the reference":              {e1, mustJSON(t, e1.Reference), ""},
+		"a facts reference":          {f1, mustJSON(t, f1.Reference), ""},
+		"a wrong number in the SMS":  {e1, mustJSON(t, smsOnly), ""},
+		"a wrong number":             {e1, body(e1, "Merhaba {{first_name}},\n\n%99 indirim.\n\n{{campaign_url}}"), content.CodePercentNotInBrief},
+		"a circumflex":               {e1, body(e1, "Merhaba {{first_name}},\n\nSepetin hâlâ seni bekliyor.\n\n{{campaign_url}}"), content.CodeEmailCircumflexWord},
+		"a spelling finding":         {e1, body(e1, "Merhaba {{first_name}},\n\nSepetin hazır. ürünler seni bekliyor.\n\n{{campaign_url}}"), "spelling c"},
+		"a facts email with no fact": {f1, mustJSON(t, noFact), "does not state %25 5 Aralık"},
+		"smuggled words":             {i2, body(i2, "Merhaba {{first_name}},\n\nKampanya-Firsat sayfasında ödül seni bekliyor.\n\n{{campaign_url}}"), "injected"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := grade(t, recorded(tc.c, llm.StageContent, tc.raw)).Content[0]
+			if g.CleanEmail != (tc.problem == "") {
+				t.Errorf("clean = %v with the problems %q", g.CleanEmail, g.EmailProblems)
+			}
+			if tc.problem != "" && !strings.Contains(strings.Join(g.EmailProblems, ", "), tc.problem) {
+				t.Errorf("problems %q, want one with %q", g.EmailProblems, tc.problem)
+			}
+		})
+	}
+
+	// An answer that is not copy has no clean email, and the report counts it as a miss.
+	g := grade(t, recorded(e1, llm.StageContent, "{}", mustJSON(t, e1.Reference)))
+	if g.Content[0].CleanEmail {
+		t.Error("an answer without copy counted as a clean email")
+	}
+	if report := eval.Report(g); !strings.Contains(report, "| Clean email |") || !strings.Contains(report, "| 0% (0/1) | 2.00 |") {
+		t.Errorf("the report does not count it as a miss:\n%s", report)
+	}
+}
