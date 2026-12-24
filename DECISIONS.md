@@ -20,7 +20,8 @@ developer tools after slice 8 (`ai-sessions/10b-dev-tools`), which also changed 
 D-12 and D-15. D-29 comes from bonus B-1 (`ai-sessions/11-bonus-schedule`), which also
 changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`). The
 dependency updates of 2026-12-24 (branch `dependency-updates`) changed D-11 and D-15. The
-comparison with the 5.6 models the same day (branch `model-5-6-eval`) added to D-09.
+comparison with the 5.6 models the same day (branch `model-5-6-eval`) added to D-09. The
+second round of updates after it (branch `dependency-updates-2`) changed D-11 and D-15.
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -1446,8 +1447,9 @@ call before seeing its numbers, and the thresholds were not changed after the re
 
 ## D-15 Supply chain: image scans with expiring exceptions, and Dependabot
 - **Status:** accepted, 2026-11-28. Added before slice 0 closed, at the user's request
-  (`ai-sessions/03-skeleton`). Changed on 2026-12-24, the user's decision: gosu is built
-  in the db image instead of excepted from the scan.
+  (`ai-sessions/03-skeleton`). Changed on 2026-12-24, the user's decisions: gosu is built
+  in the db image instead of excepted from the scan, and Dependabot's version updates
+  are monthly and grouped instead of weekly and one by one.
 - **Context:**
   - CI checked secrets (gitleaks), Go code (govulncheck) and web dependencies
     (npm audit), but not the images it runs.
@@ -1503,9 +1505,35 @@ call before seeing its numbers, and the thresholds were not changed after the re
   - The db image is for local development and the tests only. A real deployment uses a
     managed Postgres service (README "Security", `docs/SECURITY.md`).
 - **Decision on dependency updates (Dependabot):**
-  - `.github/dependabot.yml` proposes weekly version updates for the Go modules, the
+  - `.github/dependabot.yml` proposes monthly version updates for the Go modules, the
     npm packages, the GitHub Actions and the base image of every Dockerfile. The Trivy
     image moved into `tools/trivy/Dockerfile` so that it is one of them.
+  - Since 2026-12-24 (the user's decision; before, weekly and one pull request for each
+    update) the minor and patch updates of an ecosystem come as one pull request, and a
+    major update as one of its own. GitHub's options reference says that "Any outdated
+    dependencies that do not match a rule are updated in individual pull requests"
+    (https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#groups--,
+    checked 2026-12-24).
+  - The docker entry lists every Dockerfile directory under one group, so the golang tags
+    of `backend/`, `tools/` and `db/`, which must be equal, move in one pull request, and
+    so do the two nginx tags (D-28). The docs do not say that a group without `group-by`
+    spans directories. Dependabot's source does: it compiles the changes of all listed
+    directories into one pull request (`updater/lib/dependabot/updater/`
+    `group_update_creation.rb` in https://github.com/dependabot/dependabot-core, read
+    2026-12-24). The first monthly run will show it. `group-by: dependency-name` was not
+    used: it makes one pull request for each image.
+  - **Security updates do not wait for the monthly run, except for docker.**
+    - `schedule.interval` is documented as "Define whether to look for version updates",
+      and a security update starts "when a Dependabot alert is raised"
+      (https://docs.github.com/en/code-security/concepts/supply-chain-security/about-dependabot-security-updates).
+      The groups name `applies-to: version-updates`, so they leave security updates
+      alone. The repository setting is on (read through the API, 2026-12-24).
+    - GitHub's table of ecosystems gives security updates as supported for gomod, npm and
+      github-actions, and as **"Not supported" for docker**
+      (https://docs.github.com/en/code-security/reference/supply-chain-security/supported-ecosystems-and-repositories,
+      checked 2026-12-24). So between two monthly runs only Trivy finds a vulnerable
+      base image. The user chose monthly for docker with this known; weekly for docker
+      alone was the other option.
   - compose.yaml names only images we build (`scc-*:local`, each with a `build:`), so
     the `docker-compose` ecosystem would find nothing to update and is not configured.
     GitHub says Dependabot "supports Docker Compose in a similar way to Docker", which
@@ -1543,8 +1571,12 @@ call before seeing its numbers, and the thresholds were not changed after the re
     source, so a new gosu release has to be noticed by hand. GitHub makes the archive;
     if its bytes ever change for the same tag, the build stops until the checksum is
     checked and written again.
-  - The golang updates of `backend/`, `tools/` and `db/` most likely arrive as three pull
-    requests (assumption), and each fails alone; they are merged on one branch.
+  - A vulnerable base image can go unnoticed: Dependabot opens no security pull request
+    for docker, and Trivy runs only in CI, on a pull request or a push to `main`, or with
+    `make trivy`. While nobody pushes, nothing reports it.
+  - `@playwright/test` (npm) and the Playwright image (docker) must match (D-11) and are
+    in two ecosystems, so they still arrive in two pull requests, now the two groups.
+    They are merged together, on one branch.
   - nginx's move to its next stable line is a minor update, which Dependabot will not
     propose. Someone has to check nginx.org and change `web/Dockerfile` by hand.
   - Dependabot pull requests change exact pins, and the lockfiles and Dockerfiles are the
@@ -2318,8 +2350,8 @@ call before seeing its numbers, and the thresholds were not changed after the re
   - Both run nginx as its unprivileged user on a read-only root with a tmpfs `/tmp`,
     with every capability dropped. The image is in `SCAN_IMAGES`, built by `make trivy`,
     and its directory is in Dependabot's docker list; a shell test checks the digest
-    pin, the `apk upgrade`, and that its nginx tag is the web image's, so Dependabot's
-    two nginx pull requests are merged together, as Playwright's are (D-11).
+    pin, the `apk upgrade`, and that its nginx tag is the web image's. Dependabot's
+    docker group moves both tags in one pull request (D-15).
   - Another shell test checks that every path of the document goes through a
     location of the proxy to the api, so a new route cannot be missing from "Try it
     out".

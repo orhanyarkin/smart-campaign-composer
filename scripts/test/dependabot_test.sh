@@ -43,11 +43,11 @@ test_dependabot_covers_every_ecosystem_and_dockerfile() {
   [[ -f "$dependabot" ]] || fail "missing $dependabot"
   assert_contains "$(<"$dependabot")" "version: 2"
   check_coverage "$dependabot"
-  # Every update runs weekly, as NFR-SEC-08 asks.
+  # Every update runs monthly, as NFR-SEC-08 asks.
   local entries schedules
   entries="$(grep -c '^  - package-ecosystem:' "$dependabot")"
-  schedules="$(grep -c '^      interval: weekly$' "$dependabot")"
-  assert_eq "$entries" "$schedules" "every update needs a weekly schedule"
+  schedules="$(grep -c '^      interval: monthly$' "$dependabot")"
+  assert_eq "$entries" "$schedules" "every update needs a monthly schedule"
 
   # The check itself catches a Dockerfile directory that is left out.
   new_temp_dir
@@ -59,6 +59,42 @@ test_dependabot_covers_every_ecosystem_and_dockerfile() {
 # ecosystem_block name file: prints the update entry of one package ecosystem.
 ecosystem_block() {
   awk -v eco="$1" '$0 == "  - package-ecosystem: " eco { on = 1; print; next } /^  - / { on = 0 } on' "$2"
+}
+
+# one_group_each file: fails unless every ecosystem has one entry with one group, which
+# takes every dependency's minor and patch version updates and leaves the majors out.
+one_group_each() {
+  local eco block groups
+  for eco in gomod npm github-actions docker; do
+    assert_eq 1 "$(grep -c "^  - package-ecosystem: $eco$" "$1")" "$eco needs exactly one update entry"
+    block="$(ecosystem_block "$eco" "$1")"
+    # The group's lines, without its name.
+    groups="$(awk '/^    groups:/ { on = 1; next } !/^      / { on = 0 } on' <<<"$block" |
+      grep -vE '^      [a-z-]+:$')" || fail "$eco needs a group"
+    assert_eq '        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]' "$groups" "$eco needs one group of its minor and patch updates"
+  done
+}
+
+# Covers: NFR-SEC-08
+test_dependabot_groups_minor_and_patch_updates_per_ecosystem() {
+  one_group_each "$dependabot"
+
+  # The check itself fails when a group takes majors too, when an ecosystem has no group,
+  # and when an ecosystem is split into two entries.
+  new_temp_dir
+  sed 's/update-types: \["minor", "patch"\]/update-types: ["major", "minor", "patch"]/' \
+    "$dependabot" >"$TEST_TMP/majors.yml"
+  assert_status 1 one_group_each "$TEST_TMP/majors.yml"
+  assert_contains "$OUTPUT" "gomod needs one group of its minor and patch updates"
+  sed '/^  - package-ecosystem: docker$/,$ { /^    groups:$/,/^        update-types:/d }' \
+    "$dependabot" >"$TEST_TMP/no-group.yml"
+  assert_status 1 one_group_each "$TEST_TMP/no-group.yml"
+  assert_contains "$OUTPUT" "docker needs a group"
+  { cat "$dependabot" && printf '  - package-ecosystem: docker\n    directory: /db\n'; } >"$TEST_TMP/split.yml"
+  assert_status 1 one_group_each "$TEST_TMP/split.yml"
+  assert_contains "$OUTPUT" "docker needs exactly one update entry"
 }
 
 # nginx_patch_only file: fails unless the docker updates ignore nginx minor and major

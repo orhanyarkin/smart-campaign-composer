@@ -354,9 +354,10 @@ Secrets come only from the environment, with no default except the local databas
 password, which production refuses (D-12); logs show them as
 `[redacted]`. CI runs gitleaks, the session scrub check, govulncheck, `npm audit` and
 Trivy, with image-scan exceptions only in `.trivyignore.yaml`, each with a reason and an
-expiry; Dependabot proposes weekly updates. The short link goes only to its stored
-target, the unsubscribe link asks before it acts (RFC 8058), and the backend runs
-distroless, non-root and read-only. [The long form](docs/SECURITY.md); the threat
+expiry. Dependabot proposes monthly updates; its security updates do not wait for the
+month, but it has none for Docker images, so between two runs only Trivy in CI finds a
+vulnerable one. The short link goes only to its stored target, the unsubscribe link asks
+before it acts (RFC 8058), and the backend runs distroless, non-root and read-only. [The long form](docs/SECURITY.md); the threat
 model is `.claude/claude-security-guidance.md`.
 
 ## Known limitations

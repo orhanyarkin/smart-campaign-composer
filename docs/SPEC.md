@@ -1974,7 +1974,7 @@ attempts.**
 
 **NFR-SEC-08 Dependency updates are proposed automatically (D-15).**
 - Accept:
-  - `.github/dependabot.yml` asks for weekly version updates of the Go modules
+  - `.github/dependabot.yml` asks for monthly version updates of the Go modules
     (`backend/`), the npm packages (`web/`), the GitHub Actions, and the base image of
     every Dockerfile in the repo, the Trivy image included.
   - A test fails when a `go.mod`, `package.json` or Dockerfile directory is added
@@ -1984,10 +1984,17 @@ attempts.**
   - nginx gets patch updates only, so it stays on the stable line that D-11 chose
     (1.30.x, not the 1.31 mainline). The rule ignores its minor and major updates, with
     the reason next to it.
+  - Minor and patch updates come as one pull request per ecosystem, and a major update as
+    one of its own. The docker group covers every Dockerfile directory, so the golang
+    tag moves in the three of them together.
   - Each update is a pull request that runs the full CI.
+  - Security updates of Go modules, npm packages and actions do not wait for the monthly
+    run. Dependabot has none for docker images: README "Security" says that only Trivy
+    in CI finds a vulnerable image between two runs.
   - Dependabot security alerts are a repository setting, not part of this file; README
     "Security" says so.
 - Tests: `test_dependabot_covers_every_ecosystem_and_dockerfile`,
+  `test_dependabot_groups_minor_and_patch_updates_per_ecosystem`,
   `test_dependabot_ignores_the_majors_d11_rules_out`,
   `test_dependabot_proposes_only_patch_updates_for_nginx`
 - Code: `.github/dependabot.yml`, `scripts/test/dependabot_test.sh`
