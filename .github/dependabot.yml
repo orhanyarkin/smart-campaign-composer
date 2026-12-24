@@ -3,11 +3,14 @@
 #
 # Once a month, each ecosystem brings its minor and patch updates in one pull request (its
 # group). A major update stays outside the group and comes as a pull request of its own.
+# While it is open, the minor and patch updates of that dependency most likely do not come;
+# ignore a major we do not take, with its reason (D-15).
 #
 # The schedule and the groups are for version updates only. A security update of a Go
 # module, an npm package or an action comes when its alert is raised, not once a month
 # (a repository setting, on for this repository). Dependabot has no security updates for
-# docker: between two monthly runs only Trivy in CI finds a vulnerable image (D-15).
+# docker: between two monthly runs only Trivy in CI finds a vulnerable image, and
+# only among the images we run (D-15).
 version: 2
 updates:
   - package-ecosystem: gomod
@@ -56,9 +59,10 @@ updates:
         update-types: ["minor", "patch"]
 
   # Every base image is in a Dockerfile; compose.yaml only names images we build.
-  # One entry and one group cover every directory, so tags that must stay equal move in the
-  # same pull request: golang in backend/, tools/ and db/ (D-15), and nginx in web/ and
-  # tools/devtools/ (D-28). Shell tests check both.
+  # One entry and one group cover every directory, so that tags that must stay equal move in
+  # the same pull request: golang in backend/, tools/ and db/ (D-15), and nginx in web/ and
+  # tools/devtools/ (D-28). The first monthly run has to confirm it (D-15). Shell tests
+  # fail on a pull request that moves one of them alone.
   - package-ecosystem: docker
     directories:
       - /backend

@@ -21,7 +21,8 @@ D-12 and D-15. D-29 comes from bonus B-1 (`ai-sessions/11-bonus-schedule`), whic
 changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`). The
 dependency updates of 2026-12-24 (branch `dependency-updates`) changed D-11 and D-15. The
 comparison with the 5.6 models the same day (branch `model-5-6-eval`) added to D-09. The
-second round of updates after it (branch `dependency-updates-2`) changed D-11 and D-15.
+second round of updates after it (branch `dependency-updates-2`) changed D-11, D-15
+and D-28.
 
 - `docs/SPEC.md` holds the detailed requirements. Where an early interview answer and the
   spec differ, the spec is the later decision and wins.
@@ -1000,8 +1001,8 @@ call before seeing its numbers, and the thresholds were not changed after the re
       `LLM_MAX_RETRIES` (default 2), and the FR-LLM-03 deadline per attempt. SDK
       retries share that deadline, and `LLM_STAGE_TIMEOUT` (180 s) caps the whole stage.
     - One stage makes at most `3 × (1 + LLM_MAX_RETRIES)` = 9 HTTP requests and gets
-      at most 3 billed responses. Failed 429, 5xx and connection requests are assumed
-      not to be billed (assumption).
+      at most 3 billed responses. Failed 408, 409, 429, 5xx and connection requests are
+      assumed not to be billed (assumption).
     - The eval estimate prints this worst-case bound (D-09).
   - Update to v2.23.0 (2026-12-16), made 2026-12-24. Its source was compared with
     v2.15.0: the statuses it retries, the backoff, the stream reader and the
@@ -1516,23 +1517,35 @@ call before seeing its numbers, and the thresholds were not changed after the re
     checked 2026-12-24).
   - The docker entry lists every Dockerfile directory under one group, so the golang tags
     of `backend/`, `tools/` and `db/`, which must be equal, move in one pull request, and
-    so do the two nginx tags (D-28). The docs do not say that a group without `group-by`
-    spans directories. Dependabot's source does: it compiles the changes of all listed
-    directories into one pull request (`updater/lib/dependabot/updater/`
-    `group_update_creation.rb` in https://github.com/dependabot/dependabot-core, read
-    2026-12-24). The first monthly run will show it. `group-by: dependency-name` was not
-    used: it makes one pull request for each image.
+    so do the two nginx tags (D-28). **To confirm on the first monthly run:** the docs do
+    not say this of a group without `group-by`, and they describe `group-by:
+    dependency-name` as one pull request "rather than separate pull requests per
+    directory" (the options reference, `group-by`). Dependabot's source says it: it
+    compiles the changes of all listed directories into one pull request
+    (`updater/lib/dependabot/updater/group_update_creation.rb` in
+    https://github.com/dependabot/dependabot-core, read 2026-12-24). `group-by` was not
+    used, because it makes one pull request for each image. If the source was misread,
+    the golang and nginx shell tests fail on the pull requests, so a mismatch cannot
+    slip in.
+  - Two kinds of update stay outside the groups, as the source has it
+    (`semver_grouping_rules.rb`, next to that file):
+    - A dependency whose latest version is a major one. It comes alone, and while that
+      major is open its minor and patch releases are most likely not proposed at all
+      (Node 27 would hide 26.x). To stay on the old major, add an `ignore` for the new
+      one with its reason; the ignored majors are not affected.
+    - An image whose tag is not a version: the backend's distroless base (`nonroot`,
+      pinned by digest) most likely comes as a pull request of its own.
   - **Security updates do not wait for the monthly run, except for docker.**
     - `schedule.interval` is documented as "Define whether to look for version updates",
       and a security update starts "when a Dependabot alert is raised"
-      (https://docs.github.com/en/code-security/concepts/supply-chain-security/about-dependabot-security-updates).
-      The groups name `applies-to: version-updates`, so they leave security updates
+      (https://docs.github.com/en/code-security/concepts/supply-chain-security/about-dependabot-security-updates,
+      checked 2026-12-24). The groups name `applies-to: version-updates`, so they leave security updates
       alone. The repository setting is on (read through the API, 2026-12-24).
     - GitHub's table of ecosystems gives security updates as supported for gomod, npm and
       github-actions, and as **"Not supported" for docker**
       (https://docs.github.com/en/code-security/reference/supply-chain-security/supported-ecosystems-and-repositories,
       checked 2026-12-24). So between two monthly runs only Trivy finds a vulnerable
-      base image. The user chose monthly for docker with this known; weekly for docker
+      image, and only among the ones it scans. The user chose monthly for docker with this known; weekly for docker
       alone was the other option.
   - compose.yaml names only images we build (`scc-*:local`, each with a `build:`), so
     the `docker-compose` ecosystem would find nothing to update and is not configured.
@@ -1573,10 +1586,12 @@ call before seeing its numbers, and the thresholds were not changed after the re
     checked and written again.
   - A vulnerable base image can go unnoticed: Dependabot opens no security pull request
     for docker, and Trivy runs only in CI, on a pull request or a push to `main`, or with
-    `make trivy`. While nobody pushes, nothing reports it.
+    `make trivy`. While nobody pushes, nothing reports it. The toolchain images (node,
+    Playwright, golangci-lint, gitleaks, Trivy itself) are not scanned at all, so for
+    them the monthly update is the only news.
   - `@playwright/test` (npm) and the Playwright image (docker) must match (D-11) and are
-    in two ecosystems, so they still arrive in two pull requests, now the two groups.
-    They are merged together, on one branch.
+    in two ecosystems, so their updates most likely arrive as two pull requests, one in
+    each group (assumption); they are merged together, on one branch.
   - nginx's move to its next stable line is a minor update, which Dependabot will not
     propose. Someone has to check nginx.org and change `web/Dockerfile` by hand.
   - Dependabot pull requests change exact pins, and the lockfiles and Dockerfiles are the
@@ -2351,7 +2366,7 @@ call before seeing its numbers, and the thresholds were not changed after the re
     with every capability dropped. The image is in `SCAN_IMAGES`, built by `make trivy`,
     and its directory is in Dependabot's docker list; a shell test checks the digest
     pin, the `apk upgrade`, and that its nginx tag is the web image's. Dependabot's
-    docker group moves both tags in one pull request (D-15).
+    docker group is there to move both tags in one pull request (D-15).
   - Another shell test checks that every path of the document goes through a
     location of the proxy to the api, so a new route cannot be missing from "Try it
     out".

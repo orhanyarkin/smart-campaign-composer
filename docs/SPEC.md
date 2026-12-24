@@ -648,10 +648,10 @@ attempts.**
   - A refusal is not retried, whether a test client or the API sends it
     (`stop_reason: "refusal"`); the error is `llm_refused`, and the user sees a clear
     message without the model's words.
-  - Transport errors (429, 5xx, timeout) use the SDK's backoff and do not use up attempts.
-    If they outlast the SDK's retries, the stage ends without a repair attempt:
-    `llm_unavailable` for a connection error, a 429 or 5xx, and `llm_timeout` for a
-    deadline (FR-LLM-03). A 4xx that rejects the request (400, 401, 403, 404: a wrong
+  - Transport errors (a connection error, 408, 409, 429, 5xx, timeout) use the SDK's
+    backoff and do not use up attempts. If they outlast the SDK's retries, the stage ends
+    without a repair attempt: `llm_unavailable` for a connection error, a 408, 409, 429
+    or 5xx, and `llm_timeout` for a deadline (FR-LLM-03). A 4xx that rejects the request (400, 401, 403, 404: a wrong
     key, model or setting) is not retried and ends it with `llm_rejected`, since trying
     again gets the same answer until the configuration is fixed (the code tour's B1,
     2026-12-01). An error answer whose body is cut off counts by its status too (D-11).
@@ -1480,8 +1480,8 @@ attempts.**
   - Request bound: SDK retries happen inside one attempt and never start a repair
     attempt (FR-CNT-08). So one stage makes at most `3 × (1 + LLM_MAX_RETRIES)` HTTP
     requests (9 by default) and gets at most 3 billed responses. Requests that fail
-    with 429, 5xx or a connection error are assumed not to be billed (assumption).
-    `Messages.New` retries a 5xx or a dropped connection even when the server may have
+    with 408, 409, 429, 5xx or a connection error are assumed not to be billed
+    (assumption). `Messages.New` retries a 5xx or a dropped connection even when the server may have
     processed the request, so this stays an assumption.
     README states the bound (its demo mode, in `docs/WALKTHROUGH.md`), and the eval
     estimate prints it (EVAL-01).
@@ -1984,13 +1984,14 @@ attempts.**
   - nginx gets patch updates only, so it stays on the stable line that D-11 chose
     (1.30.x, not the 1.31 mainline). The rule ignores its minor and major updates, with
     the reason next to it.
-  - Minor and patch updates come as one pull request per ecosystem, and a major update as
-    one of its own. The docker group covers every Dockerfile directory, so the golang
-    tag moves in the three of them together.
+  - Minor and patch updates are grouped into one pull request per ecosystem, and a major
+    update stays outside the group. One docker group covers every Dockerfile directory,
+    so that the golang tag moves in the three of them together. What the groups leave
+    out, and what only the first monthly run can confirm, is in D-15.
   - Each update is a pull request that runs the full CI.
   - Security updates of Go modules, npm packages and actions do not wait for the monthly
-    run. Dependabot has none for docker images: README "Security" says that only Trivy
-    in CI finds a vulnerable image between two runs.
+    run. Dependabot has none for docker images: README "Security" says that
+    between two runs only Trivy in CI finds a vulnerable image, among those we run.
   - Dependabot security alerts are a repository setting, not part of this file; README
     "Security" says so.
 - Tests: `test_dependabot_covers_every_ecosystem_and_dockerfile`,
