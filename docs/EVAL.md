@@ -11,9 +11,10 @@ or dropped numbers, the SMS limit, how often the SMS fits one part, whether a ve
 asks for an action right before the SMS link, the circumflex, a closed list of Turkish
 spelling checks, and the share of emails with none of these problems (clean emails).
 The calls are built by the app's own code, and the content call streams as it does in
-the app. The defaults the app uses are picked from its results (EVAL-03, D-09): Sonnet 5.5 at `medium` for the audience call, and Opus 5.5 at
-`low` with the one-part prompt for the content call (`medium` until the copy principles
-of FR-CNT-18 made it slower than the 10 s gate).
+the app. The defaults the app uses are picked from its results (EVAL-03, D-09): Sonnet
+5.5 at `medium` for the audience call, and Opus 5.5 at `low` with the one-part prompt
+for the content call (`medium` until the copy principles of FR-CNT-18 made it slower
+than the 10 s gate).
 
 **Known limitation: Turkish grammar is caught at approval, not by a check.** No rule
 checks the grammar or fluency of the copy, and the eval measures only the rules: a case
