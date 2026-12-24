@@ -947,8 +947,8 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
   - Frontend routing: vue-router 4.6.5 (2026-11-13, the `v4-latest` tag, one
     dependency), not 5.5.3, which pulls 16 dependencies for file-based routing we do
     not use. Composables instead of Pinia.
-  - Frontend tooling: Vite 8.4.0, Vitest 5.1.2 with @vue/test-utils 2.6.0,
-    Playwright 1.65.1, ESLint 10.16.0 with eslint-plugin-vue 10.12.1, Prettier 3.10.1,
+  - Frontend tooling: Vite 8.4.2, Vitest 5.1.2 with @vue/test-utils 2.6.0,
+    Playwright 1.66.1, ESLint 10.16.0 with eslint-plugin-vue 10.13.0, Prettier 3.10.1,
     vue-tsc 3.3.14.
     - TypeScript 7.0.2 is the latest release. Slice 0 checks whether vue-tsc supports
       it; if not, it pins the newest TypeScript that vue-tsc does support.
@@ -986,7 +986,13 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
     - What: `"overrides": {"js-beautify": {"glob": "14.0.6", "editorconfig": "4.0.1"}}`,
       scoped to js-beautify and pinned exactly like the other dependencies. glob 14.0.6
       asks for minimatch ^11.0.5 and editorconfig 4.0.1 for ~11.0.5; both resolve to
-      11.0.9, the version ESLint already used.
+      the version ESLint uses.
+    - 2026-12-24: two new advisories, in dev-only packages, fixed in the lockfile with
+      no new override: cross-spawn 7.1.0 (high, GHSA-w3gc-668g-rf8f) to 7.1.2, and
+      minimatch 11.0.9 (low, GHSA-3924-r96c-gp9w) to 11.0.22. `npm audit fix` and
+      `npm update` left minimatch where it was, so its lockfile entry and those of its
+      dependencies were removed and resolved again. `npm audit` reports nothing at any
+      level.
     - Why it is safe, checked on 2026-11-29 in the installed packages: in js-beautify
       2.0.3 only `js/lib/cli.js` requires glob and editorconfig, and only the
       command-line scripts in `js/bin/` load it; its library entry (`js/index.js`) does
@@ -1005,7 +1011,7 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
     a strict Content-Security-Policy (`script-src 'self'`, `img-src 'self'`, no
     inline scripts). Slice 1 must therefore apply the theme before the first paint
     from an external script file, not an inline one (FR-UI-02).
-  - Font: Geist (`@fontsource-variable/geist` 5.3.0, OFL-1.1, self-hosted), the user's
+  - Font: Geist (`@fontsource-variable/geist` 5.3.1, OFL-1.1, self-hosted), the user's
     choice in slice 1 from screenshots of one screen with four candidates in both themes.
     Inter was left out on the user's word (too common). Checked with fontTools in the
     woff2 files we ship (latin and latin-ext, 2026-11-29): every Turkish letter (ç ğ ı İ
@@ -1111,12 +1117,18 @@ changed D-07. D-30 comes from the README demo (`ai-sessions/11c-demo-gif`).
     answers its own Docker healthcheck (`<binary> healthcheck`). Compose runs the
     backend containers read-only with every capability dropped, and publishes the
     ports to 127.0.0.1 only.
-  - Browser tests: `mcr.microsoft.com/playwright:v1.65.1-noble` with
-    `@playwright/test` 1.65.1, the versions matched so the bundled browsers fit. The
-    image ships Node 26.13.1, the same as the web build (`node --version` in both
-    images, checked 2026-11-29). It runs against the compose
+  - Browser tests: `mcr.microsoft.com/playwright:v1.66.1-noble` with
+    `@playwright/test` 1.66.1, the versions matched so the bundled browsers fit. The
+    image ships Node 26.15.1 and the web build runs on 26.14.0 (`node --version` in both
+    images, checked 2026-12-24), both inside the `^26.0.0` of `web/package.json`; the
+    Playwright image picks its own Node, so the two can differ. It runs against the compose
     stack on its network (`make e2e`), with `shm_size` raised for Chromium instead of
-    sharing the host's IPC namespace.
+    sharing the host's IPC namespace. The browser opens the UI at
+    `http://web.internal:8080`, an alias of the `web` service: the Chromium of 1.66.1
+    (161.0.8219.4) preloads HSTS for the whole `web` top-level domain and turns
+    `http://web:8080` into https before any request leaves it, which the one of 1.65.1
+    (159.0.8154.6) did not (both checked 2026-12-24). `.internal` is reserved for private
+    networks. `http://localhost:8080`, the address people use, is not affected.
   - Go vulnerabilities: govulncheck from golang.org/x/vuln v1.10.0 (2026-11-17), built
     into the toolbox.
 - **Spec:** A-02, A-03, FR-LLM-01, FR-LLM-03, NFR-REL-04, FR-SND-01, FR-UI-01,
